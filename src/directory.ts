@@ -1,0 +1,302 @@
+import { DurableObject } from "cloudflare:workers";
+import type { Env } from "./index";
+
+export interface PublicRoomSummary {
+  id: string;
+  name: string;
+  avatar: string;
+  roomSalt: string;
+  activeCount: number;
+  createdAt: number;
+}
+
+interface StoredRoomRecord extends PublicRoomSummary {
+  authHash: string;
+  creatorHash: string;
+  listed: boolean;
+  lastActiveAt: number;
+  emptySince: number | null;
+}
+
+interface AttemptTracker {
+  failures: number;
+  lockedUntil: number;
+  lastAttemptAt: number;
+}
+
+export const INACTIVE_ROOM_TTL_MS = 15 * 60 * 1000; // 15 minutes inactive auto-delete
+const ABANDONED_TAB_TTL_MS = 60 * 60 * 1000; // 1 hour if a forgotten tab stays open idle
+const MAX_ACTIVE_ROOMS = 80;
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export class RoomDirectory extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+  }
+
+  private getRoomExpiry(room: StoredRoomRecord): number {
+    if (room.emptySince !== null && room.emptySince !== undefined) {
+      return room.emptySince + INACTIVE_ROOM_TTL_MS;
+    }
+    return room.lastActiveAt + ABANDONED_TAB_TTL_MS;
+  }
+
+  private async wipeRoomInstance(roomId: string, reason: "deleted" | "expired"): Promise<void> {
+    try {
+      const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
+      await this.env.CLIPBOARD_ROOM.get(id).wipeRoom(reason);
+    } catch {
+      // Non-fatal if DO has no state
+    }
+  }
+
+  private async scheduleNextAlarm(map: Record<string, StoredRoomRecord>): Promise<void> {
+    const entries = Object.values(map);
+    if (entries.length === 0) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    const nextExpiry = Math.min(...entries.map((r) => this.getRoomExpiry(r)));
+    await this.ctx.storage.setAlarm(nextExpiry);
+  }
+
+  private async getRoomsMap(): Promise<Record<string, StoredRoomRecord>> {
+    const now = Date.now();
+    const map = (await this.ctx.storage.get<Record<string, StoredRoomRecord>>("rooms")) ?? {};
+    let changed = false;
+
+    for (const [id, room] of Object.entries(map)) {
+      if (now >= this.getRoomExpiry(room)) {
+        delete map[id];
+        changed = true;
+        await this.wipeRoomInstance(id, "expired");
+      }
+    }
+
+    if (changed) {
+      await this.ctx.storage.put("rooms", map);
+      await this.scheduleNextAlarm(map);
+    }
+    return map;
+  }
+
+  async listRooms(): Promise<PublicRoomSummary[]> {
+    const map = await this.getRoomsMap();
+    return Object.values(map)
+      .filter((r) => r.listed)
+      .sort((a, b) => b.activeCount - a.activeCount || b.createdAt - a.createdAt)
+      .map(({ id, name, avatar, roomSalt, activeCount, createdAt }) => ({
+        id,
+        name,
+        avatar,
+        roomSalt,
+        activeCount,
+        createdAt,
+      }));
+  }
+
+  async createRoom(input: {
+    name: string;
+    avatar: string;
+    roomSalt: string;
+    authVerifier: string;
+    creatorToken: string;
+    listed?: boolean;
+  }): Promise<PublicRoomSummary> {
+    const name = input.name.trim().slice(0, 36);
+    if (name.length < 2) {
+      throw new Error("Room name must be at least 2 characters.");
+    }
+    if (!/^[a-f0-9]{32}$/i.test(input.roomSalt) || !/^[a-f0-9]{64}$/i.test(input.authVerifier)) {
+      throw new Error("Invalid cryptographic parameters.");
+    }
+    if (!input.creatorToken || input.creatorToken.trim().length < 8) {
+      throw new Error("Missing creator token.");
+    }
+
+    const map = await this.getRoomsMap();
+    const entries = Object.values(map);
+    if (entries.length >= MAX_ACTIVE_ROOMS) {
+      const oldest = entries.sort(
+        (a, b) => a.activeCount - b.activeCount || a.lastActiveAt - b.lastActiveAt
+      )[0];
+      if (oldest) {
+        delete map[oldest.id];
+        await this.wipeRoomInstance(oldest.id, "expired");
+      }
+    }
+
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const authHash = await sha256Hex(input.authVerifier.toLowerCase());
+    const creatorHash = await sha256Hex(input.creatorToken.trim());
+
+    const record: StoredRoomRecord = {
+      id,
+      name,
+      avatar: input.avatar.slice(0, 65_536),
+      roomSalt: input.roomSalt.toLowerCase(),
+      authHash,
+      creatorHash,
+      listed: input.listed !== false,
+      activeCount: 0,
+      createdAt: now,
+      lastActiveAt: now,
+      emptySince: now,
+    };
+
+    map[id] = record;
+    await this.ctx.storage.put("rooms", map);
+    await this.scheduleNextAlarm(map);
+
+    return {
+      id: record.id,
+      name: record.name,
+      avatar: record.avatar,
+      roomSalt: record.roomSalt,
+      activeCount: record.activeCount,
+      createdAt: record.createdAt,
+    };
+  }
+
+  async deleteRoom(
+    roomId: string,
+    creatorToken: string
+  ): Promise<{ ok: boolean; status: number; error?: string }> {
+    const map = await this.getRoomsMap();
+    const room = map[roomId];
+    if (!room) {
+      return { ok: false, status: 404, error: "Room not found or already expired." };
+    }
+    if (!creatorToken || !room.creatorHash) {
+      return { ok: false, status: 403, error: "Only the room creator can delete this room." };
+    }
+
+    const candidateHash = await sha256Hex(creatorToken.trim());
+    if (!constantTimeEqual(candidateHash, room.creatorHash)) {
+      return { ok: false, status: 403, error: "Only the room creator can delete this room." };
+    }
+
+    delete map[roomId];
+    await this.ctx.storage.put("rooms", map);
+    await this.scheduleNextAlarm(map);
+    await this.wipeRoomInstance(roomId, "deleted");
+    return { ok: true, status: 200 };
+  }
+
+  async verifyRoomAccess(
+    roomId: string,
+    authVerifier: string,
+    clientIpHash: string
+  ): Promise<{ ok: boolean; status: number; message?: string; room?: PublicRoomSummary }> {
+    const map = await this.getRoomsMap();
+    const room = map[roomId];
+    if (!room) {
+      return { ok: false, status: 404, message: "Room not found or expired." };
+    }
+
+    const attemptKey = `att:${roomId}:${clientIpHash}`;
+    const now = Date.now();
+    const tracker = (await this.ctx.storage.get<AttemptTracker>(attemptKey)) ?? {
+      failures: 0,
+      lockedUntil: 0,
+      lastAttemptAt: 0,
+    };
+
+    if (tracker.lockedUntil > now) {
+      const mins = Math.ceil((tracker.lockedUntil - now) / 60000);
+      return {
+        ok: false,
+        status: 429,
+        message: `Too many wrong keys. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`,
+      };
+    }
+
+    if (!/^[a-f0-9]{64}$/i.test(authVerifier)) {
+      return { ok: false, status: 400, message: "Invalid key verifier." };
+    }
+
+    const candidateHash = await sha256Hex(authVerifier.toLowerCase());
+    if (!constantTimeEqual(candidateHash, room.authHash)) {
+      tracker.failures = now - tracker.lastAttemptAt > LOCKOUT_MS ? 1 : tracker.failures + 1;
+      tracker.lastAttemptAt = now;
+      if (tracker.failures >= MAX_FAILED_ATTEMPTS) {
+        tracker.lockedUntil = now + LOCKOUT_MS;
+      }
+      await this.ctx.storage.put(attemptKey, tracker);
+      const remaining = Math.max(0, MAX_FAILED_ATTEMPTS - tracker.failures);
+      return {
+        ok: false,
+        status: 401,
+        message:
+          remaining > 0
+            ? `Incorrect key. ${remaining} attempt${remaining === 1 ? "" : "s"} left.`
+            : "Too many wrong keys. Locked for 15 minutes.",
+      };
+    }
+
+    await this.ctx.storage.delete(attemptKey);
+    return {
+      ok: true,
+      status: 200,
+      room: {
+        id: room.id,
+        name: room.name,
+        avatar: room.avatar,
+        roomSalt: room.roomSalt,
+        activeCount: room.activeCount,
+        createdAt: room.createdAt,
+      },
+    };
+  }
+
+  async updateActiveCount(roomId: string, activeCount: number): Promise<void> {
+    const map = await this.getRoomsMap();
+    const room = map[roomId];
+    if (!room) return;
+
+    const now = Date.now();
+    const clamped = Math.max(0, activeCount);
+    room.activeCount = clamped;
+    room.lastActiveAt = now;
+    if (clamped > 0) {
+      room.emptySince = null;
+    } else if (room.emptySince === null) {
+      room.emptySince = now;
+    }
+
+    await this.ctx.storage.put("rooms", map);
+    await this.scheduleNextAlarm(map);
+  }
+
+  async touchActivity(roomId: string): Promise<void> {
+    const map = await this.getRoomsMap();
+    const room = map[roomId];
+    if (!room) return;
+    room.lastActiveAt = Date.now();
+    await this.ctx.storage.put("rooms", map);
+    await this.scheduleNextAlarm(map);
+  }
+
+  async alarm(): Promise<void> {
+    await this.getRoomsMap();
+  }
+}

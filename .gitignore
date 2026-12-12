@@ -1,0 +1,14 @@
+# Dependencies & Cloudflare local state
+node_modules/
+.wrangler/
+pages-gateway/dist/
+
+# Local env & secrets
+.env
+.env.*
+.dev.vars
+
+# OS & logs
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,159 @@
+import { DurableObject } from "cloudflare:workers";
+import type { Env } from "./index";
+
+export interface FileInitParams {
+  scopeKey: string; // "pub:<ipHash>" or "priv:<roomId>"
+  authHash: string; // "" for public, sha256(authVerifier) for private
+  ownerHash: string; // sha256(senderToken)
+  totalChunks: number;
+  totalBytes: number;
+}
+
+interface FileMeta {
+  scopeKey: string;
+  authHash: string;
+  ownerHash: string;
+  totalChunks: number;
+  totalBytes: number;
+  expiresAt: number;
+}
+
+const FILE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
+const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB safety ceiling per chunk
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export class FileStore extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS chunks (
+          idx INTEGER PRIMARY KEY,
+          data BLOB NOT NULL
+        );
+      `);
+    });
+  }
+
+  async initFile(params: FileInitParams): Promise<{ ok: boolean; error?: string }> {
+    if (params.totalBytes <= 0 || params.totalBytes > MAX_FILE_BYTES) {
+      return { ok: false, error: "File exceeds the 200 MB limit." };
+    }
+    if (params.totalChunks < 1 || params.totalChunks > 256) {
+      return { ok: false, error: "Invalid chunk count." };
+    }
+
+    const meta: FileMeta = {
+      scopeKey: params.scopeKey,
+      authHash: params.authHash,
+      ownerHash: params.ownerHash,
+      totalChunks: params.totalChunks,
+      totalBytes: params.totalBytes,
+      expiresAt: Date.now() + FILE_TTL_MS,
+    };
+
+    await this.ctx.storage.put("meta", meta);
+    await this.ctx.storage.setAlarm(meta.expiresAt);
+    return { ok: true };
+  }
+
+  private async getValidMeta(): Promise<FileMeta | null> {
+    const meta = await this.ctx.storage.get<FileMeta>("meta");
+    if (!meta) return null;
+    if (Date.now() > meta.expiresAt) {
+      await this.wipe();
+      return null;
+    }
+    return meta;
+  }
+
+  private isAuthorized(meta: FileMeta, scopeKey: string, authHash: string): boolean {
+    if (!constantTimeEqual(meta.scopeKey, scopeKey)) return false;
+    if (meta.authHash && !constantTimeEqual(meta.authHash, authHash)) return false;
+    return true;
+  }
+
+  async putChunk(
+    index: number,
+    bytes: ArrayBuffer,
+    scopeKey: string,
+    authHash: string,
+    ownerHash: string
+  ): Promise<{ ok: boolean; status: number; error?: string }> {
+    const meta = await this.getValidMeta();
+    if (!meta) return { ok: false, status: 404, error: "File upload session not found or expired." };
+    if (!this.isAuthorized(meta, scopeKey, authHash) || !constantTimeEqual(meta.ownerHash, ownerHash)) {
+      return { ok: false, status: 403, error: "Unauthorized upload." };
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= meta.totalChunks) {
+      return { ok: false, status: 400, error: "Invalid chunk index." };
+    }
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_CHUNK_BYTES) {
+      return { ok: false, status: 400, error: "Invalid chunk size." };
+    }
+
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO chunks (idx, data) VALUES (?, ?)",
+      index,
+      new Uint8Array(bytes)
+    );
+    return { ok: true, status: 200 };
+  }
+
+  async getChunk(
+    index: number,
+    scopeKey: string,
+    authHash: string
+  ): Promise<{ ok: boolean; status: number; data?: Uint8Array; error?: string }> {
+    const meta = await this.getValidMeta();
+    if (!meta) return { ok: false, status: 410, error: "File is no longer available." };
+    if (!this.isAuthorized(meta, scopeKey, authHash)) {
+      return { ok: false, status: 403, error: "Access denied." };
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= meta.totalChunks) {
+      return { ok: false, status: 400, error: "Invalid chunk index." };
+    }
+
+    const rows = this.ctx.storage.sql
+      .exec<{ data: ArrayBuffer }>("SELECT data FROM chunks WHERE idx = ?", index)
+      .toArray();
+    if (rows.length === 0) {
+      return { ok: false, status: 404, error: "Chunk missing." };
+    }
+
+    return { ok: true, status: 200, data: new Uint8Array(rows[0].data) };
+  }
+
+  async wipe(): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM chunks");
+    await this.ctx.storage.delete("meta");
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  async deleteIfOwner(
+    scopeKey: string,
+    authHash: string,
+    ownerHash: string
+  ): Promise<{ ok: boolean; status: number; error?: string }> {
+    const meta = await this.getValidMeta();
+    if (!meta) return { ok: true, status: 200 };
+    if (!this.isAuthorized(meta, scopeKey, authHash) || !constantTimeEqual(meta.ownerHash, ownerHash)) {
+      return { ok: false, status: 403, error: "Unauthorized file cancellation." };
+    }
+    await this.wipe();
+    return { ok: true, status: 200 };
+  }
+
+  async alarm(): Promise<void> {
+    await this.wipe();
+  }
+}

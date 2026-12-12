@@ -1,0 +1,362 @@
+import { ClipboardRoom } from "./room";
+import { RoomDirectory } from "./directory";
+import { FileStore } from "./filestore";
+
+export { ClipboardRoom, RoomDirectory, FileStore };
+
+export interface Env {
+  CLIPBOARD_ROOM: DurableObjectNamespace<ClipboardRoom>;
+  ROOM_DIRECTORY: DurableObjectNamespace<RoomDirectory>;
+  FILE_STORE: DurableObjectNamespace<FileStore>;
+  ASSETS: Fetcher;
+  ROOM_SALT?: string;
+}
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Content-Security-Policy": [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "media-src 'self' data: blob:",
+    "connect-src 'self' ws: wss:",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; "),
+};
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+    headers.set(key, value);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function getClientIP(request: Request): string {
+  const cfIp = request.headers.get("cf-connecting-ip");
+  if (cfIp && cfIp.trim().length > 0) {
+    const normalized = cfIp.trim();
+    return normalized === "::1" ? "127.0.0.1" : normalized;
+  }
+  return "127.0.0.1";
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function getDirectoryStub(env: Env) {
+  return env.ROOM_DIRECTORY.get(env.ROOM_DIRECTORY.idFromName("global"));
+}
+
+async function resolveScope(
+  env: Env,
+  request: Request,
+  mode: string,
+  roomId: string,
+  authVerifier: string,
+  dmPair = ""
+): Promise<{ ok: true; scopeKey: string; authHash: string } | { ok: false; status: number; error: string }> {
+  const ip = getClientIP(request);
+  const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+  const dmSuffix = /^[a-z0-9:-]{17,130}$/i.test(dmPair) ? `:dm:${dmPair}` : "";
+
+  if (mode === "public") {
+    const ipHash = await sha256Hex(`${salt}:public:${ip}`);
+    return { ok: true, scopeKey: `pub:${ipHash}${dmSuffix}`, authHash: "" };
+  }
+
+  if (mode === "private") {
+    if (!/^[a-f0-9-]{36}$/i.test(roomId) || !/^[a-f0-9]{64}$/i.test(authVerifier)) {
+      return { ok: false, status: 400, error: "Invalid private room credentials." };
+    }
+    const authHash = await sha256Hex(authVerifier.toLowerCase());
+    return { ok: true, scopeKey: `priv:${roomId}${dmSuffix}`, authHash };
+  }
+
+  return { ok: false, status: 400, error: "Invalid mode." };
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/status") {
+      return withSecurityHeaders(
+        Response.json({
+          ok: true,
+          timestamp: Date.now(),
+        })
+      );
+    }
+
+    if (url.pathname === "/api/rooms" && request.method === "GET") {
+      const directory = getDirectoryStub(env);
+      const rooms = await directory.listRooms();
+      return withSecurityHeaders(Response.json({ rooms }));
+    }
+
+    if (url.pathname === "/api/rooms" && request.method === "POST") {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return withSecurityHeaders(Response.json({ error: "Invalid JSON" }, { status: 400 }));
+      }
+
+      try {
+        const directory = getDirectoryStub(env);
+        const room = await directory.createRoom({
+          name: typeof body.name === "string" ? body.name : "",
+          avatar: typeof body.avatar === "string" ? body.avatar : "preset:fox",
+          roomSalt: typeof body.roomSalt === "string" ? body.roomSalt : "",
+          authVerifier: typeof body.authVerifier === "string" ? body.authVerifier : "",
+          creatorToken: typeof body.creatorToken === "string" ? body.creatorToken : "",
+          listed: true,
+        });
+        return withSecurityHeaders(Response.json({ room }, { status: 201 }));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unable to create room.";
+        return withSecurityHeaders(Response.json({ error: message }, { status: 400 }));
+      }
+    }
+
+    const deleteRoomMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})$/i);
+    if (deleteRoomMatch && request.method === "DELETE") {
+      const roomId = deleteRoomMatch[1];
+      let creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
+      if (!creatorToken) {
+        try {
+          const body = (await request.json()) as Record<string, unknown>;
+          creatorToken = typeof body.creatorToken === "string" ? body.creatorToken.trim() : "";
+        } catch {
+          // Empty body is fine if header was omitted
+        }
+      }
+
+      const directory = getDirectoryStub(env);
+      const res = await directory.deleteRoom(roomId, creatorToken);
+      if (!res.ok) {
+        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+      }
+      return withSecurityHeaders(Response.json({ ok: true }));
+    }
+
+    if (url.pathname === "/api/rooms/verify" && request.method === "POST") {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return withSecurityHeaders(Response.json({ error: "Invalid JSON" }, { status: 400 }));
+      }
+
+      const roomId = typeof body.roomId === "string" ? body.roomId.trim() : "";
+      const authVerifier = typeof body.authVerifier === "string" ? body.authVerifier.trim() : "";
+      const ip = getClientIP(request);
+      const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+      const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
+
+      const directory = getDirectoryStub(env);
+      const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash);
+
+      if (!result.ok) {
+        return withSecurityHeaders(
+          Response.json({ error: result.message || "Unauthorized" }, { status: result.status })
+        );
+      }
+      return withSecurityHeaders(Response.json({ ok: true, room: result.room }));
+    }
+
+    // Initialize chunked file upload (up to 200 MB)
+    if (url.pathname === "/api/files/init" && request.method === "POST") {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return withSecurityHeaders(Response.json({ error: "Invalid JSON" }, { status: 400 }));
+      }
+
+      const mode = typeof body.mode === "string" ? body.mode : "";
+      const roomId = typeof body.roomId === "string" ? body.roomId.trim() : "";
+      const authVerifier = typeof body.auth === "string" ? body.auth.trim() : "";
+      const senderToken = typeof body.senderToken === "string" ? body.senderToken.trim() : "";
+      const totalChunks = typeof body.totalChunks === "number" ? body.totalChunks : 0;
+      const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : 0;
+
+      const dmPair = typeof body.dmPair === "string" ? body.dmPair.trim() : "";
+
+      if (!senderToken) {
+        return withSecurityHeaders(Response.json({ error: "Missing sender token." }, { status: 400 }));
+      }
+
+      const scope = await resolveScope(env, request, mode, roomId, authVerifier, dmPair);
+      if (!scope.ok) {
+        return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
+      }
+
+      if (mode === "private") {
+        const ip = getClientIP(request);
+        const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+        const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
+        const check = await getDirectoryStub(env).verifyRoomAccess(roomId, authVerifier, ipHash);
+        if (!check.ok) {
+          return withSecurityHeaders(Response.json({ error: check.message || "Unauthorized" }, { status: check.status }));
+        }
+      }
+
+      const fileId = crypto.randomUUID();
+      const ownerHash = await sha256Hex(senderToken);
+      const fileStub = env.FILE_STORE.get(env.FILE_STORE.idFromName(fileId));
+      const initResult = await fileStub.initFile({
+        scopeKey: scope.scopeKey,
+        authHash: scope.authHash,
+        ownerHash,
+        totalChunks,
+        totalBytes,
+      });
+
+      if (!initResult.ok) {
+        return withSecurityHeaders(Response.json({ error: initResult.error }, { status: 400 }));
+      }
+
+      return withSecurityHeaders(Response.json({ fileId }, { status: 201 }));
+    }
+
+    // Cancel / cleanup partial file upload: DELETE /api/files/:fileId
+    const deleteFileMatch = url.pathname.match(/^\/api\/files\/([a-f0-9-]{36})$/i);
+    if (deleteFileMatch && request.method === "DELETE") {
+      const fileId = deleteFileMatch[1];
+      const mode = request.headers.get("X-Mode") || "";
+      const roomId = (request.headers.get("X-Room-Id") || "").trim();
+      const auth = (request.headers.get("X-Room-Auth") || "").trim();
+      const senderToken = (request.headers.get("X-Sender-Token") || "").trim();
+      const dmPair = (request.headers.get("X-DM-Pair") || "").trim();
+
+      if (!senderToken) {
+        return withSecurityHeaders(Response.json({ error: "Missing sender token." }, { status: 400 }));
+      }
+
+      const scope = await resolveScope(env, request, mode, roomId, auth, dmPair);
+      if (!scope.ok) {
+        return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
+      }
+
+      const ownerHash = await sha256Hex(senderToken);
+      const fileStub = env.FILE_STORE.get(env.FILE_STORE.idFromName(fileId));
+      const res = await fileStub.deleteIfOwner(scope.scopeKey, scope.authHash, ownerHash);
+      if (!res.ok) {
+        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+      }
+      return withSecurityHeaders(Response.json({ ok: true }));
+    }
+
+    // Chunk upload & download: /api/files/:fileId/chunk/:idx
+    const chunkMatch = url.pathname.match(/^\/api\/files\/([a-f0-9-]{36})\/chunk\/(\d+)$/i);
+    if (chunkMatch) {
+      const fileId = chunkMatch[1];
+      const idx = Number.parseInt(chunkMatch[2], 10);
+      const mode = request.headers.get("X-Mode") || url.searchParams.get("mode") || "";
+      const roomId = (request.headers.get("X-Room-Id") || url.searchParams.get("roomId") || "").trim();
+      const auth = (request.headers.get("X-Room-Auth") || url.searchParams.get("auth") || "").trim();
+      const dmPair = (request.headers.get("X-DM-Pair") || "").trim();
+
+      const scope = await resolveScope(env, request, mode, roomId, auth, dmPair);
+      if (!scope.ok) {
+        return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
+      }
+
+      const fileStub = env.FILE_STORE.get(env.FILE_STORE.idFromName(fileId));
+
+      if (request.method === "PUT") {
+        const senderToken = (request.headers.get("X-Sender-Token") || "").trim();
+        if (!senderToken) {
+          return withSecurityHeaders(Response.json({ error: "Missing sender token." }, { status: 400 }));
+        }
+        const ownerHash = await sha256Hex(senderToken);
+        const bytes = await request.arrayBuffer();
+        const res = await fileStub.putChunk(idx, bytes, scope.scopeKey, scope.authHash, ownerHash);
+        if (!res.ok) {
+          return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+        }
+        return withSecurityHeaders(Response.json({ ok: true }));
+      }
+
+      if (request.method === "GET") {
+        const res = await fileStub.getChunk(idx, scope.scopeKey, scope.authHash);
+        if (!res.ok || !res.data) {
+          return withSecurityHeaders(Response.json({ error: res.error || "Not found" }, { status: res.status }));
+        }
+        return withSecurityHeaders(
+          new Response(res.data, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Cache-Control": "no-store",
+            },
+          })
+        );
+      }
+    }
+
+    if (url.pathname === "/api/ws") {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("Expected WebSocket upgrade", { status: 426 });
+      }
+
+      const mode = url.searchParams.get("mode");
+      const ip = getClientIP(request);
+      const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+
+      if (mode === "public") {
+        const ipHash = await sha256Hex(`${salt}:public:${ip}`);
+        const roomKey = `pub:${ipHash}`;
+        const id = env.CLIPBOARD_ROOM.idFromName(roomKey);
+        return env.CLIPBOARD_ROOM.get(id).fetch(request);
+      }
+
+      if (mode === "private") {
+        const roomId = (url.searchParams.get("roomId") || "").trim();
+        const authVerifier = (url.searchParams.get("auth") || "").trim();
+
+        if (!/^[a-f0-9-]{36}$/i.test(roomId) || !/^[a-f0-9]{64}$/i.test(authVerifier)) {
+          return new Response("Invalid private room credentials", { status: 400 });
+        }
+
+        const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
+        const directory = getDirectoryStub(env);
+        const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash);
+
+        if (!result.ok) {
+          return new Response(result.message || "Unauthorized", { status: result.status });
+        }
+
+        const roomKey = `priv:${roomId}`;
+        const id = env.CLIPBOARD_ROOM.idFromName(roomKey);
+        const headers = new Headers(request.headers);
+        headers.set("X-Private-Room-Id", roomId);
+        const forwarded = new Request(request.url, { headers, method: request.method });
+        return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
+      }
+
+      return new Response("Invalid mode", { status: 400 });
+    }
+
+    const assetResponse = await env.ASSETS.fetch(request);
+    return withSecurityHeaders(assetResponse);
+  },
+};

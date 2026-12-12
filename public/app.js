@@ -1,0 +1,3133 @@
+import {
+  compressImageFile,
+  PRESET_AVATARS,
+  randomGuestProfile,
+  renderAvatarInto,
+} from "/avatars.js";
+import { MediaEditor } from "/editor.js";
+import {
+  decryptBinaryChunk,
+  decryptEnvelope,
+  deriveRoomSecrets,
+  deriveSharedDmKey,
+  detectSensitiveText,
+  encryptBinaryChunk,
+  encryptEnvelope,
+  generateSaltHex,
+  getOrCreateEcdhIdentity,
+} from "/crypto.js";
+
+const COPY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+const SAFE_DATA_IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
+const CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks
+
+function getOrCreateSessionHex(storageKey) {
+  let val = sessionStorage.getItem(storageKey);
+  if (!val) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    val = Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    sessionStorage.setItem(storageKey, val);
+  }
+  return val;
+}
+
+function getOrCreateLocalHex(storageKey) {
+  let val = localStorage.getItem(storageKey);
+  if (!val) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    val = Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    localStorage.setItem(storageKey, val);
+  }
+  return val;
+}
+
+function loadCreatedRoomIds() {
+  try {
+    const raw = localStorage.getItem("wifidrop_created_rooms");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCreatedRoomIds(set) {
+  try {
+    localStorage.setItem("wifidrop_created_rooms", JSON.stringify(Array.from(set).slice(-50)));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function getOrCreateClientId() {
+  let id = sessionStorage.getItem("wifidrop_client_id");
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem("wifidrop_client_id", id);
+  }
+  return id;
+}
+
+function loadDmLastRead(clientId) {
+  try {
+    const raw = sessionStorage.getItem(`wifidrop_dm_read:${clientId}`);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDmLastRead(clientId, mapObj) {
+  try {
+    sessionStorage.setItem(`wifidrop_dm_read:${clientId}`, JSON.stringify(mapObj));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function loadReadMentionIds(clientId) {
+  try {
+    const raw = sessionStorage.getItem(`wifidrop_mentions_read:${clientId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveReadMentionIds(clientId, set) {
+  try {
+    sessionStorage.setItem(
+      `wifidrop_mentions_read:${clientId}`,
+      JSON.stringify(Array.from(set).slice(-200))
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+const BASE_DOCUMENT_TITLE = document.title;
+const initialClientId = getOrCreateClientId();
+
+const state = {
+  clientId: initialClientId,
+  senderToken: getOrCreateSessionHex("wifidrop_sender_token"),
+  creatorToken: getOrCreateLocalHex("wifidrop_creator_token"),
+  createdRooms: loadCreatedRoomIds(),
+  profile: null,
+  draftAvatar: PRESET_AVATARS[0].id,
+  mode: "public",
+  activePrivateRoom: null,
+  unlockedRooms: new Map(),
+  pendingJoinRoom: null,
+  pendingSend: null,
+  pendingSensitivePublic: null,
+  ws: null,
+  reconnectTimer: null,
+  pingTimer: null,
+  reconnectAttempts: 0,
+  devices: 1,
+  ecdh: null,
+  sharedDmKeys: new Map(),
+  members: [],
+  knownPeers: new Map(),
+  dmPeer: null,
+  dms: [],
+  dmLastRead: loadDmLastRead(initialClientId),
+  readMentionIds: loadReadMentionIds(initialClientId),
+  messages: [],
+  mentionState: null,
+  mentionCandidates: [],
+  mentionActiveIdx: 0,
+  draftMentions: new Map(),
+  activePopover: null,
+  openingPopoverTick: false,
+  isUploading: false,
+  uploadCtrl: null,
+};
+
+const els = {
+  popoverBackdrop: document.getElementById("popoverBackdrop"),
+  themeMenuBtn: document.getElementById("themeMenuBtn"),
+  themeDrawer: document.getElementById("themeDrawer"),
+  roomStatusPill: document.getElementById("roomStatusPill"),
+  privateLockIcon: document.getElementById("privateLockIcon"),
+  roomStatusTitle: document.getElementById("roomStatusTitle"),
+  onlineCountLabel: document.getElementById("onlineCountLabel"),
+  backToPublicBtn: document.getElementById("backToPublicBtn"),
+  deleteActiveRoomBtn: document.getElementById("deleteActiveRoomBtn"),
+  notificationsBtn: document.getElementById("notificationsBtn"),
+  bellBadge: document.getElementById("bellBadge"),
+  profileTriggerBtn: document.getElementById("profileTriggerBtn"),
+  headerAvatarSlot: document.getElementById("headerAvatarSlot"),
+  headerProfileName: document.getElementById("headerProfileName"),
+  chatFeed: document.getElementById("chatFeed"),
+  uploadProgressWrap: document.getElementById("uploadProgressWrap"),
+  uploadProgressLabel: document.getElementById("uploadProgressLabel"),
+  uploadProgressPct: document.getElementById("uploadProgressPct"),
+  uploadProgressFill: document.getElementById("uploadProgressFill"),
+  uploadPauseBtn: document.getElementById("uploadPauseBtn"),
+  uploadCancelBtn: document.getElementById("uploadCancelBtn"),
+  fileUploadInput: document.getElementById("fileUploadInput"),
+  attachFileBtn: document.getElementById("attachFileBtn"),
+  composerPill: document.getElementById("composerPill"),
+  messageInput: document.getElementById("messageInput"),
+  mentionMenu: document.getElementById("mentionMenu"),
+  mentionList: document.getElementById("mentionList"),
+  sendBtn: document.getElementById("sendBtn"),
+  openPrivateChatsBtn: document.getElementById("openPrivateChatsBtn"),
+
+  // Profile Modal
+  profileModal: document.getElementById("profileModal"),
+  closeProfileModalBtn: document.getElementById("closeProfileModalBtn"),
+  profileNameInput: document.getElementById("profileNameInput"),
+  avatarPickerRow: document.getElementById("avatarPickerRow"),
+  customAvatarInput: document.getElementById("customAvatarInput"),
+  addCustomAvatarBtn: document.getElementById("addCustomAvatarBtn"),
+  guestProfileBtn: document.getElementById("guestProfileBtn"),
+  saveProfileBtn: document.getElementById("saveProfileBtn"),
+
+  // Rooms Popover & Sub-Views
+  roomsModal: document.getElementById("roomsModal"),
+  roomsListView: document.getElementById("roomsListView"),
+  roomsJoinView: document.getElementById("roomsJoinView"),
+  roomsCreateView: document.getElementById("roomsCreateView"),
+  openCreateRoomBtn: document.getElementById("openCreateRoomBtn"),
+  closeRoomsModalBtn: document.getElementById("closeRoomsModalBtn"),
+  refreshRoomsBtn: document.getElementById("refreshRoomsBtn"),
+  activeRoomsGrid: document.getElementById("activeRoomsGrid"),
+
+  // Enter Key Sub-View
+  closeEnterKeyBtn: document.getElementById("closeEnterKeyBtn"),
+  enterKeyRoomLabel: document.getElementById("enterKeyRoomLabel"),
+  joinPinRow: document.getElementById("joinPinRow"),
+  enterKeyError: document.getElementById("enterKeyError"),
+  cancelEnterKeyBtn: document.getElementById("cancelEnterKeyBtn"),
+  submitEnterKeyBtn: document.getElementById("submitEnterKeyBtn"),
+
+  // Create Room Sub-View
+  closeCreateRoomBtn: document.getElementById("closeCreateRoomBtn"),
+  newRoomNameInput: document.getElementById("newRoomNameInput"),
+  createPinRow: document.getElementById("createPinRow"),
+  createRoomError: document.getElementById("createRoomError"),
+  cancelCreateRoomBtn: document.getElementById("cancelCreateRoomBtn"),
+  submitCreateRoomBtn: document.getElementById("submitCreateRoomBtn"),
+
+  // Active Members & Notifications Popovers
+  membersModal: document.getElementById("membersModal"),
+  closeMembersModalBtn: document.getElementById("closeMembersModalBtn"),
+  membersList: document.getElementById("membersList"),
+  notificationsModal: document.getElementById("notificationsModal"),
+  markAllReadBtn: document.getElementById("markAllReadBtn"),
+  closeNotificationsModalBtn: document.getElementById("closeNotificationsModalBtn"),
+  notificationsList: document.getElementById("notificationsList"),
+  mediaEditorModal: document.getElementById("mediaEditorModal"),
+
+  // Secret Warning & Lightbox
+  secretWarningModal: document.getElementById("secretWarningModal"),
+  secretWarningText: document.getElementById("secretWarningText"),
+  cancelSecretBtn: document.getElementById("cancelSecretBtn"),
+  secretToPrivateBtn: document.getElementById("secretToPrivateBtn"),
+  postPublicAnywayBtn: document.getElementById("postPublicAnywayBtn"),
+  imageLightbox: document.getElementById("imageLightbox"),
+  closeLightboxBtn: document.getElementById("closeLightboxBtn"),
+  lightboxImg: document.getElementById("lightboxImg"),
+  lightboxVideo: document.getElementById("lightboxVideo"),
+  toast: document.getElementById("toast"),
+};
+
+const mediaEditor = new MediaEditor({
+  modal: document.getElementById("mediaEditorModal"),
+  titleEl: document.getElementById("editorModalTitle"),
+  canvas: document.getElementById("editorCanvas"),
+  closeBtn: document.getElementById("editorCloseBtn"),
+  cancelBtn: document.getElementById("editorCancelBtn"),
+  skipBtn: document.getElementById("editorSkipBtn"),
+  applyBtn: document.getElementById("editorApplyBtn"),
+  toolCropBtn: document.getElementById("editorToolCropBtn"),
+  toolDrawBtn: document.getElementById("editorToolDrawBtn"),
+  rotateBtn: document.getElementById("editorRotateBtn"),
+  flipBtn: document.getElementById("editorFlipBtn"),
+  undoBtn: document.getElementById("editorUndoBtn"),
+  resetBtn: document.getElementById("editorResetBtn"),
+  aspectRow: document.getElementById("editorAspectRow"),
+  aspectBtns: Array.from(document.querySelectorAll(".editor-aspect-btn")),
+  drawSubbar: document.getElementById("editorDrawSubbar"),
+  colorRow: document.getElementById("editorColorRow"),
+  sizeSelect: document.getElementById("editorSizeSelect"),
+  videoTrimBar: document.getElementById("editorVideoTrimBar"),
+  playPauseBtn: document.getElementById("editorPlayPauseBtn"),
+  trimStartInput: document.getElementById("editorTrimStart"),
+  trimEndInput: document.getElementById("editorTrimEnd"),
+  trimLabel: document.getElementById("editorTrimLabel"),
+  exportStatus: document.getElementById("editorExportStatus"),
+});
+
+let toastTimer = null;
+function showToast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getFileExtension(name) {
+  const parts = String(name || "").split(".");
+  if (parts.length < 2) return "FILE";
+  const ext = parts.pop().toUpperCase().slice(0, 5);
+  return ext || "FILE";
+}
+
+function formatSentTime(ts) {
+  if (!ts) return "";
+  return new Date(ts).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/* ==================== Theme & Appearance ==================== */
+function syncThemeControls() {
+  const root = document.documentElement;
+  const modePref = root.getAttribute("data-mode-pref") || "light";
+  const theme = root.getAttribute("data-theme") || "emerald";
+
+  document.querySelectorAll("[data-mode-pref]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.modePref === modePref);
+  });
+  document.querySelectorAll("[data-theme]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.theme === theme);
+  });
+}
+
+function applyAppearance({ modePref, theme }) {
+  const root = document.documentElement;
+  if (modePref) {
+    localStorage.setItem("wifidrop_mode", modePref);
+    root.setAttribute("data-mode-pref", modePref);
+    const resolved =
+      modePref === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light"
+        : modePref;
+    root.setAttribute("data-mode", resolved);
+  }
+  if (theme) {
+    localStorage.setItem("wifidrop_theme", theme);
+    root.setAttribute("data-theme", theme);
+  }
+  syncThemeControls();
+}
+
+/* ==================== Profile & Avatar Picker ==================== */
+function loadSavedProfile() {
+  try {
+    const raw = localStorage.getItem("wifidrop_profile");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.name === "string" && parsed.name.trim()) {
+        state.profile = parsed;
+        state.draftAvatar = parsed.avatar || PRESET_AVATARS[0].id;
+      }
+    }
+  } catch {
+    state.profile = null;
+  }
+  renderHeaderProfile();
+}
+
+function saveProfile(profile) {
+  state.profile = profile;
+  state.draftAvatar = profile.avatar;
+  localStorage.setItem("wifidrop_profile", JSON.stringify(profile));
+  renderHeaderProfile();
+  sendPresenceUpdate();
+}
+
+function renderHeaderProfile() {
+  if (!state.profile) {
+    els.headerAvatarSlot.classList.add("empty");
+    els.headerAvatarSlot.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>`;
+    els.headerProfileName.textContent = "Pick Profile";
+    return;
+  }
+  els.headerAvatarSlot.classList.remove("empty");
+  renderAvatarInto(els.headerAvatarSlot, state.profile.avatar);
+  els.headerProfileName.textContent = state.profile.name;
+}
+
+function renderAvatarChoices() {
+  els.avatarPickerRow.querySelectorAll(".avatar-choice-btn").forEach((b) => b.remove());
+  const insertBeforeEl = els.customAvatarInput;
+
+  for (const preset of PRESET_AVATARS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "avatar-choice-btn";
+    btn.title = preset.label;
+    if (state.draftAvatar === preset.id) btn.classList.add("selected");
+    btn.innerHTML = preset.svg;
+    btn.addEventListener("click", () => {
+      state.draftAvatar = preset.id;
+      renderAvatarChoices();
+    });
+    els.avatarPickerRow.insertBefore(btn, insertBeforeEl);
+  }
+
+  if (state.draftAvatar && state.draftAvatar.startsWith("data:image/")) {
+    const customBtn = document.createElement("button");
+    customBtn.type = "button";
+    customBtn.className = "avatar-choice-btn selected";
+    customBtn.title = "Custom photo";
+    renderAvatarInto(customBtn, state.draftAvatar);
+    els.avatarPickerRow.insertBefore(customBtn, insertBeforeEl);
+  }
+}
+
+function positionPopover(panelEl, triggerEl, opts = {}) {
+  const { direction = "down", align = "left" } = opts;
+  if (!panelEl || !triggerEl) return;
+  const rect = triggerEl.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const panelW = Math.min(panelEl.offsetWidth || 340, vw - 20);
+  const rawLeft = align === "right" ? rect.right - panelW : rect.left;
+  const clampedLeft = Math.max(10, Math.min(rawLeft, vw - panelW - 10));
+  panelEl.style.left = `${Math.round(clampedLeft)}px`;
+  panelEl.style.right = "auto";
+
+  if (direction === "up") {
+    const bottomPx = Math.max(12, Math.round(vh - rect.top + 10));
+    panelEl.style.top = "auto";
+    panelEl.style.bottom = `${bottomPx}px`;
+    panelEl.style.maxHeight = `${Math.max(220, vh - bottomPx - 14)}px`;
+  } else {
+    const topPx = Math.max(10, Math.round(rect.bottom + 8));
+    panelEl.style.bottom = "auto";
+    panelEl.style.top = `${topPx}px`;
+    panelEl.style.maxHeight = `${Math.max(220, vh - topPx - 14)}px`;
+  }
+}
+
+function clearPopoverTriggerHighlight() {
+  [
+    els.themeMenuBtn,
+    els.roomStatusPill,
+    els.notificationsBtn,
+    els.profileTriggerBtn,
+    els.openPrivateChatsBtn,
+  ].forEach((btn) => btn?.classList.remove("popover-active"));
+}
+
+function syncPopoverBackdrop() {
+  const anyOpen =
+    !els.themeDrawer.classList.contains("hidden") ||
+    !els.profileModal.classList.contains("hidden") ||
+    !els.membersModal.classList.contains("hidden") ||
+    !els.notificationsModal.classList.contains("hidden") ||
+    !els.roomsModal.classList.contains("hidden");
+  els.popoverBackdrop.classList.toggle("hidden", !anyOpen);
+}
+
+function closeAllPopovers(exceptPanel = null) {
+  if (exceptPanel !== els.themeDrawer) {
+    els.themeDrawer.classList.add("hidden");
+  }
+  if (exceptPanel !== els.profileModal) {
+    els.profileModal.classList.add("hidden");
+  }
+  if (exceptPanel !== els.membersModal) {
+    els.membersModal.classList.add("hidden");
+  }
+  if (exceptPanel !== els.notificationsModal) {
+    els.notificationsModal.classList.add("hidden");
+  }
+  if (exceptPanel !== els.roomsModal) {
+    state.pendingJoinRoom = null;
+    els.roomsModal.classList.add("hidden");
+  }
+  clearPopoverTriggerHighlight();
+  if (!exceptPanel) {
+    state.activePopover = null;
+  }
+  syncPopoverBackdrop();
+}
+
+function openAnchoredPopover(panelEl, triggerEl, opts) {
+  hideMentionMenu();
+  closeAllPopovers(panelEl);
+  state.openingPopoverTick = true;
+  setTimeout(() => {
+    state.openingPopoverTick = false;
+  }, 0);
+  panelEl.classList.remove("hidden");
+  positionPopover(panelEl, triggerEl, opts);
+  triggerEl.classList.add("popover-active");
+  state.activePopover = { panel: panelEl, trigger: triggerEl, opts };
+  syncPopoverBackdrop();
+}
+
+function repositionActivePopover() {
+  const cur = state.activePopover;
+  if (!cur || cur.panel.classList.contains("hidden")) return;
+  positionPopover(cur.panel, cur.trigger, cur.opts);
+}
+
+function openProfileModal() {
+  els.profileNameInput.value = state.profile?.name || "";
+  state.draftAvatar = state.profile?.avatar || PRESET_AVATARS[0].id;
+  renderAvatarChoices();
+  openAnchoredPopover(els.profileModal, els.profileTriggerBtn, {
+    direction: "down",
+    align: "right",
+  });
+  setTimeout(() => els.profileNameInput.focus(), 40);
+}
+
+function closeProfileModal() {
+  els.profileModal.classList.add("hidden");
+  els.profileTriggerBtn.classList.remove("popover-active");
+  if (state.activePopover?.panel === els.profileModal) {
+    state.activePopover = null;
+  }
+  syncPopoverBackdrop();
+}
+
+async function flushPendingSend() {
+  const pending = state.pendingSend;
+  state.pendingSend = null;
+  if (!pending) return;
+  if (pending.rawFile) {
+    await sendFileOrImage(pending.rawFile);
+  } else {
+    await dispatchMessage(pending);
+  }
+}
+
+/* ==================== 4-Box Pin Helper ==================== */
+function getPinValue(container) {
+  return Array.from(container.querySelectorAll(".pin-box"))
+    .map((input) => input.value)
+    .join("");
+}
+
+function clearPinBoxes(container, focusFirst = true) {
+  const boxes = Array.from(container.querySelectorAll(".pin-box"));
+  boxes.forEach((b) => (b.value = ""));
+  if (focusFirst && boxes[0]) boxes[0].focus();
+}
+
+function wirePinBoxes(container, onComplete) {
+  const boxes = Array.from(container.querySelectorAll(".pin-box"));
+  boxes.forEach((box, idx) => {
+    box.addEventListener("input", () => {
+      const val = box.value.slice(-1);
+      box.value = val;
+      if (val && idx < boxes.length - 1) {
+        boxes[idx + 1].focus();
+      }
+      if (onComplete && boxes.every((b) => b.value.length === 1)) {
+        onComplete(getPinValue(container));
+      }
+    });
+
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace" && !box.value && idx > 0) {
+        boxes[idx - 1].value = "";
+        boxes[idx - 1].focus();
+      } else if (e.key === "Enter" && onComplete && boxes.every((b) => b.value.length === 1)) {
+        onComplete(getPinValue(container));
+      }
+    });
+
+    box.addEventListener("paste", (e) => {
+      const pasted = (e.clipboardData?.getData("text") || "").trim();
+      if (pasted.length >= boxes.length) {
+        e.preventDefault();
+        boxes.forEach((b, i) => {
+          b.value = pasted[i] || "";
+        });
+        boxes[boxes.length - 1].focus();
+        if (onComplete && boxes.every((b) => b.value.length === 1)) {
+          onComplete(getPinValue(container));
+        }
+      }
+    });
+  });
+}
+
+/* ==================== Direct Messages, Presence & Notifications ==================== */
+async function ensureEcdhIdentity() {
+  if (!state.ecdh) {
+    state.ecdh = await getOrCreateEcdhIdentity();
+  }
+  return state.ecdh;
+}
+
+function getPeerKeyId(peerId, pubKeyJwk) {
+  return `${peerId}:${pubKeyJwk?.x || ""}.${pubKeyJwk?.y || ""}`;
+}
+
+async function getDmKeyForPeer(peerId, peerPubJwk) {
+  if (!peerPubJwk) throw new Error("Missing peer encryption key.");
+  const cacheKey = getPeerKeyId(peerId, peerPubJwk);
+  if (state.sharedDmKeys.has(cacheKey)) {
+    return state.sharedDmKeys.get(cacheKey);
+  }
+  const ecdh = await ensureEcdhIdentity();
+  const sharedKey = await deriveSharedDmKey(ecdh.privateKey, peerPubJwk);
+  state.sharedDmKeys.set(cacheKey, sharedKey);
+  return sharedKey;
+}
+
+async function sendPresenceUpdate() {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+  const ecdh = await ensureEcdhIdentity();
+  const fallbackName = `Device ${state.clientId.slice(0, 4).toUpperCase()}`;
+  state.ws.send(
+    JSON.stringify({
+      type: "presence_update",
+      name: state.profile?.name || fallbackName,
+      avatar: state.profile?.avatar || PRESET_AVATARS[0].id,
+      pubKeyJwk: ecdh.publicJwk,
+    })
+  );
+}
+
+function rememberMembers(members) {
+  const seen = new Set();
+  const unique = [];
+  for (const m of members || []) {
+    if (!m || !m.viewerId || seen.has(m.viewerId)) continue;
+    seen.add(m.viewerId);
+    const clean = {
+      viewerId: m.viewerId,
+      name: m.name || `Device ${m.viewerId.slice(0, 4).toUpperCase()}`,
+      avatar: m.avatar || PRESET_AVATARS[0].id,
+      pubKeyJwk: m.pubKeyJwk || null,
+    };
+    unique.push(clean);
+    state.knownPeers.set(clean.viewerId, clean);
+    if (state.dmPeer && state.dmPeer.viewerId === clean.viewerId && clean.pubKeyJwk) {
+      state.dmPeer = clean;
+    }
+  }
+  state.members = unique;
+}
+
+function getDmPeerId(dm) {
+  return dm.senderId === state.clientId ? dm.recipientId : dm.senderId;
+}
+
+function markDmRead(peerId, ts = Date.now()) {
+  if (!peerId) return;
+  const prev = Number(state.dmLastRead[peerId] || 0);
+  if (ts > prev) {
+    state.dmLastRead[peerId] = ts;
+    saveDmLastRead(state.clientId, state.dmLastRead);
+  }
+  updateBellBadge();
+}
+
+function isRoomMentionUnread(msg) {
+  return (
+    !msg.isMine &&
+    !msg.deleted &&
+    isMessageMentioningMe(msg) &&
+    !state.readMentionIds.has(msg.id)
+  );
+}
+
+function markMentionRead(msgId) {
+  if (!msgId || state.readMentionIds.has(msgId)) return;
+  state.readMentionIds.add(msgId);
+  saveReadMentionIds(state.clientId, state.readMentionIds);
+  updateBellBadge();
+}
+
+function markAllNotificationsRead() {
+  const now = Date.now();
+  for (const m of state.dms) {
+    if (!m.isMine && m.senderId) {
+      state.dmLastRead[m.senderId] = Math.max(
+        Number(state.dmLastRead[m.senderId] || 0),
+        m.createdAt || now
+      );
+    }
+  }
+  saveDmLastRead(state.clientId, state.dmLastRead);
+
+  for (const m of state.messages) {
+    if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) {
+      state.readMentionIds.add(m.id);
+    }
+  }
+  saveReadMentionIds(state.clientId, state.readMentionIds);
+  updateBellBadge();
+  renderNotificationsList();
+}
+
+function countTotalUnreadDms() {
+  let total = 0;
+  for (const m of state.dms) {
+    if (m.isMine || m.deleted) continue;
+    const readAt = Number(state.dmLastRead[m.senderId] || 0);
+    if (m.createdAt > readAt) total += 1;
+  }
+  return total;
+}
+
+function countTotalUnreadMentions() {
+  let total = 0;
+  for (const m of state.messages) {
+    if (isRoomMentionUnread(m)) total += 1;
+  }
+  return total;
+}
+
+function updateBellBadge() {
+  const unread = countTotalUnreadDms() + countTotalUnreadMentions();
+  if (unread <= 0) {
+    els.bellBadge.classList.add("hidden");
+    els.bellBadge.textContent = "0";
+    els.markAllReadBtn.classList.add("hidden");
+    document.title = BASE_DOCUMENT_TITLE;
+  } else {
+    els.bellBadge.classList.remove("hidden");
+    els.bellBadge.textContent = unread > 9 ? "9+" : String(unread);
+    els.markAllReadBtn.classList.remove("hidden");
+    document.title = `(${unread}) ${BASE_DOCUMENT_TITLE}`;
+  }
+}
+
+function notifyMentionInBackground(senderName, previewText) {
+  if (
+    document.hidden &&
+    typeof Notification !== "undefined" &&
+    Notification.permission === "granted"
+  ) {
+    try {
+      new Notification(`${senderName} mentioned you`, {
+        body: previewText.slice(0, 120),
+      });
+    } catch {
+      // Ignore Notification failures
+    }
+  }
+}
+
+async function resolveStoredDm(stored) {
+  const isMine = stored.senderId === state.clientId;
+  const peerId = isMine ? stored.recipientId : stored.senderId;
+  const peerPubJwk = isMine ? stored.recipientPubJwk : stored.senderPubJwk;
+
+  if (!isMine && stored.senderId) {
+    const existing = state.knownPeers.get(stored.senderId);
+    state.knownPeers.set(stored.senderId, {
+      viewerId: stored.senderId,
+      name: stored.senderName || existing?.name || "Member",
+      avatar: stored.senderAvatar || existing?.avatar || "preset:fox",
+      pubKeyJwk: stored.senderPubJwk || existing?.pubKeyJwk || null,
+    });
+  } else if (isMine && stored.recipientId && stored.recipientPubJwk) {
+    const existing = state.knownPeers.get(stored.recipientId);
+    state.knownPeers.set(stored.recipientId, {
+      viewerId: stored.recipientId,
+      name: existing?.name || `Device ${stored.recipientId.slice(0, 4).toUpperCase()}`,
+      avatar: existing?.avatar || "preset:fox",
+      pubKeyJwk: stored.recipientPubJwk || existing?.pubKeyJwk || null,
+    });
+  }
+
+  if (stored.deleted) {
+    return {
+      ...stored,
+      isMine,
+      peerId,
+      peerPubJwk,
+      deleted: true,
+      displayKind: "text",
+      displayText: "",
+      displayImage: "",
+      displayFile: null,
+      displaySender: isMine ? state.profile?.name || "You" : stored.senderName || "Someone",
+      displayAvatar: stored.senderAvatar || "preset:fox",
+      decryptError: false,
+    };
+  }
+
+  try {
+    const dmKey = await getDmKeyForPeer(peerId, peerPubJwk);
+    const dec = await decryptEnvelope(dmKey, stored.payload);
+    const safeImage =
+      typeof dec.imageData === "string" && SAFE_DATA_IMAGE.test(dec.imageData)
+        ? dec.imageData
+        : "";
+    return {
+      ...stored,
+      isMine,
+      peerId,
+      peerPubJwk,
+      deleted: false,
+      displayKind:
+        dec.kind === "image" && safeImage
+          ? "image"
+          : dec.kind === "file" && dec.fileMeta
+          ? "file"
+          : "text",
+      displayText: typeof dec.text === "string" ? dec.text : "",
+      displayImage: safeImage,
+      displayFile: dec.fileMeta || null,
+      displayMentions: Array.isArray(dec.mentions) ? dec.mentions : [],
+      displaySender:
+        typeof dec.senderName === "string"
+          ? dec.senderName
+          : stored.senderName || "Member",
+      displayAvatar:
+        typeof dec.senderAvatar === "string"
+          ? dec.senderAvatar
+          : stored.senderAvatar || "preset:owl",
+      decryptError: false,
+    };
+  } catch {
+    return {
+      ...stored,
+      isMine,
+      peerId,
+      peerPubJwk,
+      deleted: false,
+      displayKind: "text",
+      displayText: "[Unable to decrypt personal message]",
+      displayImage: "",
+      displayFile: null,
+      displaySender: stored.senderName || "Unknown",
+      displayAvatar: stored.senderAvatar || "preset:panda",
+      decryptError: true,
+    };
+  }
+}
+
+function hideMentionMenu() {
+  state.mentionState = null;
+  state.mentionCandidates = [];
+  state.mentionActiveIdx = 0;
+  els.mentionMenu.classList.add("hidden");
+}
+
+function positionMentionMenu() {
+  if (els.mentionMenu.classList.contains("hidden")) return;
+  const pillRect = els.composerPill.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const panelW = Math.min(els.mentionMenu.offsetWidth || 290, vw - 20);
+  const clampedLeft = Math.max(10, Math.min(pillRect.left, vw - panelW - 10));
+  const bottomPx = Math.max(12, Math.round(vh - pillRect.top + 8));
+  els.mentionMenu.style.left = `${Math.round(clampedLeft)}px`;
+  els.mentionMenu.style.top = "auto";
+  els.mentionMenu.style.bottom = `${bottomPx}px`;
+  els.mentionMenu.style.maxHeight = `${Math.max(140, Math.min(250, vh - bottomPx - 14))}px`;
+}
+
+function renderMentionMenu() {
+  els.mentionList.innerHTML = "";
+  const items = state.mentionCandidates;
+  if (!items.length) {
+    hideMentionMenu();
+    return;
+  }
+
+  if (state.mentionActiveIdx >= items.length) {
+    state.mentionActiveIdx = 0;
+  }
+
+  items.forEach((member, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "option";
+    const isActive = idx === state.mentionActiveIdx;
+    btn.className = `mention-item${isActive ? " active" : ""}`;
+    btn.setAttribute("aria-selected", String(isActive));
+
+    const left = document.createElement("div");
+    left.className = "mention-item-left";
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle sm";
+    renderAvatarInto(avatar, member.avatar);
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "mention-item-name";
+    nameEl.textContent = member.name;
+
+    left.appendChild(avatar);
+    left.appendChild(nameEl);
+    btn.appendChild(left);
+
+    const tag = document.createElement("span");
+    tag.className = "mention-item-tag";
+    tag.textContent = member.viewerId === state.clientId ? "You" : "Online";
+    btn.appendChild(tag);
+
+    btn.addEventListener("mousedown", (e) => {
+      // Preserve input focus/selection when tapping or clicking
+      e.preventDefault();
+    });
+    btn.addEventListener("click", () => {
+      selectMentionCandidate(member);
+    });
+
+    els.mentionList.appendChild(btn);
+  });
+
+  els.mentionMenu.classList.remove("hidden");
+  positionMentionMenu();
+  const activeEl = els.mentionList.querySelector(".mention-item.active");
+  activeEl?.scrollIntoView({ block: "nearest" });
+}
+
+function updateMentionMenu() {
+  const val = els.messageInput.value;
+  const cursor = els.messageInput.selectionStart ?? val.length;
+  const before = val.slice(0, cursor);
+  const match = before.match(/(?:^|\s)(@([^\s@]{0,24}))$/);
+  if (!match) {
+    hideMentionMenu();
+    return;
+  }
+
+  const token = match[1];
+  const query = match[2].toLowerCase();
+  const start = cursor - token.length;
+
+  const candidates = [...state.members]
+    .filter((m) => m.name.toLowerCase().includes(query))
+    .sort((a, b) => {
+      if (a.viewerId === state.clientId) return 1;
+      if (b.viewerId === state.clientId) return -1;
+      return a.name.localeCompare(b.name);
+    });
+
+  if (candidates.length === 0) {
+    hideMentionMenu();
+    return;
+  }
+
+  state.mentionState = { start, end: cursor, query };
+  state.mentionCandidates = candidates;
+  state.mentionActiveIdx = 0;
+  renderMentionMenu();
+}
+
+function selectMentionCandidate(member) {
+  if (!member || !state.mentionState) return;
+  const { start, end } = state.mentionState;
+  const val = els.messageInput.value;
+  const inserted = `@${member.name} `;
+  els.messageInput.value = val.slice(0, start) + inserted + val.slice(end);
+  const nextCursor = start + inserted.length;
+  els.messageInput.focus();
+  els.messageInput.setSelectionRange(nextCursor, nextCursor);
+  els.messageInput.style.height = "auto";
+  els.messageInput.style.height = `${Math.min(els.messageInput.scrollHeight, 110)}px`;
+  state.draftMentions.set(member.name.toLowerCase(), {
+    viewerId: member.viewerId,
+    name: member.name,
+  });
+  hideMentionMenu();
+}
+
+function extractActiveMentions(text) {
+  const byName = new Map();
+  for (const [, ref] of state.draftMentions) {
+    byName.set(ref.name.toLowerCase(), ref);
+  }
+  for (const m of state.members) {
+    if (!byName.has(m.name.toLowerCase())) {
+      byName.set(m.name.toLowerCase(), { viewerId: m.viewerId, name: m.name });
+    }
+  }
+  const lowerText = text.toLowerCase();
+  const found = [];
+  for (const ref of byName.values()) {
+    const token = `@${ref.name.toLowerCase()}`;
+    let idx = lowerText.indexOf(token);
+    while (idx !== -1) {
+      const prevOk = idx === 0 || /[\s(\[{]/.test(lowerText[idx - 1]);
+      const nextChar = lowerText[idx + token.length];
+      const nextOk = !nextChar || /[\s.,!?;:)\]}]/.test(nextChar);
+      if (prevOk && nextOk) {
+        found.push(ref);
+        break;
+      }
+      idx = lowerText.indexOf(token, idx + 1);
+    }
+  }
+  return found;
+}
+
+function isMessageMentioningMe(msg) {
+  if (Array.isArray(msg.displayMentions) && msg.displayMentions.some((m) => m.viewerId === state.clientId)) {
+    return true;
+  }
+  const myNames = [];
+  if (state.profile?.name) myNames.push(state.profile.name);
+  else myNames.push(`Device ${state.clientId.slice(0, 4).toUpperCase()}`);
+
+  if (msg.displayText) {
+    const lower = msg.displayText.toLowerCase();
+    for (const myName of myNames) {
+      const target = `@${myName.toLowerCase()}`;
+      let idx = lower.indexOf(target);
+      while (idx !== -1) {
+        const prevOk = idx === 0 || /[\s(\[{]/.test(lower[idx - 1]);
+        const nextChar = lower[idx + target.length];
+        const nextOk = !nextChar || /[\s.,!?;:)\]}]/.test(nextChar);
+        if (prevOk && nextOk) return true;
+        idx = lower.indexOf(target, idx + 1);
+      }
+    }
+  }
+  return false;
+}
+
+function renderFormattedTextInto(container, text, mentions = []) {
+  const candidates = new Map();
+  for (const ref of mentions || []) {
+    if (ref?.name) candidates.set(ref.name.toLowerCase(), ref);
+  }
+  for (const m of state.members) {
+    if (m?.name && !candidates.has(m.name.toLowerCase())) {
+      candidates.set(m.name.toLowerCase(), { viewerId: m.viewerId, name: m.name });
+    }
+  }
+
+  const orderedNames = Array.from(candidates.values()).sort(
+    (a, b) => b.name.length - a.name.length
+  );
+  if (orderedNames.length === 0 || !text) {
+    container.textContent = text;
+    return false;
+  }
+
+  const escaped = orderedNames.map((r) =>
+    r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  );
+  const pattern = new RegExp(`(^|[\\s(\\[{])(@(?:${escaped.join("|")}))(?=$|[\\s.,!?;:)\\]}])`, "gi");
+
+  let mentionedMe = false;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    const prefix = match[1] || "";
+    const mentionText = match[2];
+    const tokenStart = match.index + prefix.length;
+    if (tokenStart > lastIndex) {
+      container.appendChild(document.createTextNode(text.slice(lastIndex, tokenStart)));
+    }
+    const ref = candidates.get(mentionText.slice(1).toLowerCase());
+    const isMe =
+      ref?.viewerId === state.clientId ||
+      (state.profile?.name &&
+        mentionText.slice(1).toLowerCase() === state.profile.name.toLowerCase());
+    if (isMe) mentionedMe = true;
+
+    const span = document.createElement("span");
+    span.className = isMe ? "mention-chip me" : "mention-chip";
+    span.textContent = mentionText;
+    container.appendChild(span);
+    lastIndex = tokenStart + mentionText.length;
+  }
+
+  if (lastIndex < text.length) {
+    container.appendChild(document.createTextNode(text.slice(lastIndex)));
+  }
+  return mentionedMe;
+}
+
+function openDmChat(peer) {
+  if (!peer || !peer.viewerId || peer.viewerId === state.clientId) return;
+  if (!peer.pubKeyJwk) {
+    showToast("Waiting for this member's encryption key...");
+    return;
+  }
+  if (state.dmPeer && state.dmPeer.viewerId !== peer.viewerId) {
+    cancelActiveUpload();
+  }
+  state.dmPeer = peer;
+  markDmRead(peer.viewerId, Date.now());
+  closeMembersModal();
+  closeNotificationsModal();
+  updateRoomHeader();
+  renderFeed();
+  scrollToBottom();
+}
+
+function closeDmChat() {
+  if (!state.dmPeer) return;
+  cancelActiveUpload();
+  hideMentionMenu();
+  state.dmPeer = null;
+  updateRoomHeader();
+  renderFeed();
+  scrollToBottom();
+}
+
+function renderMembersModal() {
+  els.membersList.innerHTML = "";
+  const sorted = [...state.members].sort((a, b) => {
+    if (a.viewerId === state.clientId) return -1;
+    if (b.viewerId === state.clientId) return 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  if (sorted.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-list-note";
+    empty.textContent = "Connecting to active members...";
+    els.membersList.appendChild(empty);
+    return;
+  }
+
+  for (const member of sorted) {
+    const isSelf = member.viewerId === state.clientId;
+    const row = document.createElement("div");
+    row.className = "member-row";
+
+    const left = document.createElement("div");
+    left.className = "member-left";
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle sm";
+    renderAvatarInto(avatar, member.avatar);
+
+    const meta = document.createElement("div");
+    meta.className = "member-meta";
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "member-name";
+    nameEl.textContent = member.name;
+
+    const subEl = document.createElement("div");
+    subEl.className = "member-sub";
+    subEl.textContent = isSelf ? "This device" : "Active now";
+
+    meta.appendChild(nameEl);
+    meta.appendChild(subEl);
+    left.appendChild(avatar);
+    left.appendChild(meta);
+    row.appendChild(left);
+
+    const actions = document.createElement("div");
+    actions.className = "member-actions";
+    if (isSelf) {
+      const youBadge = document.createElement("span");
+      youBadge.className = "pill-chip-btn subtle";
+      youBadge.textContent = "You";
+      actions.appendChild(youBadge);
+    } else {
+      const chatBtn = document.createElement("button");
+      chatBtn.type = "button";
+      chatBtn.className = "btn-primary";
+      chatBtn.textContent = "Chat";
+      chatBtn.addEventListener("click", () => openDmChat(member));
+      actions.appendChild(chatBtn);
+    }
+    row.appendChild(actions);
+    els.membersList.appendChild(row);
+  }
+
+  if (sorted.length === 1) {
+    const note = document.createElement("div");
+    note.className = "empty-list-note";
+    note.textContent =
+      "Only you are online right now. When others join, tap Chat next to their name to message privately.";
+    els.membersList.appendChild(note);
+  }
+}
+
+function openMembersModal() {
+  renderMembersModal();
+  openAnchoredPopover(els.membersModal, els.roomStatusPill, {
+    direction: "down",
+    align: "left",
+  });
+}
+
+function closeMembersModal() {
+  els.membersModal.classList.add("hidden");
+  els.roomStatusPill.classList.remove("popover-active");
+  if (state.activePopover?.panel === els.membersModal) {
+    state.activePopover = null;
+  }
+  syncPopoverBackdrop();
+}
+
+function getDmPreviewText(dm) {
+  if (dm.deleted) return "Message unsent";
+  if (dm.displayKind === "image") return "Sent an image";
+  if (dm.displayKind === "file" && dm.displayFile) return `File: ${dm.displayFile.fileName}`;
+  return dm.displayText || "";
+}
+
+function jumpToRoomMessage(msgId) {
+  markMentionRead(msgId);
+  closeNotificationsModal();
+  if (state.dmPeer) {
+    cancelActiveUpload();
+    state.dmPeer = null;
+    updateRoomHeader();
+    renderFeed();
+  } else {
+    renderFeed();
+  }
+  requestAnimationFrame(() => {
+    const rowEl = els.chatFeed.querySelector(`.msg-row[data-msg-id="${CSS.escape(msgId)}"]`);
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      rowEl.classList.remove("flash-highlight");
+      void rowEl.offsetWidth;
+      rowEl.classList.add("flash-highlight");
+      setTimeout(() => rowEl.classList.remove("flash-highlight"), 1700);
+    }
+  });
+}
+
+function renderNotificationsList() {
+  els.notificationsList.innerHTML = "";
+  const dmThreads = new Map();
+
+  for (const m of state.dms) {
+    const peerId = getDmPeerId(m);
+    if (!peerId) continue;
+    const readAt = Number(state.dmLastRead[peerId] || 0);
+    const isUnread = !m.isMine && !m.deleted && m.createdAt > readAt;
+    const existing = dmThreads.get(peerId) || {
+      peerId,
+      lastMsg: m,
+      unread: 0,
+    };
+    if (m.createdAt >= existing.lastMsg.createdAt) {
+      existing.lastMsg = m;
+    }
+    if (isUnread) existing.unread += 1;
+    dmThreads.set(peerId, existing);
+  }
+
+  const entries = [];
+  for (const thread of dmThreads.values()) {
+    entries.push({
+      entryKind: "dm",
+      sortTime: thread.lastMsg.createdAt || 0,
+      thread,
+    });
+  }
+
+  for (const m of state.messages) {
+    if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) {
+      entries.push({
+        entryKind: "mention",
+        sortTime: m.createdAt || 0,
+        msg: m,
+        unread: !state.readMentionIds.has(m.id),
+      });
+    }
+  }
+
+  entries.sort((a, b) => b.sortTime - a.sortTime);
+  const totalUnread = countTotalUnreadDms() + countTotalUnreadMentions();
+  els.markAllReadBtn.classList.toggle("hidden", totalUnread <= 0);
+
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-list-note";
+    empty.textContent =
+      "No notifications yet. Mention @someone in chat or tap online to start a 1-on-1 chat.";
+    els.notificationsList.appendChild(empty);
+    return;
+  }
+
+  for (const entry of entries) {
+    if (entry.entryKind === "mention") {
+      const m = entry.msg;
+      const roomLabel =
+        state.mode === "private" && state.activePrivateRoom
+          ? state.activePrivateRoom.name
+          : "Public";
+
+      const row = document.createElement("div");
+      row.className = "member-row clickable";
+      row.addEventListener("click", () => jumpToRoomMessage(m.id));
+
+      const left = document.createElement("div");
+      left.className = "member-left";
+
+      const avatar = document.createElement("div");
+      avatar.className = "avatar-circle sm";
+      renderAvatarInto(avatar, m.displayAvatar);
+
+      const meta = document.createElement("div");
+      meta.className = "member-meta";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "member-name";
+      nameEl.textContent = `${m.displaySender} mentioned you`;
+
+      const subEl = document.createElement("div");
+      subEl.className = "member-sub";
+      const snippet = (m.displayText || "").slice(0, 60);
+      subEl.textContent = `${roomLabel}: ${snippet} · ${formatSentTime(m.createdAt)}`;
+
+      meta.appendChild(nameEl);
+      meta.appendChild(subEl);
+      left.appendChild(avatar);
+      left.appendChild(meta);
+      row.appendChild(left);
+
+      const actions = document.createElement("div");
+      actions.className = "member-actions";
+      if (entry.unread) {
+        const pill = document.createElement("span");
+        pill.className = "unread-pill";
+        pill.textContent = "1";
+        actions.appendChild(pill);
+      }
+      const jumpBtn = document.createElement("button");
+      jumpBtn.type = "button";
+      jumpBtn.className = "pill-chip-btn subtle";
+      jumpBtn.textContent = "View";
+      actions.appendChild(jumpBtn);
+      row.appendChild(actions);
+
+      els.notificationsList.appendChild(row);
+      continue;
+    }
+
+    const { thread } = entry;
+    const known = state.knownPeers.get(thread.peerId);
+    const live = state.members.find((m) => m.viewerId === thread.peerId);
+    const peer = live || known || {
+      viewerId: thread.peerId,
+      name: thread.lastMsg.isMine
+        ? `Device ${thread.peerId.slice(0, 4).toUpperCase()}`
+        : thread.lastMsg.displaySender,
+      avatar: thread.lastMsg.displayAvatar || PRESET_AVATARS[0].id,
+      pubKeyJwk: thread.lastMsg.peerPubJwk || null,
+    };
+
+    const row = document.createElement("div");
+    row.className = "member-row clickable";
+    row.addEventListener("click", () => openDmChat(peer));
+
+    const left = document.createElement("div");
+    left.className = "member-left";
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle sm";
+    renderAvatarInto(avatar, peer.avatar);
+
+    const meta = document.createElement("div");
+    meta.className = "member-meta";
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "member-name";
+    nameEl.textContent = peer.name;
+
+    const subEl = document.createElement("div");
+    subEl.className = "member-sub";
+    const timeStr = formatSentTime(thread.lastMsg.createdAt);
+    const dmPrefix =
+      !thread.lastMsg.isMine && isMessageMentioningMe(thread.lastMsg)
+        ? "Mentioned you: "
+        : "";
+    subEl.textContent = `${dmPrefix}${getDmPreviewText(thread.lastMsg)} · ${timeStr}`;
+
+    meta.appendChild(nameEl);
+    meta.appendChild(subEl);
+    left.appendChild(avatar);
+    left.appendChild(meta);
+    row.appendChild(left);
+
+    const actions = document.createElement("div");
+    actions.className = "member-actions";
+    if (thread.unread > 0) {
+      const pill = document.createElement("span");
+      pill.className = "unread-pill";
+      pill.textContent = String(thread.unread);
+      actions.appendChild(pill);
+    }
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "pill-chip-btn subtle";
+    openBtn.textContent = "Open";
+    actions.appendChild(openBtn);
+    row.appendChild(actions);
+
+    els.notificationsList.appendChild(row);
+  }
+}
+
+function openNotificationsModal() {
+  renderNotificationsList();
+  openAnchoredPopover(els.notificationsModal, els.notificationsBtn, {
+    direction: "down",
+    align: "right",
+  });
+}
+
+function closeNotificationsModal() {
+  els.notificationsModal.classList.add("hidden");
+  els.notificationsBtn.classList.remove("popover-active");
+  if (state.activePopover?.panel === els.notificationsModal) {
+    state.activePopover = null;
+  }
+  syncPopoverBackdrop();
+}
+
+/* ==================== WebSocket & Messaging ==================== */
+function updateRoomHeader() {
+  if (state.dmPeer) {
+    els.privateLockIcon.classList.remove("hidden");
+    els.roomStatusTitle.classList.remove("hidden");
+    els.roomStatusTitle.textContent = state.dmPeer.name;
+    els.onlineCountLabel.classList.add("has-divider");
+    els.backToPublicBtn.classList.remove("hidden");
+    els.backToPublicBtn.textContent = "← Back";
+    els.deleteActiveRoomBtn.classList.add("hidden");
+    els.messageInput.placeholder = `Message ${state.dmPeer.name}`;
+  } else if (state.mode === "public") {
+    els.privateLockIcon.classList.add("hidden");
+    els.roomStatusTitle.classList.add("hidden");
+    els.roomStatusTitle.textContent = "";
+    els.onlineCountLabel.classList.remove("has-divider");
+    els.backToPublicBtn.classList.add("hidden");
+    els.backToPublicBtn.textContent = "← Public";
+    els.deleteActiveRoomBtn.classList.add("hidden");
+    els.messageInput.placeholder = "Chat with Public";
+  } else if (state.activePrivateRoom) {
+    els.privateLockIcon.classList.remove("hidden");
+    els.roomStatusTitle.classList.remove("hidden");
+    els.roomStatusTitle.textContent = state.activePrivateRoom.name;
+    els.onlineCountLabel.classList.add("has-divider");
+    els.backToPublicBtn.classList.remove("hidden");
+    els.backToPublicBtn.textContent = "← Public";
+    const isCreator = state.createdRooms.has(state.activePrivateRoom.id);
+    els.deleteActiveRoomBtn.classList.toggle("hidden", !isCreator);
+    els.messageInput.placeholder = `Chat with ${state.activePrivateRoom.name}`;
+  }
+  els.onlineCountLabel.textContent = `${state.devices} online`;
+}
+
+function disconnectSocket() {
+  clearTimeout(state.reconnectTimer);
+  clearInterval(state.pingTimer);
+  if (state.ws) {
+    state.ws.onopen = null;
+    state.ws.onmessage = null;
+    state.ws.onclose = null;
+    state.ws.onerror = null;
+    state.ws.close();
+    state.ws = null;
+  }
+}
+
+function connectSocket() {
+  disconnectSocket();
+  updateRoomHeader();
+
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const viewerParam = `&viewerId=${encodeURIComponent(state.clientId)}`;
+  let wsUrl;
+  if (state.mode === "public") {
+    wsUrl = `${proto}//${location.host}/api/ws?mode=public${viewerParam}`;
+  } else if (state.activePrivateRoom) {
+    const r = state.activePrivateRoom;
+    wsUrl = `${proto}//${location.host}/api/ws?mode=private&roomId=${encodeURIComponent(
+      r.id
+    )}&auth=${encodeURIComponent(r.authVerifier)}${viewerParam}`;
+  } else {
+    return;
+  }
+
+  els.onlineCountLabel.textContent = "Connecting…";
+  const ws = new WebSocket(wsUrl);
+  state.ws = ws;
+
+  ws.onopen = () => {
+    state.reconnectAttempts = 0;
+    updateRoomHeader();
+    sendPresenceUpdate();
+    state.pingTimer = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "ping" }));
+      }
+    }, 25_000);
+  };
+
+  ws.onmessage = async (event) => {
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+
+    if (msg.type === "init") {
+      state.devices = msg.devices || 1;
+      rememberMembers(msg.members || []);
+      updateRoomHeader();
+      state.messages = await Promise.all((msg.messages || []).map(resolveStoredMessage));
+      state.dms = await Promise.all((msg.dms || []).map(resolveStoredDm));
+      updateBellBadge();
+      renderFeed();
+      scrollToBottom();
+    } else if (msg.type === "presence") {
+      state.devices = msg.devices || 1;
+      rememberMembers(msg.members || []);
+      updateRoomHeader();
+      if (!els.membersModal.classList.contains("hidden")) {
+        renderMembersModal();
+      }
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+      if (!els.mentionMenu.classList.contains("hidden")) {
+        updateMentionMenu();
+      }
+    } else if (msg.type === "message") {
+      const resolved = await resolveStoredMessage(msg.message);
+      state.messages.push(resolved);
+      if (!resolved.isMine && isMessageMentioningMe(resolved)) {
+        const roomLabel =
+          state.mode === "private" && state.activePrivateRoom
+            ? state.activePrivateRoom.name
+            : "Public";
+        updateBellBadge();
+        showToast(`${resolved.displaySender} mentioned you in ${roomLabel}`);
+        notifyMentionInBackground(resolved.displaySender, resolved.displayText || "");
+        if (!els.notificationsModal.classList.contains("hidden")) {
+          renderNotificationsList();
+        }
+      }
+      if (!state.dmPeer) {
+        renderFeed();
+        scrollToBottom();
+      }
+    } else if (msg.type === "dm") {
+      const resolved = await resolveStoredDm(msg.message);
+      state.dms.push(resolved);
+      const viewingThisPeer = state.dmPeer && state.dmPeer.viewerId === resolved.peerId;
+      if (viewingThisPeer) {
+        if (!resolved.isMine) markDmRead(resolved.peerId, resolved.createdAt);
+        renderFeed();
+        scrollToBottom();
+      } else {
+        updateBellBadge();
+        if (!resolved.isMine) {
+          const isMention = isMessageMentioningMe(resolved);
+          showToast(
+            isMention
+              ? `${resolved.displaySender} mentioned you in a direct message`
+              : `New message from ${resolved.displaySender}`
+          );
+          if (isMention) {
+            notifyMentionInBackground(resolved.displaySender, resolved.displayText || "");
+          }
+        }
+        if (!els.notificationsModal.classList.contains("hidden")) {
+          renderNotificationsList();
+        }
+      }
+    } else if (msg.type === "dm_unsent") {
+      state.dms = state.dms.map((m) =>
+        m.id === msg.id
+          ? {
+              ...m,
+              deleted: true,
+              displayText: "",
+              displayImage: "",
+              displayFile: null,
+              displaySender: m.displaySender || msg.senderName || "Someone",
+            }
+          : m
+      );
+      updateBellBadge();
+      if (state.dmPeer) {
+        renderFeed();
+      }
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+    } else if (msg.type === "unsent") {
+      state.messages = state.messages.map((m) =>
+        m.id === msg.id
+          ? {
+              ...m,
+              deleted: true,
+              displayText: "",
+              displayImage: "",
+              displayFile: null,
+              displaySender: m.displaySender || msg.senderName || "Someone",
+            }
+          : m
+      );
+      updateBellBadge();
+      if (!state.dmPeer) {
+        renderFeed();
+      }
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+    } else if (msg.type === "room_deleted") {
+      const removedId = state.activePrivateRoom?.id;
+      if (removedId) {
+        state.unlockedRooms.delete(removedId);
+        state.createdRooms.delete(removedId);
+        saveCreatedRoomIds(state.createdRooms);
+      }
+      returnToPublicChat();
+      showToast(
+        msg.reason === "expired"
+          ? "Room closed after 15 minutes of inactivity"
+          : "Room was deleted by its creator"
+      );
+    } else if (msg.type === "error") {
+      showToast(msg.message || "Error");
+    }
+  };
+
+  ws.onclose = (event) => {
+    clearInterval(state.pingTimer);
+    if (state.ws !== ws) return;
+    if (event.code === 4000) {
+      if (state.activePrivateRoom) {
+        state.unlockedRooms.delete(state.activePrivateRoom.id);
+        returnToPublicChat();
+      }
+      return;
+    }
+    els.onlineCountLabel.textContent = "Reconnecting…";
+    const delay = Math.min(1000 * 2 ** state.reconnectAttempts, 10_000);
+    state.reconnectAttempts += 1;
+    state.reconnectTimer = setTimeout(connectSocket, delay);
+  };
+
+  ws.onerror = () => ws.close();
+}
+
+async function resolveStoredMessage(stored) {
+  const isMine = stored.senderId === state.clientId;
+  if (stored.deleted) {
+    return {
+      ...stored,
+      isMine,
+      deleted: true,
+      displayKind: "text",
+      displayText: "",
+      displayImage: "",
+      displayFile: null,
+      displaySender: stored.encrypted ? "" : stored.senderName || "Someone",
+      displayAvatar: stored.senderAvatar || "preset:fox",
+      decryptError: false,
+    };
+  }
+
+  if (!stored.encrypted) {
+    return {
+      ...stored,
+      isMine,
+      deleted: false,
+      displayKind: stored.kind || "text",
+      displayText: stored.payload || "",
+      displayImage: stored.imageData || "",
+      displayFile: stored.fileMeta || null,
+      displayMentions: Array.isArray(stored.mentions) ? stored.mentions : [],
+      displaySender: stored.senderName || "Guest",
+      displayAvatar: stored.senderAvatar || "preset:fox",
+      decryptError: false,
+    };
+  }
+
+  if (!state.activePrivateRoom) {
+    return {
+      ...stored,
+      isMine,
+      displayKind: "text",
+      displayText: "[Encrypted message]",
+      displayImage: "",
+      displayFile: null,
+      displaySender: "Encrypted",
+      displayAvatar: "preset:owl",
+      decryptError: true,
+    };
+  }
+
+  try {
+    const dec = await decryptEnvelope(state.activePrivateRoom.aesKey, stored.payload);
+    const safeImage =
+      typeof dec.imageData === "string" && SAFE_DATA_IMAGE.test(dec.imageData)
+        ? dec.imageData
+        : "";
+    return {
+      ...stored,
+      isMine,
+      deleted: false,
+      displayKind:
+        dec.kind === "image" && safeImage
+          ? "image"
+          : dec.kind === "file" && dec.fileMeta
+          ? "file"
+          : "text",
+      displayText: typeof dec.text === "string" ? dec.text : "",
+      displayImage: safeImage,
+      displayFile: dec.fileMeta || null,
+      displayMentions: Array.isArray(dec.mentions) ? dec.mentions : [],
+      displaySender: typeof dec.senderName === "string" ? dec.senderName : "Member",
+      displayAvatar: typeof dec.senderAvatar === "string" ? dec.senderAvatar : "preset:owl",
+      decryptError: false,
+    };
+  } catch {
+    return {
+      ...stored,
+      isMine,
+      displayKind: "text",
+      displayText: "[Unable to decrypt message]",
+      displayImage: "",
+      displayFile: null,
+      displaySender: "Unknown",
+      displayAvatar: "preset:panda",
+      decryptError: true,
+    };
+  }
+}
+
+function scrollToBottom() {
+  requestAnimationFrame(() => {
+    els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+  });
+}
+
+async function copyImageToClipboard(dataUrl) {
+  try {
+    const img = new Image();
+    img.src = dataUrl;
+    await new Promise((res, rej) => {
+      img.onload = res;
+      img.onerror = rej;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    const pngBlob = await new Promise((res) => canvas.toBlob(res, "image/png"));
+    if (pngBlob && navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+      return "copied";
+    }
+  } catch {
+    // Fallback to download
+  }
+  const link = document.createElement("a");
+  link.href = dataUrl;
+  link.download = `wifidrop-${Date.now()}.png`;
+  link.click();
+  return "downloaded";
+}
+
+function triggerUnsend(msgId, isDm = false) {
+  if (state.ws?.readyState === WebSocket.OPEN) {
+    state.ws.send(
+      JSON.stringify({
+        type: isDm ? "dm_unsend" : "unsend",
+        id: msgId,
+        senderToken: state.senderToken,
+      })
+    );
+  }
+}
+
+function buildActionButtons(msg, copyActionHandler, copyTitle, isDm = false) {
+  const actions = document.createElement("div");
+  actions.className = "msg-actions-inline";
+
+  if (msg.isMine) {
+    const unsendBtn = document.createElement("button");
+    unsendBtn.type = "button";
+    unsendBtn.className = "unsend-btn";
+    unsendBtn.textContent = "Unsend";
+    unsendBtn.title = "Remove this message for everyone";
+    unsendBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      triggerUnsend(msg.id, isDm);
+    });
+    actions.appendChild(unsendBtn);
+  }
+
+  if (copyActionHandler) {
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "copy-icon-btn";
+    copyBtn.title = copyTitle;
+    copyBtn.disabled = msg.decryptError;
+    copyBtn.innerHTML = COPY_SVG;
+    copyBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      copyActionHandler(copyBtn);
+    });
+    actions.appendChild(copyBtn);
+  }
+
+  return actions;
+}
+
+async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
+  const isPrivate = state.mode === "private" && state.activePrivateRoom;
+  const origText = buttonEl.textContent;
+  buttonEl.disabled = true;
+
+  try {
+    const chunks = [];
+    for (let i = 0; i < fileMeta.totalChunks; i++) {
+      buttonEl.textContent = `${Math.round(((i + 1) / fileMeta.totalChunks) * 100)}%`;
+      const headers = {
+        "X-Mode": isPrivate ? "private" : "public",
+      };
+      if (isPrivate) {
+        headers["X-Room-Id"] = state.activePrivateRoom.id;
+        headers["X-Room-Auth"] = state.activePrivateRoom.authVerifier;
+      }
+      if (dmContext?.dmPair) {
+        headers["X-DM-Pair"] = dmContext.dmPair;
+      }
+
+      const res = await fetch(`/api/files/${fileMeta.fileId}/chunk/${i}`, { headers });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "File is no longer available.");
+      }
+      let buf = await res.arrayBuffer();
+      if (dmContext?.peerPubJwk) {
+        const dmKey = await getDmKeyForPeer(dmContext.peerId, dmContext.peerPubJwk);
+        buf = await decryptBinaryChunk(dmKey, buf);
+      } else if (isPrivate) {
+        buf = await decryptBinaryChunk(state.activePrivateRoom.aesKey, buf);
+      }
+      chunks.push(buf);
+    }
+
+    return new Blob(chunks, { type: fileMeta.mimeType || "application/octet-stream" });
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Download failed.");
+    return null;
+  } finally {
+    buttonEl.disabled = false;
+    buttonEl.textContent = origText;
+  }
+}
+
+async function downloadChunkedFile(fileMeta, buttonEl, dmContext = null) {
+  const blob = await fetchFileBlob(fileMeta, buttonEl, dmContext);
+  if (!blob) return false;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileMeta.fileName || "download";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return true;
+}
+
+let activeLightboxBlobUrl = null;
+function openLightboxMedia({ kind, src, isBlobUrl = false }) {
+  if (activeLightboxBlobUrl) {
+    URL.revokeObjectURL(activeLightboxBlobUrl);
+    activeLightboxBlobUrl = null;
+  }
+  if (isBlobUrl) activeLightboxBlobUrl = src;
+
+  els.lightboxVideo.pause();
+  els.lightboxVideo.removeAttribute("src");
+  els.lightboxImg.removeAttribute("src");
+
+  if (kind === "video") {
+    els.lightboxImg.classList.add("hidden");
+    els.lightboxVideo.classList.remove("hidden");
+    els.lightboxVideo.onerror = () => {
+      showToast("This video codec cannot be played here—use Download instead.");
+    };
+    els.lightboxVideo.src = src;
+    els.lightboxVideo.load();
+    els.lightboxVideo.play().catch(() => {});
+  } else {
+    els.lightboxVideo.classList.add("hidden");
+    els.lightboxImg.classList.remove("hidden");
+    els.lightboxImg.src = src;
+  }
+  els.imageLightbox.classList.remove("hidden");
+}
+
+function closeLightbox() {
+  els.lightboxVideo.pause();
+  els.lightboxVideo.removeAttribute("src");
+  els.lightboxImg.removeAttribute("src");
+  els.imageLightbox.classList.add("hidden");
+  if (activeLightboxBlobUrl) {
+    URL.revokeObjectURL(activeLightboxBlobUrl);
+    activeLightboxBlobUrl = null;
+  }
+}
+
+function renderFeed() {
+  els.chatFeed.innerHTML = "";
+
+  const isDmView = Boolean(state.dmPeer);
+  const feedItems = isDmView
+    ? state.dms.filter((m) => getDmPeerId(m) === state.dmPeer.viewerId)
+    : state.messages;
+
+  if (feedItems.length === 0) {
+    const hint = document.createElement("div");
+    hint.className = "chat-empty-hint";
+    const h3 = document.createElement("h3");
+    h3.textContent = isDmView
+      ? `Direct Chat with ${state.dmPeer.name}`
+      : state.mode === "public"
+      ? "Public Wi-Fi Clipboard"
+      : state.activePrivateRoom?.name || "Private Room";
+    const p = document.createElement("p");
+    p.textContent = isDmView
+      ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
+      : state.mode === "public"
+      ? "Devices on your same Wi-Fi land right here—paste text, images, or files below to share instantly."
+      : "Everything shared in this room is end-to-end encrypted with your 4-character key.";
+    hint.appendChild(h3);
+    hint.appendChild(p);
+    els.chatFeed.appendChild(hint);
+    return;
+  }
+
+  for (const m of feedItems) {
+    const row = document.createElement("div");
+    row.className = `msg-row ${m.isMine ? "outgoing" : "incoming"}`;
+    if (m.id) row.dataset.msgId = m.id;
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle sm";
+    renderAvatarInto(avatar, m.displayAvatar);
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-bubble-wrap";
+
+    // WhatsApp-style tombstone for Unsent messages
+    if (m.deleted) {
+      const tomb = document.createElement("div");
+      tomb.className = "msg-tombstone";
+      const timeSuffix = m.createdAt ? ` · ${formatSentTime(m.createdAt)}` : "";
+      if (m.isMine) {
+        tomb.textContent = `You unsent this message${timeSuffix}`;
+      } else if (m.displaySender) {
+        tomb.textContent = `${m.displaySender} unsent this message${timeSuffix}`;
+      } else {
+        tomb.textContent = `This message was unsent${timeSuffix}`;
+      }
+      wrap.appendChild(tomb);
+      row.appendChild(avatar);
+      row.appendChild(wrap);
+      els.chatFeed.appendChild(row);
+      continue;
+    }
+
+    const dmContext = isDmView
+      ? {
+          dmPair: [m.senderId, m.recipientId].sort().join(":"),
+          peerId: m.peerId,
+          peerPubJwk: m.peerPubJwk,
+        }
+      : null;
+
+    const senderLabel = m.isMine ? `${m.displaySender} (You)` : m.displaySender;
+
+    if (m.displayKind === "image" && m.displayImage) {
+      const card = document.createElement("div");
+      card.className = "msg-image-card";
+
+      const head = document.createElement("div");
+      head.className = "msg-head-row";
+
+      const senderEl = document.createElement("div");
+      senderEl.className = "msg-sender";
+      senderEl.textContent = senderLabel;
+
+      const actions = buildActionButtons(
+        m,
+        async (copyBtn) => {
+          const result = await copyImageToClipboard(m.displayImage);
+          copyBtn.innerHTML = CHECK_SVG;
+          copyBtn.classList.add("copied");
+          showToast(
+            result === "copied"
+              ? "Image copied to clipboard!"
+              : "Image saved to downloads!"
+          );
+          setTimeout(() => {
+            copyBtn.innerHTML = COPY_SVG;
+            copyBtn.classList.remove("copied");
+          }, 1500);
+        },
+        "Copy image",
+        isDmView
+      );
+
+      head.appendChild(senderEl);
+      head.appendChild(actions);
+
+      const frame = document.createElement("div");
+      frame.className = "msg-image-frame";
+      const img = document.createElement("img");
+      img.src = m.displayImage;
+      img.alt = `Shared by ${m.displaySender}`;
+      frame.appendChild(img);
+      frame.addEventListener("click", () => {
+        openLightboxMedia({ kind: "image", src: m.displayImage });
+      });
+
+      card.appendChild(head);
+      card.appendChild(frame);
+
+      const meta = document.createElement("div");
+      meta.className = "msg-meta-row";
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "msg-time";
+      timeSpan.textContent = formatSentTime(m.createdAt);
+      meta.appendChild(timeSpan);
+      card.appendChild(meta);
+
+      wrap.appendChild(card);
+    } else if (m.displayKind === "file" && m.displayFile) {
+      const card = document.createElement("div");
+      card.className = "msg-file-card";
+
+      const head = document.createElement("div");
+      head.className = "msg-head-row";
+
+      const senderEl = document.createElement("div");
+      senderEl.className = "msg-sender";
+      senderEl.textContent = senderLabel;
+
+      const actions = buildActionButtons(m, null, "", isDmView);
+      head.appendChild(senderEl);
+      head.appendChild(actions);
+
+      const bodyRow = document.createElement("div");
+      bodyRow.className = "file-body-row";
+
+      const badge = document.createElement("div");
+      badge.className = "file-ext-badge";
+      badge.textContent = getFileExtension(m.displayFile.fileName);
+
+      const info = document.createElement("div");
+      info.className = "file-info-col";
+      const nameEl = document.createElement("div");
+      nameEl.className = "file-name-text";
+      nameEl.textContent = m.displayFile.fileName;
+      nameEl.title = m.displayFile.fileName;
+
+      const sizeEl = document.createElement("div");
+      sizeEl.className = "file-size-text";
+      sizeEl.textContent = formatBytes(m.displayFile.fileSize);
+
+      info.appendChild(nameEl);
+      info.appendChild(sizeEl);
+
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "file-download-btn";
+      dlBtn.textContent = "Download";
+      dlBtn.addEventListener("click", async () => {
+        const ok = await downloadChunkedFile(m.displayFile, dlBtn, dmContext);
+        if (ok) {
+          showToast("File downloaded!");
+        }
+      });
+
+      bodyRow.appendChild(badge);
+      bodyRow.appendChild(info);
+
+      const mime = String(m.displayFile.mimeType || "");
+      if (mime.startsWith("video/") || /^image\/(png|jpeg|jpg|webp|gif)$/i.test(mime)) {
+        const prevBtn = document.createElement("button");
+        prevBtn.type = "button";
+        prevBtn.className = "pill-chip-btn subtle";
+        prevBtn.textContent = mime.startsWith("video/") ? "Watch" : "View";
+        prevBtn.addEventListener("click", async () => {
+          const blob = await fetchFileBlob(m.displayFile, prevBtn, dmContext);
+          if (!blob) return;
+          const url = URL.createObjectURL(blob);
+          openLightboxMedia({
+            kind: mime.startsWith("video/") ? "video" : "image",
+            src: url,
+            isBlobUrl: true,
+          });
+        });
+        bodyRow.appendChild(prevBtn);
+      }
+
+      bodyRow.appendChild(dlBtn);
+
+      card.appendChild(head);
+      card.appendChild(bodyRow);
+
+      const meta = document.createElement("div");
+      meta.className = "msg-meta-row";
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "msg-time";
+      timeSpan.textContent = formatSentTime(m.createdAt);
+      meta.appendChild(timeSpan);
+      card.appendChild(meta);
+
+      wrap.appendChild(card);
+    } else {
+      const bubble = document.createElement("div");
+      bubble.className = "msg-bubble";
+
+      const head = document.createElement("div");
+      head.className = "msg-head-row";
+
+      const senderEl = document.createElement("div");
+      senderEl.className = "msg-sender";
+      senderEl.textContent = senderLabel;
+
+      const actions = buildActionButtons(
+        m,
+        async (copyBtn) => {
+          try {
+            await navigator.clipboard.writeText(m.displayText);
+            copyBtn.innerHTML = CHECK_SVG;
+            copyBtn.classList.add("copied");
+            showToast("Copied!");
+            setTimeout(() => {
+              copyBtn.innerHTML = COPY_SVG;
+              copyBtn.classList.remove("copied");
+            }, 1500);
+          } catch {
+            showToast("Clipboard permission denied—copy manually.");
+          }
+        },
+        "Copy text",
+        isDmView
+      );
+
+      head.appendChild(senderEl);
+      head.appendChild(actions);
+
+      const textEl = document.createElement("div");
+      textEl.className = "msg-text";
+      const mentionedMe = renderFormattedTextInto(
+        textEl,
+        m.displayText,
+        m.displayMentions
+      );
+      if (!m.isMine && (mentionedMe || isMessageMentioningMe(m))) {
+        bubble.classList.add("mentioned-me");
+      }
+
+      bubble.appendChild(head);
+      bubble.appendChild(textEl);
+
+      const meta = document.createElement("div");
+      meta.className = "msg-meta-row";
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "msg-time";
+      timeSpan.textContent = formatSentTime(m.createdAt);
+      meta.appendChild(timeSpan);
+      bubble.appendChild(meta);
+
+      wrap.appendChild(bubble);
+    }
+
+    row.appendChild(avatar);
+    row.appendChild(wrap);
+    els.chatFeed.appendChild(row);
+  }
+}
+
+async function dispatchMessage(item, skipSecretCheck = false, dmPeerOverride = state.dmPeer) {
+  if (!state.profile) {
+    state.pendingSend = item;
+    openProfileModal();
+    return;
+  }
+
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+    showToast("Connecting… try again in a second.");
+    return;
+  }
+
+  if (state.mode === "public" && !dmPeerOverride && item.kind === "text" && !skipSecretCheck) {
+    const secretType = detectSensitiveText(item.text);
+    if (secretType) {
+      state.pendingSensitivePublic = item;
+      els.secretWarningText.textContent = `Detected "${secretType}". Public Wi-Fi chat is visible to anyone on this network—move to a Private Room instead?`;
+      els.secretWarningModal.classList.remove("hidden");
+      return;
+    }
+  }
+
+  if (dmPeerOverride) {
+    const ecdh = await ensureEcdhIdentity();
+    const dmKey = await getDmKeyForPeer(dmPeerOverride.viewerId, dmPeerOverride.pubKeyJwk);
+    const encryptedPayload = await encryptEnvelope(dmKey, {
+      kind: item.kind,
+      text: item.text || "",
+      imageData: item.imageData || "",
+      fileMeta: item.fileMeta || null,
+      mentions: item.mentions || [],
+      senderName: state.profile.name,
+      senderAvatar: state.profile.avatar,
+    });
+    state.ws.send(
+      JSON.stringify({
+        type: "dm",
+        recipientId: dmPeerOverride.viewerId,
+        payload: encryptedPayload,
+        fileId: item.fileMeta?.fileId,
+        senderName: state.profile.name,
+        senderAvatar: state.profile.avatar,
+        senderPubJwk: ecdh.publicJwk,
+        recipientPubJwk: dmPeerOverride.pubKeyJwk,
+        senderId: state.clientId,
+        senderToken: state.senderToken,
+      })
+    );
+  } else if (state.mode === "private" && state.activePrivateRoom) {
+    const encryptedPayload = await encryptEnvelope(state.activePrivateRoom.aesKey, {
+      kind: item.kind,
+      text: item.text || "",
+      imageData: item.imageData || "",
+      fileMeta: item.fileMeta || null,
+      mentions: item.mentions || [],
+      senderName: state.profile.name,
+      senderAvatar: state.profile.avatar,
+    });
+    state.ws.send(
+      JSON.stringify({
+        type: "message",
+        encrypted: true,
+        payload: encryptedPayload,
+        fileId: item.fileMeta?.fileId,
+        senderId: state.clientId,
+        senderToken: state.senderToken,
+      })
+    );
+  } else {
+    state.ws.send(
+      JSON.stringify({
+        type: "message",
+        encrypted: false,
+        kind: item.kind,
+        payload: item.text || "",
+        imageData: item.imageData || "",
+        fileMeta: item.fileMeta || undefined,
+        mentions: item.mentions?.length ? item.mentions : undefined,
+        senderName: state.profile.name,
+        senderAvatar: state.profile.avatar,
+        senderId: state.clientId,
+        senderToken: state.senderToken,
+      })
+    );
+  }
+
+  if (item.kind === "text") {
+    els.messageInput.value = "";
+    els.messageInput.style.height = "auto";
+    state.draftMentions.clear();
+    hideMentionMenu();
+  }
+}
+
+function handleSendText() {
+  const text = els.messageInput.value.trim();
+  if (!text) return;
+  const mentions = extractActiveMentions(text);
+  dispatchMessage({ kind: "text", text, mentions });
+}
+
+function setUploadProgress(visible, label = "", pct = 0) {
+  if (!visible) {
+    els.uploadProgressWrap.classList.add("hidden");
+    els.uploadProgressFill.style.width = "0%";
+    els.uploadPauseBtn.textContent = "Pause";
+    return;
+  }
+  els.uploadProgressWrap.classList.remove("hidden");
+  els.uploadProgressLabel.textContent = label;
+  els.uploadProgressPct.textContent = `${pct}%`;
+  els.uploadProgressFill.style.width = `${pct}%`;
+}
+
+function cancelActiveUpload() {
+  const ctrl = state.uploadCtrl;
+  if (!ctrl) return;
+  ctrl.cancelled = true;
+  ctrl.paused = false;
+  ctrl.abortController?.abort();
+  ctrl.resumeResolve?.();
+  ctrl.resumeResolve = null;
+}
+
+async function sendFileOrImage(file, skipEditor = false) {
+  if (!file) return;
+
+  if (file.size > MAX_FILE_BYTES) {
+    showToast("File exceeds the 200 MB limit.");
+    return;
+  }
+
+  if (!state.profile) {
+    state.pendingSend = { rawFile: file };
+    openProfileModal();
+    return;
+  }
+
+  if (file.size === 0) {
+    showToast("Cannot upload an empty file.");
+    return;
+  }
+
+  const targetDmPeer = state.dmPeer;
+
+  // Open Crop/Rotate/Markup/Trim editor for images and browser-supported videos
+  if (!skipEditor) {
+    const isEditableImage = /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type);
+    const probeVideo = file.type.startsWith("video/") ? document.createElement("video") : null;
+    const isSupportedVideo = Boolean(probeVideo && probeVideo.canPlayType(file.type) !== "");
+
+    if (isEditableImage || isSupportedVideo) {
+      try {
+        const edited = await mediaEditor.open({
+          file,
+          mode: isSupportedVideo ? "video" : "image",
+        });
+        if (!edited || !edited.file) return;
+        file = edited.file;
+        if (file.size > MAX_FILE_BYTES) {
+          showToast("Edited file exceeds the 200 MB limit.");
+          return;
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Sending original file…");
+      }
+    }
+  }
+
+  // Fast inline preview path for small images (<= 450 KB)
+  const isInlineSafeImage =
+    /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type) && file.size <= 450_000;
+  if (isInlineSafeImage) {
+    try {
+      const imageData = await compressImageFile(file);
+      await dispatchMessage({ kind: "image", imageData }, false, targetDmPeer);
+      return;
+    } catch {
+      // Fall through to chunked file upload if compression skipped
+    }
+  }
+
+  if (state.isUploading) {
+    showToast("Wait for the current upload to finish.");
+    return;
+  }
+
+  state.isUploading = true;
+  const isPrivate = state.mode === "private" && state.activePrivateRoom;
+  const dmPair = targetDmPeer
+    ? [state.clientId, targetDmPeer.viewerId].sort().join(":")
+    : undefined;
+  const dmKey = targetDmPeer
+    ? await getDmKeyForPeer(targetDmPeer.viewerId, targetDmPeer.pubKeyJwk)
+    : null;
+  const totalChunks = Math.ceil(file.size / CHUNK_BYTES);
+  const ctrl = {
+    fileName: file.name,
+    fileId: null,
+    paused: false,
+    cancelled: false,
+    pct: 0,
+    abortController: null,
+    resumeResolve: null,
+  };
+  state.uploadCtrl = ctrl;
+  els.uploadPauseBtn.textContent = "Pause";
+
+  try {
+    setUploadProgress(true, `Preparing ${file.name}…`, 0);
+    ctrl.abortController = new AbortController();
+    const initRes = await fetch("/api/files/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.abortController.signal,
+      body: JSON.stringify({
+        mode: isPrivate ? "private" : "public",
+        roomId: isPrivate ? state.activePrivateRoom.id : undefined,
+        auth: isPrivate ? state.activePrivateRoom.authVerifier : undefined,
+        dmPair,
+        senderToken: state.senderToken,
+        totalChunks,
+        totalBytes: file.size,
+      }),
+    });
+    const initData = await initRes.json();
+    if (!initRes.ok) {
+      throw new Error(initData.error || "Could not start file upload.");
+    }
+
+    const { fileId } = initData;
+    ctrl.fileId = fileId;
+
+    let i = 0;
+    while (i < totalChunks) {
+      if (ctrl.cancelled) {
+        throw new Error("UPLOAD_CANCELLED");
+      }
+      if (ctrl.paused) {
+        await new Promise((res) => {
+          ctrl.resumeResolve = res;
+        });
+        continue;
+      }
+
+      const start = i * CHUNK_BYTES;
+      const end = Math.min(file.size, start + CHUNK_BYTES);
+      let chunkBuf = await file.slice(start, end).arrayBuffer();
+      if (dmKey) {
+        const encryptedChunk = await encryptBinaryChunk(dmKey, chunkBuf);
+        chunkBuf = encryptedChunk.buffer;
+      } else if (isPrivate) {
+        const encryptedChunk = await encryptBinaryChunk(state.activePrivateRoom.aesKey, chunkBuf);
+        chunkBuf = encryptedChunk.buffer;
+      }
+
+      if (ctrl.cancelled) {
+        throw new Error("UPLOAD_CANCELLED");
+      }
+      if (ctrl.paused) continue;
+
+      const headers = {
+        "Content-Type": "application/octet-stream",
+        "X-Mode": isPrivate ? "private" : "public",
+        "X-Sender-Token": state.senderToken,
+      };
+      if (isPrivate) {
+        headers["X-Room-Id"] = state.activePrivateRoom.id;
+        headers["X-Room-Auth"] = state.activePrivateRoom.authVerifier;
+      }
+      if (dmPair) {
+        headers["X-DM-Pair"] = dmPair;
+      }
+
+      ctrl.abortController = new AbortController();
+      let upRes;
+      try {
+        upRes = await fetch(`/api/files/${fileId}/chunk/${i}`, {
+          method: "PUT",
+          headers,
+          body: chunkBuf,
+          signal: ctrl.abortController.signal,
+        });
+      } catch (fetchErr) {
+        if (fetchErr?.name === "AbortError") {
+          if (ctrl.cancelled) throw new Error("UPLOAD_CANCELLED");
+          if (ctrl.paused) continue;
+        }
+        throw fetchErr;
+      }
+
+      if (!upRes.ok) {
+        const err = await upRes.json().catch(() => ({}));
+        throw new Error(err.error || "Upload failed.");
+      }
+
+      i += 1;
+      ctrl.pct = Math.round((i / totalChunks) * 100);
+      if (!ctrl.paused && !ctrl.cancelled) {
+        setUploadProgress(true, `Uploading ${file.name}…`, ctrl.pct);
+      }
+    }
+
+    if (ctrl.cancelled) {
+      throw new Error("UPLOAD_CANCELLED");
+    }
+
+    await dispatchMessage(
+      {
+        kind: "file",
+        fileMeta: {
+          fileId,
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          fileSize: file.size,
+          totalChunks,
+        },
+      },
+      false,
+      targetDmPeer
+    );
+  } catch (err) {
+    if (ctrl.cancelled || (err instanceof Error && err.message === "UPLOAD_CANCELLED")) {
+      if (ctrl.fileId) {
+        const cleanHeaders = {
+          "X-Mode": isPrivate ? "private" : "public",
+          "X-Sender-Token": state.senderToken,
+        };
+        if (isPrivate && state.activePrivateRoom) {
+          cleanHeaders["X-Room-Id"] = state.activePrivateRoom.id;
+          cleanHeaders["X-Room-Auth"] = state.activePrivateRoom.authVerifier;
+        }
+        if (dmPair) {
+          cleanHeaders["X-DM-Pair"] = dmPair;
+        }
+        fetch(`/api/files/${ctrl.fileId}`, {
+          method: "DELETE",
+          headers: cleanHeaders,
+        }).catch(() => {});
+      }
+      showToast("Upload cancelled");
+    } else {
+      showToast(err instanceof Error ? err.message : "File upload failed.");
+    }
+  } finally {
+    state.isUploading = false;
+    state.uploadCtrl = null;
+    setUploadProgress(false);
+  }
+}
+
+/* ==================== Private Rooms Modal & Key Flow ==================== */
+async function fetchActiveRooms() {
+  els.activeRoomsGrid.innerHTML = `<div class="rooms-empty">Loading active rooms…</div>`;
+  try {
+    const res = await fetch("/api/rooms");
+    const data = await res.json();
+    renderActiveRooms(data.rooms || []);
+  } catch {
+    els.activeRoomsGrid.innerHTML = `<div class="rooms-empty">Could not load rooms. Try Refresh.</div>`;
+  }
+}
+
+function renderActiveRooms(rooms) {
+  els.activeRoomsGrid.innerHTML = "";
+  if (rooms.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "rooms-empty";
+    empty.textContent = "No active private rooms yet. Click “Create a Room” to start one!";
+    els.activeRoomsGrid.appendChild(empty);
+    return;
+  }
+
+  for (const room of rooms) {
+    const card = document.createElement("div");
+    card.className = "room-card";
+
+    const title = document.createElement("div");
+    title.className = "room-card-title";
+    title.textContent = room.name;
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle lg";
+    renderAvatarInto(avatar, room.avatar);
+
+    const count = document.createElement("div");
+    count.className = "room-card-count";
+    count.textContent = `${room.activeCount} online`;
+
+    const isUnlocked = state.unlockedRooms.has(room.id);
+    const isCreator = state.createdRooms.has(room.id);
+
+    const actions = document.createElement("div");
+    actions.className = "room-card-actions";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-primary";
+    btn.textContent = isUnlocked ? "Open" : "Join";
+    btn.addEventListener("click", () => {
+      if (isUnlocked) {
+        closeRoomsModal();
+        enterPrivateRoom(state.unlockedRooms.get(room.id));
+      } else {
+        openEnterKeyModal(room);
+      }
+    });
+    actions.appendChild(btn);
+
+    if (isCreator) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "pill-chip-btn danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        await deleteRoomById(room.id, room.name, delBtn);
+      });
+      actions.appendChild(delBtn);
+    }
+
+    card.appendChild(title);
+    card.appendChild(avatar);
+    card.appendChild(count);
+    card.appendChild(actions);
+    els.activeRoomsGrid.appendChild(card);
+  }
+}
+
+async function deleteRoomById(roomId, roomName, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+      method: "DELETE",
+      headers: { "X-Creator-Token": state.creatorToken },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "Could not delete room.");
+      return;
+    }
+
+    state.unlockedRooms.delete(roomId);
+    state.createdRooms.delete(roomId);
+    saveCreatedRoomIds(state.createdRooms);
+
+    if (state.mode === "private" && state.activePrivateRoom?.id === roomId) {
+      returnToPublicChat();
+    }
+    if (!els.roomsModal.classList.contains("hidden")) {
+      fetchActiveRooms();
+    }
+    showToast(`Deleted "${roomName || "room"}"`);
+  } catch {
+    showToast("Network error while deleting room.");
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+function setRoomsView(view) {
+  els.roomsListView.classList.toggle("hidden", view !== "list");
+  els.roomsJoinView.classList.toggle("hidden", view !== "join");
+  els.roomsCreateView.classList.toggle("hidden", view !== "create");
+  repositionActivePopover();
+}
+
+function openRoomsModal() {
+  setRoomsView("list");
+  openAnchoredPopover(els.roomsModal, els.openPrivateChatsBtn, {
+    direction: "up",
+    align: "right",
+  });
+  fetchActiveRooms();
+}
+
+function closeRoomsModal() {
+  state.pendingJoinRoom = null;
+  els.roomsModal.classList.add("hidden");
+  els.openPrivateChatsBtn.classList.remove("popover-active");
+  if (state.activePopover?.panel === els.roomsModal) {
+    state.activePopover = null;
+  }
+  syncPopoverBackdrop();
+}
+
+function openEnterKeyModal(room) {
+  if (els.roomsModal.classList.contains("hidden")) {
+    openAnchoredPopover(els.roomsModal, els.openPrivateChatsBtn, {
+      direction: "up",
+      align: "right",
+    });
+  }
+  state.pendingJoinRoom = room;
+  els.enterKeyRoomLabel.textContent = room.name;
+  els.enterKeyError.classList.add("hidden");
+  els.enterKeyError.textContent = "";
+  setRoomsView("join");
+  clearPinBoxes(els.joinPinRow, true);
+}
+
+function closeEnterKeyModal() {
+  state.pendingJoinRoom = null;
+  setRoomsView("list");
+}
+
+async function verifyAndJoinPendingRoom(pinValue) {
+  const room = state.pendingJoinRoom;
+  if (!room) return;
+  const key = (pinValue ?? getPinValue(els.joinPinRow)).trim();
+  if (key.length !== 4) {
+    els.enterKeyError.textContent = "Enter all 4 characters of the room key.";
+    els.enterKeyError.classList.remove("hidden");
+    return;
+  }
+
+  els.enterKeyError.classList.add("hidden");
+  els.submitEnterKeyBtn.disabled = true;
+  try {
+    const { authVerifier, aesKey } = await deriveRoomSecrets(key, room.roomSalt);
+    const res = await fetch("/api/rooms/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roomId: room.id, authVerifier }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      els.enterKeyError.textContent = data.error || "Incorrect key.";
+      els.enterKeyError.classList.remove("hidden");
+      clearPinBoxes(els.joinPinRow, true);
+      return;
+    }
+
+    const unlocked = { ...room, authVerifier, aesKey };
+    state.unlockedRooms.set(room.id, unlocked);
+    closeRoomsModal();
+    enterPrivateRoom(unlocked);
+  } catch {
+    els.enterKeyError.textContent = "Connection error while verifying key.";
+    els.enterKeyError.classList.remove("hidden");
+  } finally {
+    els.submitEnterKeyBtn.disabled = false;
+  }
+}
+
+function openCreateRoomModal() {
+  if (els.roomsModal.classList.contains("hidden")) {
+    openAnchoredPopover(els.roomsModal, els.openPrivateChatsBtn, {
+      direction: "up",
+      align: "right",
+    });
+  }
+  const suggested = state.profile ? `${state.profile.name}'s Room` : "";
+  els.newRoomNameInput.value = suggested;
+  els.createRoomError.classList.add("hidden");
+  els.createRoomError.textContent = "";
+  clearPinBoxes(els.createPinRow, false);
+  setRoomsView("create");
+  setTimeout(() => els.newRoomNameInput.focus(), 40);
+}
+
+function closeCreateRoomModal() {
+  setRoomsView("list");
+}
+
+async function handleCreateRoom() {
+  const name = els.newRoomNameInput.value.trim();
+  const key = getPinValue(els.createPinRow).trim();
+  if (name.length < 2) {
+    els.createRoomError.textContent = "Room name must be at least 2 characters.";
+    els.createRoomError.classList.remove("hidden");
+    return;
+  }
+  if (key.length !== 4) {
+    els.createRoomError.textContent = "Please set a 4-character room key.";
+    els.createRoomError.classList.remove("hidden");
+    return;
+  }
+
+  els.createRoomError.classList.add("hidden");
+  els.submitCreateRoomBtn.disabled = true;
+
+  try {
+    const roomSalt = generateSaltHex();
+    const { authVerifier, aesKey } = await deriveRoomSecrets(key, roomSalt);
+    const avatar = state.profile?.avatar || PRESET_AVATARS[0].id;
+
+    const res = await fetch("/api/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        avatar,
+        roomSalt,
+        authVerifier,
+        creatorToken: state.creatorToken,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      els.createRoomError.textContent = data.error || "Could not create room.";
+      els.createRoomError.classList.remove("hidden");
+      return;
+    }
+
+    const unlocked = { ...data.room, authVerifier, aesKey };
+    state.unlockedRooms.set(unlocked.id, unlocked);
+    state.createdRooms.add(unlocked.id);
+    saveCreatedRoomIds(state.createdRooms);
+    closeCreateRoomModal();
+    closeRoomsModal();
+    enterPrivateRoom(unlocked);
+    showToast(`Created "${unlocked.name}"`);
+  } catch {
+    els.createRoomError.textContent = "Network error while creating room.";
+    els.createRoomError.classList.remove("hidden");
+  } finally {
+    els.submitCreateRoomBtn.disabled = false;
+  }
+}
+
+function enterPrivateRoom(room) {
+  cancelActiveUpload();
+  hideMentionMenu();
+  state.draftMentions.clear();
+  state.mode = "private";
+  state.activePrivateRoom = room;
+  state.dmPeer = null;
+  state.dms = [];
+  state.messages = [];
+  updateBellBadge();
+  renderFeed();
+  connectSocket();
+}
+
+function returnToPublicChat() {
+  cancelActiveUpload();
+  hideMentionMenu();
+  state.draftMentions.clear();
+  state.mode = "public";
+  state.activePrivateRoom = null;
+  state.dmPeer = null;
+  state.dms = [];
+  state.messages = [];
+  updateBellBadge();
+  renderFeed();
+  connectSocket();
+}
+
+/* ==================== Event Wiring ==================== */
+els.themeMenuBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const isOpen = !els.themeDrawer.classList.contains("hidden");
+  if (isOpen) {
+    els.themeDrawer.classList.add("hidden");
+    els.themeMenuBtn.classList.remove("popover-active");
+    syncPopoverBackdrop();
+  } else {
+    closeAllPopovers(els.themeDrawer);
+    els.themeDrawer.classList.remove("hidden");
+    els.themeMenuBtn.classList.add("popover-active");
+    syncPopoverBackdrop();
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (state.openingPopoverTick) return;
+  if (!(e.target instanceof Node) || !e.target.isConnected) return;
+  if (els.mediaEditorModal && !els.mediaEditorModal.classList.contains("hidden")) return;
+  if (!els.imageLightbox.classList.contains("hidden")) return;
+  if (!els.secretWarningModal.classList.contains("hidden")) return;
+
+  if (!els.themeDrawer.contains(e.target) && !els.themeMenuBtn.contains(e.target)) {
+    els.themeDrawer.classList.add("hidden");
+    els.themeMenuBtn.classList.remove("popover-active");
+    syncPopoverBackdrop();
+  }
+  if (!els.membersModal.contains(e.target) && !els.roomStatusPill.contains(e.target)) {
+    closeMembersModal();
+  }
+  if (!els.notificationsModal.contains(e.target) && !els.notificationsBtn.contains(e.target)) {
+    closeNotificationsModal();
+  }
+  if (!els.profileModal.contains(e.target) && !els.profileTriggerBtn.contains(e.target)) {
+    if (!els.profileModal.classList.contains("hidden")) {
+      state.pendingSend = null;
+      closeProfileModal();
+    }
+  }
+  if (!els.roomsModal.contains(e.target) && !els.openPrivateChatsBtn.contains(e.target)) {
+    closeRoomsModal();
+  }
+  if (!els.mentionMenu.contains(e.target) && e.target !== els.messageInput) {
+    hideMentionMenu();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    state.pendingSend = null;
+    closeAllPopovers();
+    hideMentionMenu();
+  }
+});
+
+window.addEventListener("resize", () => {
+  repositionActivePopover();
+  positionMentionMenu();
+});
+
+document.querySelectorAll("[data-mode-pref]").forEach((btn) =>
+  btn.addEventListener("click", () => applyAppearance({ modePref: btn.dataset.modePref }))
+);
+document.querySelectorAll("[data-theme]").forEach((btn) =>
+  btn.addEventListener("click", () => applyAppearance({ theme: btn.dataset.theme }))
+);
+
+els.roomStatusPill.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (els.membersModal.classList.contains("hidden")) {
+    openMembersModal();
+  } else {
+    closeMembersModal();
+  }
+});
+els.closeMembersModalBtn.addEventListener("click", closeMembersModal);
+
+els.notificationsBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (els.notificationsModal.classList.contains("hidden")) {
+    openNotificationsModal();
+  } else {
+    closeNotificationsModal();
+  }
+});
+els.markAllReadBtn.addEventListener("click", markAllNotificationsRead);
+els.closeNotificationsModalBtn.addEventListener("click", closeNotificationsModal);
+
+els.backToPublicBtn.addEventListener("click", () => {
+  if (state.dmPeer) {
+    closeDmChat();
+  } else {
+    returnToPublicChat();
+  }
+});
+els.deleteActiveRoomBtn.addEventListener("click", async () => {
+  if (!state.activePrivateRoom) return;
+  await deleteRoomById(
+    state.activePrivateRoom.id,
+    state.activePrivateRoom.name,
+    els.deleteActiveRoomBtn
+  );
+});
+els.profileTriggerBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (els.profileModal.classList.contains("hidden")) {
+    openProfileModal();
+  } else {
+    state.pendingSend = null;
+    closeProfileModal();
+  }
+});
+
+// Profile Modal
+els.closeProfileModalBtn.addEventListener("click", () => {
+  state.pendingSend = null;
+  closeProfileModal();
+});
+els.addCustomAvatarBtn.addEventListener("click", () => els.customAvatarInput.click());
+els.customAvatarInput.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const res = await mediaEditor.open({ file, mode: "avatar" });
+    if (res?.kind === "avatar" && res.dataUrl) {
+      state.draftAvatar = res.dataUrl;
+      renderAvatarChoices();
+    }
+  } catch {
+    showToast("Could not load that photo.");
+  }
+});
+
+els.guestProfileBtn.addEventListener("click", async () => {
+  const guest = randomGuestProfile();
+  saveProfile(guest);
+  closeProfileModal();
+  showToast(`Signed in as ${guest.name}`);
+  await flushPendingSend();
+});
+
+els.saveProfileBtn.addEventListener("click", async () => {
+  const name = els.profileNameInput.value.trim();
+  if (!name) {
+    showToast("Enter your name or tap Guest.");
+    els.profileNameInput.focus();
+    return;
+  }
+  saveProfile({
+    name: name.slice(0, 24),
+    avatar: state.draftAvatar || PRESET_AVATARS[0].id,
+    isGuest: false,
+  });
+  closeProfileModal();
+  await flushPendingSend();
+});
+els.profileNameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") els.saveProfileBtn.click();
+});
+
+// Composer & Attachments
+els.messageInput.addEventListener("input", () => {
+  els.messageInput.style.height = "auto";
+  els.messageInput.style.height = `${Math.min(els.messageInput.scrollHeight, 110)}px`;
+  updateMentionMenu();
+});
+els.messageInput.addEventListener("click", updateMentionMenu);
+els.messageInput.addEventListener("keydown", (e) => {
+  const mentionOpen =
+    !els.mentionMenu.classList.contains("hidden") && state.mentionCandidates.length > 0;
+  if (mentionOpen) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      state.mentionActiveIdx = (state.mentionActiveIdx + 1) % state.mentionCandidates.length;
+      renderMentionMenu();
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      state.mentionActiveIdx =
+        (state.mentionActiveIdx - 1 + state.mentionCandidates.length) %
+        state.mentionCandidates.length;
+      renderMentionMenu();
+      return;
+    }
+    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+      e.preventDefault();
+      selectMentionCandidate(state.mentionCandidates[state.mentionActiveIdx]);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      hideMentionMenu();
+      return;
+    }
+  }
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    handleSendText();
+  }
+});
+els.messageInput.addEventListener("paste", (e) => {
+  const items = Array.from(e.clipboardData?.items || []);
+  const fileItem = items.find((i) => i.kind === "file");
+  if (fileItem) {
+    e.preventDefault();
+    const file = fileItem.getAsFile();
+    if (file) sendFileOrImage(file);
+  }
+});
+
+els.sendBtn.addEventListener("click", handleSendText);
+els.uploadPauseBtn.addEventListener("click", () => {
+  const ctrl = state.uploadCtrl;
+  if (!ctrl || ctrl.cancelled) return;
+  if (!ctrl.paused) {
+    ctrl.paused = true;
+    els.uploadPauseBtn.textContent = "Resume";
+    setUploadProgress(true, `Paused · ${ctrl.fileName}`, ctrl.pct);
+    ctrl.abortController?.abort();
+  } else {
+    ctrl.paused = false;
+    els.uploadPauseBtn.textContent = "Pause";
+    setUploadProgress(true, `Uploading ${ctrl.fileName}…`, ctrl.pct);
+    ctrl.resumeResolve?.();
+    ctrl.resumeResolve = null;
+  }
+});
+els.uploadCancelBtn.addEventListener("click", () => {
+  cancelActiveUpload();
+});
+els.attachFileBtn.addEventListener("click", () => els.fileUploadInput.click());
+els.fileUploadInput.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (file) sendFileOrImage(file);
+});
+
+// Drag & Drop ANY file onto chat feed
+els.chatFeed.addEventListener("dragover", (e) => e.preventDefault());
+els.chatFeed.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (file) sendFileOrImage(file);
+});
+
+// Private Rooms Popover
+els.openPrivateChatsBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (els.roomsModal.classList.contains("hidden")) {
+    openRoomsModal();
+  } else {
+    closeRoomsModal();
+  }
+});
+els.closeRoomsModalBtn.addEventListener("click", closeRoomsModal);
+els.refreshRoomsBtn.addEventListener("click", fetchActiveRooms);
+els.openCreateRoomBtn.addEventListener("click", openCreateRoomModal);
+
+// Enter Key Sub-View
+els.closeEnterKeyBtn.addEventListener("click", closeRoomsModal);
+els.cancelEnterKeyBtn.addEventListener("click", closeEnterKeyModal);
+els.submitEnterKeyBtn.addEventListener("click", () => verifyAndJoinPendingRoom());
+wirePinBoxes(els.joinPinRow, (val) => verifyAndJoinPendingRoom(val));
+
+// Create Room Sub-View
+els.closeCreateRoomBtn.addEventListener("click", closeRoomsModal);
+els.cancelCreateRoomBtn.addEventListener("click", closeCreateRoomModal);
+els.submitCreateRoomBtn.addEventListener("click", handleCreateRoom);
+wirePinBoxes(els.createPinRow);
+
+// Secret Warning Modal
+els.cancelSecretBtn.addEventListener("click", () => {
+  state.pendingSensitivePublic = null;
+  els.secretWarningModal.classList.add("hidden");
+});
+els.postPublicAnywayBtn.addEventListener("click", () => {
+  const item = state.pendingSensitivePublic;
+  state.pendingSensitivePublic = null;
+  els.secretWarningModal.classList.add("hidden");
+  if (item) dispatchMessage(item, true);
+});
+els.secretToPrivateBtn.addEventListener("click", () => {
+  const item = state.pendingSensitivePublic;
+  state.pendingSensitivePublic = null;
+  els.secretWarningModal.classList.add("hidden");
+  if (item?.text) els.messageInput.value = item.text;
+  openRoomsModal();
+});
+
+// Image/Video Lightbox
+els.closeLightboxBtn.addEventListener("click", closeLightbox);
+els.imageLightbox.addEventListener("click", (e) => {
+  if (e.target === els.imageLightbox) closeLightbox();
+});
+
+// Auto-remove messages once their 1-hour TTL expires
+setInterval(() => {
+  const now = Date.now();
+  const activeMsgs = state.messages.filter((m) => !m.expiresAt || m.expiresAt > now);
+  const activeDms = state.dms.filter((m) => !m.expiresAt || m.expiresAt > now);
+  const changed =
+    activeMsgs.length !== state.messages.length || activeDms.length !== state.dms.length;
+  if (changed) {
+    state.messages = activeMsgs;
+    state.dms = activeDms;
+    updateBellBadge();
+    renderFeed();
+  }
+}, 20_000);
+
+// Boot
+syncThemeControls();
+loadSavedProfile();
+renderFeed();
+connectSocket();

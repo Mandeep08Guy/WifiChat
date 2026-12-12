@@ -1,0 +1,756 @@
+import { DurableObject } from "cloudflare:workers";
+import type { Env } from "./index";
+
+export interface PublicFileMeta {
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  totalChunks: number;
+}
+
+export interface MentionRef {
+  viewerId: string;
+  name: string;
+}
+
+export interface StoredMessage {
+  id: string;
+  encrypted: boolean;
+  kind: "text" | "image" | "file";
+  payload: string;
+  imageData?: string;
+  fileMeta?: PublicFileMeta;
+  fileId?: string;
+  mentions?: MentionRef[];
+  senderName: string;
+  senderAvatar: string;
+  senderId: string;
+  ownerHash: string;
+  deleted: boolean;
+  deletedAt?: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface StoredDM {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  senderName: string;
+  senderAvatar: string;
+  senderPubJwk: Record<string, unknown> | null;
+  recipientPubJwk: Record<string, unknown> | null;
+  payload: string; // ECDH + AES-GCM encrypted JSON envelope
+  fileId?: string;
+  ownerHash: string;
+  deleted: boolean;
+  deletedAt?: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface MemberSummary {
+  viewerId: string;
+  name: string;
+  avatar: string;
+  pubKeyJwk: Record<string, unknown> | null;
+}
+
+interface SocketAttachment {
+  clientId: string;
+  viewerId: string;
+  name: string;
+  avatar: string;
+  pubKeyJwk: Record<string, unknown> | null;
+  msgTimestamps: number[];
+}
+
+const CLIP_TTL_MS = 60 * 60 * 1000; // 1 hour
+const MAX_MESSAGES_PER_ROOM = 80;
+const MAX_DMS_PER_ROOM = 120;
+const MAX_WS_CHARS = 850_000;
+const MAX_PUBLIC_TEXT_CHARS = 32_768;
+const MAX_PUBLIC_IMAGE_CHARS = 650_000;
+const MAX_AVATAR_CHARS = 65_536;
+const RATE_LIMIT_WINDOW_MS = 10_000;
+const RATE_LIMIT_MAX_MSGS = 20;
+
+const SAFE_IMAGE_DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+const SAFE_PRESET_AVATAR = /^preset:[a-z0-9_-]{1,24}$/i;
+
+function sanitizeAvatar(raw: unknown): string {
+  if (typeof raw !== "string") return "preset:fox";
+  const trimmed = raw.trim();
+  if (trimmed.length <= 64 && SAFE_PRESET_AVATAR.test(trimmed)) return trimmed;
+  if (trimmed.length <= MAX_AVATAR_CHARS && SAFE_IMAGE_DATA_URL.test(trimmed)) return trimmed;
+  return "preset:fox";
+}
+
+function sanitizePubJwk(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.kty !== "EC" || obj.crv !== "P-256" || typeof obj.x !== "string" || typeof obj.y !== "string") {
+    return null;
+  }
+  return { kty: "EC", crv: "P-256", x: obj.x, y: obj.y };
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export class ClipboardRoom extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+  }
+
+  private async wipeAssociatedFile(fileId?: string): Promise<void> {
+    if (!fileId || !/^[a-f0-9-]{36}$/i.test(fileId)) return;
+    try {
+      const id = this.env.FILE_STORE.idFromName(fileId);
+      await this.env.FILE_STORE.get(id).wipe();
+    } catch {
+      // Ignore if already expired
+    }
+  }
+
+  private async updateAlarmFrom(messages: StoredMessage[], dms: StoredDM[]): Promise<void> {
+    const expiries = [
+      ...messages.map((m) => m.expiresAt),
+      ...dms.map((d) => d.expiresAt),
+    ];
+    if (expiries.length === 0) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    await this.ctx.storage.setAlarm(Math.min(...expiries));
+  }
+
+  private async getActiveMessages(): Promise<StoredMessage[]> {
+    const now = Date.now();
+    const stored = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
+    const active: StoredMessage[] = [];
+    for (const msg of stored) {
+      if (msg.expiresAt > now) {
+        active.push(msg);
+      } else if (msg.fileId) {
+        await this.wipeAssociatedFile(msg.fileId);
+      }
+    }
+    if (active.length !== stored.length) {
+      await this.saveMessages(active);
+    }
+    return active;
+  }
+
+  private async saveMessages(messages: StoredMessage[]): Promise<void> {
+    if (messages.length === 0) {
+      await this.ctx.storage.delete("messages");
+    } else {
+      await this.ctx.storage.put("messages", messages);
+    }
+    const dms = (await this.ctx.storage.get<StoredDM[]>("dms")) ?? [];
+    await this.updateAlarmFrom(messages, dms);
+  }
+
+  private async getActiveDMs(): Promise<StoredDM[]> {
+    const now = Date.now();
+    const stored = (await this.ctx.storage.get<StoredDM[]>("dms")) ?? [];
+    const active: StoredDM[] = [];
+    for (const dm of stored) {
+      if (dm.expiresAt > now) {
+        active.push(dm);
+      } else if (dm.fileId) {
+        await this.wipeAssociatedFile(dm.fileId);
+      }
+    }
+    if (active.length !== stored.length) {
+      await this.saveDMs(active);
+    }
+    return active;
+  }
+
+  private async saveDMs(dms: StoredDM[]): Promise<void> {
+    if (dms.length === 0) {
+      await this.ctx.storage.delete("dms");
+    } else {
+      await this.ctx.storage.put("dms", dms);
+    }
+    const messages = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
+    await this.updateAlarmFrom(messages, dms);
+  }
+
+  private toClientMessage(msg: StoredMessage) {
+    if (msg.deleted) {
+      return {
+        id: msg.id,
+        encrypted: msg.encrypted,
+        kind: "text" as const,
+        payload: "",
+        senderName: msg.senderName,
+        senderAvatar: msg.senderAvatar,
+        senderId: msg.senderId,
+        deleted: true,
+        deletedAt: msg.deletedAt,
+        createdAt: msg.createdAt,
+        expiresAt: msg.expiresAt,
+      };
+    }
+
+    return {
+      id: msg.id,
+      encrypted: msg.encrypted,
+      kind: msg.kind,
+      payload: msg.payload,
+      imageData: msg.imageData,
+      fileMeta: msg.fileMeta,
+      mentions: msg.mentions,
+      senderName: msg.senderName,
+      senderAvatar: msg.senderAvatar,
+      senderId: msg.senderId,
+      deleted: false,
+      createdAt: msg.createdAt,
+      expiresAt: msg.expiresAt,
+    };
+  }
+
+  private toClientDM(dm: StoredDM) {
+    return {
+      id: dm.id,
+      senderId: dm.senderId,
+      recipientId: dm.recipientId,
+      senderName: dm.senderName,
+      senderAvatar: dm.senderAvatar,
+      senderPubJwk: dm.senderPubJwk,
+      recipientPubJwk: dm.recipientPubJwk,
+      payload: dm.deleted ? "" : dm.payload,
+      deleted: dm.deleted,
+      deletedAt: dm.deletedAt,
+      createdAt: dm.createdAt,
+      expiresAt: dm.expiresAt,
+    };
+  }
+
+  private getOnlineMembers(): MemberSummary[] {
+    const byViewer = new Map<string, MemberSummary>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (!att?.viewerId) continue;
+      const existing = byViewer.get(att.viewerId);
+      if (!existing || (att.name && !existing.name) || (att.pubKeyJwk && !existing.pubKeyJwk)) {
+        byViewer.set(att.viewerId, {
+          viewerId: att.viewerId,
+          name: att.name || existing?.name || "",
+          avatar: att.avatar || existing?.avatar || "",
+          pubKeyJwk: att.pubKeyJwk || existing?.pubKeyJwk || null,
+        });
+      }
+    }
+    return Array.from(byViewer.values());
+  }
+
+  private sendToViewers(viewerIds: string[], message: unknown): void {
+    const encoded = JSON.stringify(message);
+    const targetSet = new Set(viewerIds);
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (!att?.viewerId || !targetSet.has(att.viewerId)) continue;
+      try {
+        ws.send(encoded);
+      } catch {
+        // Ignore broken sockets
+      }
+    }
+  }
+
+  private async syncDirectoryCount(count: number): Promise<void> {
+    const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
+    if (!privateRoomId) return;
+    try {
+      const dirId = this.env.ROOM_DIRECTORY.idFromName("global");
+      const dir = this.env.ROOM_DIRECTORY.get(dirId);
+      await dir.updateActiveCount(privateRoomId, count);
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  private async touchDirectoryActivity(): Promise<void> {
+    const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
+    if (!privateRoomId) return;
+    try {
+      const dirId = this.env.ROOM_DIRECTORY.idFromName("global");
+      const dir = this.env.ROOM_DIRECTORY.get(dirId);
+      await dir.touchActivity(privateRoomId);
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async wipeRoom(reason: "deleted" | "expired" = "deleted"): Promise<void> {
+    const stored = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
+    for (const msg of stored) {
+      if (msg.fileId) await this.wipeAssociatedFile(msg.fileId);
+    }
+    const storedDMs = (await this.ctx.storage.get<StoredDM[]>("dms")) ?? [];
+    for (const dm of storedDMs) {
+      if (dm.fileId) await this.wipeAssociatedFile(dm.fileId);
+    }
+
+    const encoded = JSON.stringify({ type: "room_deleted", reason });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(encoded);
+        ws.close(4000, reason === "deleted" ? "Room deleted by creator" : "Room expired");
+      } catch {
+        // Ignore already-closed sockets
+      }
+    }
+
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  private broadcast(message: unknown, exclude?: WebSocket): void {
+    const encoded = JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === exclude) continue;
+      try {
+        ws.send(encoded);
+      } catch {
+        // Ignore broken sockets
+      }
+    }
+  }
+
+  private async broadcastPresence(exclude?: WebSocket): Promise<void> {
+    const members = this.getOnlineMembers();
+    const devices = members.length || this.ctx.getWebSockets().length;
+    this.broadcast({ type: "presence", devices, members }, exclude);
+    await this.syncDirectoryCount(devices);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected WebSocket", { status: 426 });
+    }
+
+    const privateRoomId = request.headers.get("X-Private-Room-Id");
+    if (privateRoomId) {
+      await this.ctx.storage.put("privateRoomId", privateRoomId);
+    }
+
+    const url = new URL(request.url);
+    const rawViewer = (url.searchParams.get("viewerId") || "").trim();
+    const viewerId = /^[a-z0-9-]{8,64}$/i.test(rawViewer) ? rawViewer : crypto.randomUUID();
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+
+    this.ctx.acceptWebSocket(server);
+    const attachment: SocketAttachment = {
+      clientId: crypto.randomUUID(),
+      viewerId,
+      name: "",
+      avatar: "",
+      pubKeyJwk: null,
+      msgTimestamps: [],
+    };
+    server.serializeAttachment(attachment);
+
+    const messages = await this.getActiveMessages();
+    const allDMs = await this.getActiveDMs();
+    const myDMs = allDMs
+      .filter((d) => d.senderId === viewerId || d.recipientId === viewerId)
+      .map((d) => this.toClientDM(d));
+
+    const members = this.getOnlineMembers();
+    const devices = members.length || this.ctx.getWebSockets().length;
+
+    server.send(
+      JSON.stringify({
+        type: "init",
+        messages: messages.map((m) => this.toClientMessage(m)),
+        dms: myDMs,
+        members,
+        devices,
+      })
+    );
+
+    await this.broadcastPresence(server);
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, rawMessage: string | ArrayBuffer): Promise<void> {
+    if (typeof rawMessage !== "string") {
+      ws.send(JSON.stringify({ type: "error", message: "Binary messages are not supported." }));
+      return;
+    }
+
+    if (rawMessage.length > MAX_WS_CHARS) {
+      ws.send(JSON.stringify({ type: "error", message: "Message payload too large." }));
+      return;
+    }
+
+    const now = Date.now();
+    const attachment = (ws.deserializeAttachment() as SocketAttachment | null) ?? {
+      clientId: crypto.randomUUID(),
+      viewerId: crypto.randomUUID(),
+      name: "",
+      avatar: "",
+      pubKeyJwk: null,
+      msgTimestamps: [],
+    };
+    attachment.msgTimestamps = attachment.msgTimestamps.filter(
+      (ts) => now - ts < RATE_LIMIT_WINDOW_MS
+    );
+
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(rawMessage) as Record<string, unknown>;
+    } catch {
+      ws.send(JSON.stringify({ type: "error", message: "Invalid JSON payload." }));
+      return;
+    }
+
+    if (data.type === "ping") {
+      ws.send(JSON.stringify({ type: "pong" }));
+      return;
+    }
+
+    if (data.type === "presence_update") {
+      attachment.name =
+        typeof data.name === "string" ? data.name.trim().slice(0, 28) : attachment.name;
+      if (typeof data.avatar === "string" && data.avatar.trim()) {
+        attachment.avatar = sanitizeAvatar(data.avatar);
+      }
+      const pub = sanitizePubJwk(data.pubKeyJwk);
+      if (pub) attachment.pubKeyJwk = pub;
+      ws.serializeAttachment(attachment);
+      await this.broadcastPresence();
+      return;
+    }
+
+    if (attachment.msgTimestamps.length >= RATE_LIMIT_MAX_MSGS) {
+      ws.send(
+        JSON.stringify({
+          type: "error",
+          message: "Slow down a moment—rate limit reached.",
+        })
+      );
+      return;
+    }
+    attachment.msgTimestamps.push(now);
+    ws.serializeAttachment(attachment);
+
+    if (data.type === "message") {
+      const encrypted = Boolean(data.encrypted);
+      const senderId = attachment.viewerId;
+      const senderToken =
+        typeof data.senderToken === "string" && data.senderToken.trim()
+          ? data.senderToken.trim()
+          : attachment.clientId;
+      const ownerHash = await sha256Hex(senderToken);
+      const fileId =
+        typeof data.fileId === "string" && /^[a-f0-9-]{36}$/i.test(data.fileId)
+          ? data.fileId
+          : undefined;
+
+      let msg: StoredMessage;
+
+      if (encrypted) {
+        const payload = typeof data.payload === "string" ? data.payload : "";
+        if (!payload || payload.length > MAX_WS_CHARS - 2048) {
+          ws.send(JSON.stringify({ type: "error", message: "Encrypted message too large." }));
+          return;
+        }
+        msg = {
+          id: crypto.randomUUID(),
+          encrypted: true,
+          kind: "text",
+          payload,
+          fileId,
+          senderName: "Encrypted",
+          senderAvatar: "",
+          senderId,
+          ownerHash,
+          deleted: false,
+          createdAt: now,
+          expiresAt: now + CLIP_TTL_MS,
+        };
+      } else {
+        const kind = data.kind === "image" ? "image" : data.kind === "file" ? "file" : "text";
+        const textPayload =
+          typeof data.payload === "string" ? data.payload.slice(0, MAX_PUBLIC_TEXT_CHARS) : "";
+        const imageData = typeof data.imageData === "string" ? data.imageData.trim() : "";
+        let fileMeta: PublicFileMeta | undefined;
+
+        if (kind === "image") {
+          if (!imageData || imageData.length > MAX_PUBLIC_IMAGE_CHARS || !SAFE_IMAGE_DATA_URL.test(imageData)) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                message: "Unsupported or oversized inline image.",
+              })
+            );
+            return;
+          }
+        } else if (kind === "file") {
+          const fm = data.fileMeta as Record<string, unknown> | undefined;
+          const fmFileId = typeof fm?.fileId === "string" ? fm.fileId : "";
+          const fmName = typeof fm?.fileName === "string" ? fm.fileName.trim().slice(0, 180) : "";
+          const fmMime =
+            typeof fm?.mimeType === "string"
+              ? fm.mimeType.slice(0, 120)
+              : "application/octet-stream";
+          const fmSize = typeof fm?.fileSize === "number" ? fm.fileSize : 0;
+          const fmChunks = typeof fm?.totalChunks === "number" ? fm.totalChunks : 0;
+
+          if (
+            !/^[a-f0-9-]{36}$/i.test(fmFileId) ||
+            !fmName ||
+            fmSize <= 0 ||
+            fmSize > 200 * 1024 * 1024 ||
+            fmChunks < 1 ||
+            fmChunks > 256
+          ) {
+            ws.send(JSON.stringify({ type: "error", message: "Invalid file metadata." }));
+            return;
+          }
+          fileMeta = {
+            fileId: fmFileId,
+            fileName: fmName,
+            mimeType: fmMime,
+            fileSize: fmSize,
+            totalChunks: fmChunks,
+          };
+        } else if (!textPayload.trim()) {
+          ws.send(JSON.stringify({ type: "error", message: "Message cannot be empty." }));
+          return;
+        }
+
+        const senderName =
+          typeof data.senderName === "string" && data.senderName.trim().length > 0
+            ? data.senderName.trim().slice(0, 28)
+            : "Guest";
+
+        const rawMentions = Array.isArray(data.mentions) ? data.mentions : [];
+        const mentions: MentionRef[] = rawMentions
+          .slice(0, 12)
+          .map((item) => {
+            if (!item || typeof item !== "object") return null;
+            const m = item as Record<string, unknown>;
+            const viewerId = typeof m.viewerId === "string" ? m.viewerId.trim().slice(0, 64) : "";
+            const name = typeof m.name === "string" ? m.name.trim().slice(0, 28) : "";
+            return viewerId && name ? { viewerId, name } : null;
+          })
+          .filter((x): x is MentionRef => Boolean(x));
+
+        msg = {
+          id: crypto.randomUUID(),
+          encrypted: false,
+          kind,
+          payload: textPayload,
+          imageData: kind === "image" ? imageData : undefined,
+          fileMeta,
+          fileId: fileMeta?.fileId ?? fileId,
+          mentions: mentions.length > 0 ? mentions : undefined,
+          senderName,
+          senderAvatar: sanitizeAvatar(data.senderAvatar),
+          senderId,
+          ownerHash,
+          deleted: false,
+          createdAt: now,
+          expiresAt: now + CLIP_TTL_MS,
+        };
+      }
+
+      const messages = await this.getActiveMessages();
+      messages.push(msg);
+      if (messages.length > MAX_MESSAGES_PER_ROOM) {
+        const evicted = messages.splice(0, messages.length - MAX_MESSAGES_PER_ROOM);
+        for (const old of evicted) {
+          if (old.fileId) await this.wipeAssociatedFile(old.fileId);
+        }
+      }
+      await this.saveMessages(messages);
+      await this.touchDirectoryActivity();
+
+      this.broadcast({ type: "message", message: this.toClientMessage(msg) });
+      return;
+    }
+
+    // Personal 1-on-1 E2EE DM routed only to sender and recipient
+    if (data.type === "dm") {
+      const recipientId = typeof data.recipientId === "string" ? data.recipientId.trim() : "";
+      const payload = typeof data.payload === "string" ? data.payload : "";
+      if (!/^[a-z0-9-]{8,64}$/i.test(recipientId) || recipientId === attachment.viewerId) {
+        ws.send(JSON.stringify({ type: "error", message: "Invalid DM recipient." }));
+        return;
+      }
+      if (!payload || payload.length > MAX_WS_CHARS - 2048) {
+        ws.send(JSON.stringify({ type: "error", message: "DM message is empty or too large." }));
+        return;
+      }
+
+      const senderToken =
+        typeof data.senderToken === "string" && data.senderToken.trim()
+          ? data.senderToken.trim()
+          : attachment.clientId;
+      const ownerHash = await sha256Hex(senderToken);
+      const fileId =
+        typeof data.fileId === "string" && /^[a-f0-9-]{36}$/i.test(data.fileId)
+          ? data.fileId
+          : undefined;
+
+      const senderName =
+        typeof data.senderName === "string" && data.senderName.trim().length > 0
+          ? data.senderName.trim().slice(0, 28)
+          : attachment.name || "Member";
+
+      const dm: StoredDM = {
+        id: crypto.randomUUID(),
+        senderId: attachment.viewerId,
+        recipientId,
+        senderName,
+        senderAvatar: sanitizeAvatar(data.senderAvatar || attachment.avatar),
+        senderPubJwk: sanitizePubJwk(data.senderPubJwk) || attachment.pubKeyJwk,
+        recipientPubJwk: sanitizePubJwk(data.recipientPubJwk),
+        payload,
+        fileId,
+        ownerHash,
+        deleted: false,
+        createdAt: now,
+        expiresAt: now + CLIP_TTL_MS,
+      };
+
+      const dms = await this.getActiveDMs();
+      dms.push(dm);
+      if (dms.length > MAX_DMS_PER_ROOM) {
+        const evicted = dms.splice(0, dms.length - MAX_DMS_PER_ROOM);
+        for (const old of evicted) {
+          if (old.fileId) await this.wipeAssociatedFile(old.fileId);
+        }
+      }
+      await this.saveDMs(dms);
+      await this.touchDirectoryActivity();
+
+      this.sendToViewers([dm.senderId, dm.recipientId], {
+        type: "dm",
+        message: this.toClientDM(dm),
+      });
+      return;
+    }
+
+    // Sender-only Unsend for Room Messages
+    if (data.type === "unsend") {
+      const id = typeof data.id === "string" ? data.id : "";
+      const senderToken = typeof data.senderToken === "string" ? data.senderToken.trim() : "";
+      if (!id || !senderToken) return;
+
+      const messages = await this.getActiveMessages();
+      const target = messages.find((m) => m.id === id);
+      if (!target || target.deleted) return;
+
+      const candidateHash = await sha256Hex(senderToken);
+      if (!constantTimeEqual(candidateHash, target.ownerHash)) {
+        ws.send(JSON.stringify({ type: "error", message: "Only the sender can unsend this message." }));
+        return;
+      }
+
+      if (target.fileId) {
+        await this.wipeAssociatedFile(target.fileId);
+      }
+
+      target.payload = "";
+      target.imageData = undefined;
+      target.fileMeta = undefined;
+      target.fileId = undefined;
+      target.deleted = true;
+      target.deletedAt = now;
+      await this.saveMessages(messages);
+
+      this.broadcast({
+        type: "unsent",
+        id: target.id,
+        senderName: target.senderName,
+        senderId: target.senderId,
+        encrypted: target.encrypted,
+      });
+      return;
+    }
+
+    // Sender-only Unsend for 1-on-1 DMs
+    if (data.type === "dm_unsend") {
+      const id = typeof data.id === "string" ? data.id : "";
+      const senderToken = typeof data.senderToken === "string" ? data.senderToken.trim() : "";
+      if (!id || !senderToken) return;
+
+      const dms = await this.getActiveDMs();
+      const target = dms.find((d) => d.id === id);
+      if (!target || target.deleted) return;
+
+      const candidateHash = await sha256Hex(senderToken);
+      if (!constantTimeEqual(candidateHash, target.ownerHash)) {
+        ws.send(JSON.stringify({ type: "error", message: "Only the sender can unsend this message." }));
+        return;
+      }
+
+      if (target.fileId) {
+        await this.wipeAssociatedFile(target.fileId);
+      }
+
+      target.payload = "";
+      target.fileId = undefined;
+      target.deleted = true;
+      target.deletedAt = now;
+      await this.saveDMs(dms);
+
+      this.sendToViewers([target.senderId, target.recipientId], {
+        type: "dm_unsent",
+        id: target.id,
+        senderId: target.senderId,
+        recipientId: target.recipientId,
+        senderName: target.senderName,
+      });
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    try {
+      ws.close();
+    } catch {
+      // Already closed
+    }
+    await this.broadcastPresence();
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    try {
+      ws.close();
+    } catch {
+      // Already closed
+    }
+    await this.broadcastPresence();
+  }
+
+  async alarm(): Promise<void> {
+    await this.getActiveMessages();
+    await this.getActiveDMs();
+  }
+}
