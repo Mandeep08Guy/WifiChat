@@ -1,32 +1,32 @@
 :root {
-  --bg-primary: #24201c;
-  --bg-secondary: #201c18;
-  --bg-card: #24201c;
-  --bg-card-hover: #292420;
-  --bg-subtile: #1f1b17;
-  --bg-outgoing: #29241f;
-  --bg-input: #1e1a16;
+  --bg-primary: #1c2120;
+  --bg-secondary: #181d1c;
+  --bg-card: #1c2120;
+  --bg-card-hover: #212726;
+  --bg-subtile: #171c1b;
+  --bg-outgoing: #1d2826;
+  --bg-input: #161b1a;
 
   --border-card: rgba(255, 255, 255, 0.05);
-  --border-strong: rgba(212, 154, 69, 0.42);
-  --border-focus: #d49a45;
+  --border-strong: rgba(45, 196, 178, 0.42);
+  --border-focus: #2dc4b2;
 
-  --emerald-400: #dca65a;
-  --emerald-500: #c78b3a;
-  --emerald-glow: rgba(212, 154, 69, 0.16);
-  --on-accent: #181410;
+  --emerald-400: #45d1c0;
+  --emerald-500: #28b5a4;
+  --emerald-glow: rgba(40, 181, 164, 0.18);
+  --on-accent: #0d1716;
 
-  --cyan-400: #dca65a;
-  --cyan-500: #c78b3a;
-  --cyan-glow: rgba(212, 154, 69, 0.16);
+  --cyan-400: #45d1c0;
+  --cyan-500: #28b5a4;
+  --cyan-glow: rgba(40, 181, 164, 0.18);
 
-  --amber-400: #dca65a;
+  --amber-400: #45d1c0;
   --rose-400: #d9776c;
 
-  --text-title: #f3ece1;
-  --text-main: #dfd4c4;
-  --text-muted: #a69885;
-  --text-dim: #7b6e5e;
+  --text-title: #ebf2f0;
+  --text-main: #d2dedb;
+  --text-muted: #93a6a2;
+  --text-dim: #697c78;
 
   --scrollbar-thumb: rgba(235, 224, 206, 0.22);
   --scrollbar-thumb-hover: rgba(235, 224, 206, 0.42);
@@ -62,22 +62,22 @@
 
 /* ==================== Dark Neumorphic Palettes ==================== */
 html[data-theme="paper"] {
-  --bg-primary: #24201c;
-  --bg-card: #24201c;
-  --bg-card-hover: #292420;
-  --bg-subtile: #1f1b17;
-  --bg-outgoing: #2a241d;
-  --bg-input: #1e1a16;
-  --border-strong: rgba(212, 154, 69, 0.42);
-  --border-focus: #d49a45;
-  --emerald-400: #dca65a;
-  --emerald-500: #c78b3a;
-  --emerald-glow: rgba(212, 154, 69, 0.16);
-  --on-accent: #181410;
-  --text-title: #f3ece1;
-  --text-main: #dfd4c4;
-  --text-muted: #a69885;
-  --text-dim: #7b6e5e;
+  --bg-primary: #1c2120;
+  --bg-card: #1c2120;
+  --bg-card-hover: #212726;
+  --bg-subtile: #171c1b;
+  --bg-outgoing: #1d2826;
+  --bg-input: #161b1a;
+  --border-strong: rgba(45, 196, 178, 0.42);
+  --border-focus: #2dc4b2;
+  --emerald-400: #45d1c0;
+  --emerald-500: #28b5a4;
+  --emerald-glow: rgba(40, 181, 164, 0.18);
+  --on-accent: #0d1716;
+  --text-title: #ebf2f0;
+  --text-main: #d2dedb;
+  --text-muted: #93a6a2;
+  --text-dim: #697c78;
 }
 
 html[data-theme="matcha"] {
@@ -640,7 +640,7 @@ html[data-mode="light"] .palette-btn[data-theme="plum"] { background: #efe6f0; c
 html[data-mode="light"] .palette-btn[data-theme="sepia"] { background: #efe2cb; color: #291d12; border-color: rgba(122, 71, 32, 0.28); }
 html[data-mode="light"] .palette-btn[data-theme="mono"] { background: #e6e6e4; color: #111110; border-color: rgba(28, 28, 26, 0.28); }
 
-html[data-mode="dark"] .palette-btn[data-theme="paper"] { background: #26201a; color: #f0e4d2; border-color: rgba(212, 154, 69, 0.32); }
+html[data-mode="dark"] .palette-btn[data-theme="paper"] { background: #1a2422; color: #e2efec; border-color: rgba(45, 196, 178, 0.34); }
 html[data-mode="dark"] .palette-btn[data-theme="matcha"] { background: #1e261b; color: #e2ebd9; border-color: rgba(139, 173, 104, 0.32); }
 html[data-mode="dark"] .palette-btn[data-theme="blueprint"] { background: #1a2330; color: #dce7f3; border-color: rgba(110, 157, 207, 0.32); }
 html[data-mode="dark"] .palette-btn[data-theme="clay"] { background: #291d19; color: #f2dfd7; border-color: rgba(212, 118, 86, 0.32); }
