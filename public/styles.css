@@ -353,6 +353,16 @@ html[data-mode="light"][data-theme="mono"] {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+  accent-color: var(--emerald-500);
+}
+
+::selection {
+  background: var(--emerald-glow);
+  color: var(--text-title);
 }
 
 .hidden {
@@ -386,6 +396,30 @@ input,
 textarea {
   font-family: inherit;
   color: inherit;
+}
+
+button,
+[role="button"],
+.room-status-pill.clickable,
+.member-row.clickable,
+.room-tile-card,
+.avatar-option,
+.mention-item {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+:focus {
+  outline: none;
+}
+
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 /* Workspace Shell */
@@ -1203,6 +1237,11 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .composer-icon-btn:hover {
   background: var(--bg-subtile);
+  color: var(--text-title);
+}
+
+.composer-icon-btn:active {
+  box-shadow: var(--neu-pressed-sm);
   color: var(--text-title);
 }
 
@@ -2242,12 +2281,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     gap: 8px;
   }
   .composer-pill {
-    gap: 3px;
+    gap: 2px;
     padding: 4px 5px;
   }
   .composer-icon-btn {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
   }
   .send-circle-btn {
     width: 32px;

@@ -179,6 +179,7 @@ const els = {
   uploadCancelBtn: document.getElementById("uploadCancelBtn"),
   fileUploadInput: document.getElementById("fileUploadInput"),
   attachFileBtn: document.getElementById("attachFileBtn"),
+  pasteClipboardBtn: document.getElementById("pasteClipboardBtn"),
   composerPill: document.getElementById("composerPill"),
   messageInput: document.getElementById("messageInput"),
   mentionMenu: document.getElementById("mentionMenu"),
@@ -3092,15 +3093,118 @@ els.messageInput.addEventListener("keydown", (e) => {
     handleSendText();
   }
 });
-els.messageInput.addEventListener("paste", (e) => {
-  const items = Array.from(e.clipboardData?.items || []);
+function extractClipboardFile(clipboardData) {
+  if (!clipboardData) return null;
+  const items = Array.from(clipboardData.items || []);
   const fileItem = items.find((i) => i.kind === "file");
-  if (fileItem) {
+  const fromItem = fileItem?.getAsFile();
+  if (fromItem) return fromItem;
+  return clipboardData.files?.[0] || null;
+}
+
+function insertTextIntoComposer(text) {
+  if (!text) return;
+  const input = els.messageInput;
+  const val = input.value;
+  const start = input.selectionStart ?? val.length;
+  const end = input.selectionEnd ?? val.length;
+  const next = (val.slice(0, start) + text + val.slice(end)).slice(0, 32768);
+  input.value = next;
+  const cursor = Math.min(start + text.length, next.length);
+  input.focus();
+  input.setSelectionRange(cursor, cursor);
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
+  updateMentionMenu();
+}
+
+function extensionForImageMime(mime) {
+  const raw = String(mime || "").split("/")[1]?.split(";")[0]?.toLowerCase() || "png";
+  return raw === "jpeg" ? "jpg" : raw;
+}
+
+async function handlePasteClipboardClick() {
+  if (!window.isSecureContext) {
+    showToast("Clipboard reading requires HTTPS — tap Attach instead.");
+    return;
+  }
+
+  if (navigator.clipboard?.read) {
+    try {
+      const clipItems = await navigator.clipboard.read();
+      for (const clipItem of clipItems) {
+        const imgType = clipItem.types.find((t) => t.startsWith("image/"));
+        if (imgType) {
+          const blob = await clipItem.getType(imgType);
+          const ext = extensionForImageMime(imgType);
+          const file = new File([blob], `pasted-image-${Date.now()}.${ext}`, { type: imgType });
+          await sendFileOrImage(file);
+          return;
+        }
+      }
+      for (const clipItem of clipItems) {
+        if (clipItem.types.includes("text/plain")) {
+          const blob = await clipItem.getType("text/plain");
+          const text = await blob.text();
+          if (text) {
+            insertTextIntoComposer(text);
+            return;
+          }
+        }
+      }
+      showToast("Clipboard has no image or text.");
+      return;
+    } catch (err) {
+      if (err?.name === "NotAllowedError") {
+        showToast("Allow clipboard access in browser settings, or tap Attach.");
+        return;
+      }
+    }
+  }
+
+  if (navigator.clipboard?.readText) {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        insertTextIntoComposer(text);
+      } else {
+        showToast("No text on clipboard — tap Attach for images.");
+      }
+      return;
+    } catch {
+      // Fall through to generic guidance
+    }
+  }
+
+  showToast("Browser blocked clipboard access — tap Attach to upload an image.");
+}
+
+els.messageInput.addEventListener("paste", (e) => {
+  const file = extractClipboardFile(e.clipboardData);
+  if (file) {
     e.preventDefault();
-    const file = fileItem.getAsFile();
-    if (file) sendFileOrImage(file);
+    sendFileOrImage(file);
   }
 });
+
+document.addEventListener("paste", (e) => {
+  const target = e.target;
+  if (
+    target === els.messageInput ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target?.isContentEditable
+  ) {
+    return;
+  }
+  const file = extractClipboardFile(e.clipboardData);
+  if (file) {
+    e.preventDefault();
+    sendFileOrImage(file);
+  }
+});
+
+els.pasteClipboardBtn.addEventListener("click", handlePasteClipboardClick);
 
 els.sendBtn.addEventListener("click", handleSendText);
 els.uploadPauseBtn.addEventListener("click", () => {
