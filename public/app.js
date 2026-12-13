@@ -148,6 +148,9 @@ const state = {
   mentionState: null,
   mentionCandidates: [],
   mentionActiveIdx: 0,
+  keepPinnedToBottom: true,
+  unreadBelowCount: 0,
+  autoScrollUntil: 0,
   draftMentions: new Map(),
   activePopover: null,
   openingPopoverTick: false,
@@ -171,6 +174,8 @@ const els = {
   headerAvatarSlot: document.getElementById("headerAvatarSlot"),
   headerProfileName: document.getElementById("headerProfileName"),
   chatFeed: document.getElementById("chatFeed"),
+  scrollBottomBtn: document.getElementById("scrollBottomBtn"),
+  scrollBottomBadge: document.getElementById("scrollBottomBadge"),
   uploadProgressWrap: document.getElementById("uploadProgressWrap"),
   uploadProgressLabel: document.getElementById("uploadProgressLabel"),
   uploadProgressPct: document.getElementById("uploadProgressPct"),
@@ -1553,8 +1558,9 @@ function connectSocket() {
         }
       }
       if (!state.dmPeer) {
-        renderFeed();
-        scrollToBottom();
+        const shouldAutoScroll = resolved.isMine || isFeedNearBottom(140);
+        if (!shouldAutoScroll) state.unreadBelowCount += 1;
+        renderFeedPreservingScroll(shouldAutoScroll, true);
       }
     } else if (msg.type === "dm") {
       const resolved = await resolveStoredDm(msg.message);
@@ -1562,8 +1568,9 @@ function connectSocket() {
       const viewingThisPeer = state.dmPeer && state.dmPeer.viewerId === resolved.peerId;
       if (viewingThisPeer) {
         if (!resolved.isMine) markDmRead(resolved.peerId, resolved.createdAt);
-        renderFeed();
-        scrollToBottom();
+        const shouldAutoScroll = resolved.isMine || isFeedNearBottom(140);
+        if (!shouldAutoScroll) state.unreadBelowCount += 1;
+        renderFeedPreservingScroll(shouldAutoScroll, true);
       } else {
         updateBellBadge();
         if (!resolved.isMine) {
@@ -1596,7 +1603,7 @@ function connectSocket() {
       );
       updateBellBadge();
       if (state.dmPeer) {
-        renderFeed();
+        renderFeedPreservingScroll(isFeedNearBottom(100), false);
       }
       if (!els.notificationsModal.classList.contains("hidden")) {
         renderNotificationsList();
@@ -1616,7 +1623,7 @@ function connectSocket() {
       );
       updateBellBadge();
       if (!state.dmPeer) {
-        renderFeed();
+        renderFeedPreservingScroll(isFeedNearBottom(100), false);
       }
       if (!els.notificationsModal.classList.contains("hidden")) {
         renderNotificationsList();
@@ -1744,10 +1751,58 @@ async function resolveStoredMessage(stored) {
   }
 }
 
-function scrollToBottom() {
+function isFeedNearBottom(threshold = 90) {
+  const feed = els.chatFeed;
+  if (!feed) return true;
+  return feed.scrollHeight - feed.clientHeight - feed.scrollTop <= threshold;
+}
+
+function updateScrollBottomBtn() {
+  const feed = els.chatFeed;
+  if (!feed || !els.scrollBottomBtn) return;
+  const hasScroll = feed.scrollHeight > feed.clientHeight + 24;
+  const nearBottom = isFeedNearBottom(90);
+  if (nearBottom) {
+    state.unreadBelowCount = 0;
+  }
+  const show = hasScroll && !nearBottom;
+  els.scrollBottomBtn.classList.toggle("hidden", !show);
+  if (show && state.unreadBelowCount > 0) {
+    els.scrollBottomBadge.textContent =
+      state.unreadBelowCount > 99 ? "99+" : String(state.unreadBelowCount);
+    els.scrollBottomBadge.classList.remove("hidden");
+  } else {
+    els.scrollBottomBadge.classList.add("hidden");
+  }
+}
+
+function scrollToBottom(smooth = false) {
+  state.keepPinnedToBottom = true;
+  state.unreadBelowCount = 0;
+  state.autoScrollUntil = smooth ? Date.now() + 500 : 0;
+  els.scrollBottomBtn?.classList.add("hidden");
+  els.scrollBottomBadge?.classList.add("hidden");
   requestAnimationFrame(() => {
-    els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+    const feed = els.chatFeed;
+    if (!feed) return;
+    if (smooth) {
+      feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+    } else {
+      feed.scrollTop = feed.scrollHeight;
+    }
   });
+}
+
+function renderFeedPreservingScroll(shouldAutoScroll = false, smooth = true) {
+  if (shouldAutoScroll) {
+    renderFeed();
+    scrollToBottom(smooth);
+    return;
+  }
+  const prevTop = els.chatFeed.scrollTop;
+  renderFeed();
+  els.chatFeed.scrollTop = prevTop;
+  updateScrollBottomBtn();
 }
 
 async function copyImageToClipboard(dataUrl) {
@@ -1955,6 +2010,10 @@ function renderFeed() {
       hint.appendChild(sub);
     }
     els.chatFeed.appendChild(hint);
+    state.unreadBelowCount = 0;
+    state.keepPinnedToBottom = true;
+    els.scrollBottomBtn?.classList.add("hidden");
+    els.scrollBottomBadge?.classList.add("hidden");
     return;
   }
 
@@ -2038,6 +2097,13 @@ function renderFeed() {
       const img = document.createElement("img");
       img.src = m.displayImage;
       img.alt = `Shared by ${m.displaySender}`;
+      img.addEventListener("load", () => {
+        if (state.keepPinnedToBottom) {
+          els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+        } else {
+          updateScrollBottomBtn();
+        }
+      });
       frame.appendChild(img);
       frame.addEventListener("click", () => {
         openLightboxMedia({ kind: "image", src: m.displayImage });
@@ -2201,6 +2267,7 @@ function renderFeed() {
     row.appendChild(wrap);
     els.chatFeed.appendChild(row);
   }
+  requestAnimationFrame(updateScrollBottomBtn);
 }
 
 async function dispatchMessage(item, skipSecretCheck = false, dmPeerOverride = state.dmPeer) {
@@ -3233,12 +3300,43 @@ els.fileUploadInput.addEventListener("change", (e) => {
   if (file) sendFileOrImage(file);
 });
 
-// Drag & Drop ANY file onto chat feed
+// Drag & Drop ANY file onto chat feed + smart auto-scroll
 els.chatFeed.addEventListener("dragover", (e) => e.preventDefault());
 els.chatFeed.addEventListener("drop", (e) => {
   e.preventDefault();
   const file = e.dataTransfer?.files?.[0];
   if (file) sendFileOrImage(file);
+});
+els.chatFeed.addEventListener(
+  "scroll",
+  () => {
+    const nearBottom = isFeedNearBottom(90);
+    if (nearBottom) {
+      state.keepPinnedToBottom = true;
+      updateScrollBottomBtn();
+    } else if (Date.now() > state.autoScrollUntil) {
+      state.keepPinnedToBottom = false;
+      updateScrollBottomBtn();
+    }
+  },
+  { passive: true }
+);
+els.scrollBottomBtn.addEventListener("click", () => {
+  scrollToBottom(true);
+});
+window.visualViewport?.addEventListener("resize", () => {
+  if (state.keepPinnedToBottom) {
+    scrollToBottom(false);
+  } else {
+    updateScrollBottomBtn();
+  }
+});
+window.addEventListener("resize", () => {
+  if (state.keepPinnedToBottom) {
+    scrollToBottom(false);
+  } else {
+    updateScrollBottomBtn();
+  }
 });
 
 // Private Rooms Popover

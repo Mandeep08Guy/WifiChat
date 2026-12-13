@@ -800,13 +800,70 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   gap: 16px;
 }
 
-.chat-feed::-webkit-scrollbar {
-  width: 5px;
+.chat-feed,
+.modal-card,
+.popover-panel,
+.mention-popover,
+.members-list {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.chat-feed::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
+.chat-feed::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.popover-panel::-webkit-scrollbar,
+.mention-popover::-webkit-scrollbar,
+.members-list::-webkit-scrollbar {
+  display: none;
+}
+
+.scroll-bottom-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 86px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised);
+  color: var(--text-title);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 25;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.scroll-bottom-btn:hover {
+  background: var(--bg-card-hover);
+  transform: translateY(1px);
+}
+
+.scroll-bottom-btn:active {
+  box-shadow: var(--neu-pressed-sm);
+}
+
+.chat-workspace:has(#uploadProgressWrap:not(.hidden)) .scroll-bottom-btn {
+  bottom: 144px;
+}
+
+.scroll-bottom-badge {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: var(--radius-full);
+  background: var(--emerald-500);
+  color: var(--on-accent);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
 .chat-empty-hint {
@@ -2236,6 +2293,15 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 @media (max-width: 640px) {
   .chat-workspace {
     padding: 10px 10px max(12px, env(safe-area-inset-bottom));
+  }
+  .scroll-bottom-btn {
+    right: 12px;
+    bottom: 72px;
+    width: 38px;
+    height: 38px;
+  }
+  .chat-workspace:has(#uploadProgressWrap:not(.hidden)) .scroll-bottom-btn {
+    bottom: 132px;
   }
   .top-bar {
     gap: 8px;
