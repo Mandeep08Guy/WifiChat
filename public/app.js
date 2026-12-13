@@ -1188,8 +1188,7 @@ function renderMembersModal() {
   if (sorted.length === 1) {
     const note = document.createElement("div");
     note.className = "empty-list-note";
-    note.textContent =
-      "Only you are online right now. When others join, tap Chat next to their name to message privately.";
+    note.textContent = "No one else online";
     els.membersList.appendChild(note);
   }
 }
@@ -1289,8 +1288,7 @@ function renderNotificationsList() {
   if (entries.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-list-note";
-    empty.textContent =
-      "No notifications yet. Mention @someone in chat or tap online to start a 1-on-1 chat.";
+    empty.textContent = "No notifications yet";
     els.notificationsList.appendChild(empty);
     return;
   }
@@ -1451,7 +1449,7 @@ function updateRoomHeader() {
     els.backToPublicBtn.classList.add("hidden");
     els.backToPublicBtn.textContent = "← Public";
     els.deleteActiveRoomBtn.classList.add("hidden");
-    els.messageInput.placeholder = "Chat with Public";
+    els.messageInput.placeholder = "Message...";
   } else if (state.activePrivateRoom) {
     els.privateLockIcon.classList.remove("hidden");
     els.roomStatusTitle.classList.remove("hidden");
@@ -1461,7 +1459,7 @@ function updateRoomHeader() {
     els.backToPublicBtn.textContent = "← Public";
     const isCreator = state.createdRooms.has(state.activePrivateRoom.id);
     els.deleteActiveRoomBtn.classList.toggle("hidden", !isCreator);
-    els.messageInput.placeholder = `Chat with ${state.activePrivateRoom.name}`;
+    els.messageInput.placeholder = `Message ${state.activePrivateRoom.name}`;
   }
   els.onlineCountLabel.textContent = `${state.devices} online`;
 }
@@ -1988,27 +1986,20 @@ function renderFeed() {
     hint.className = "chat-empty-hint";
     const h3 = document.createElement("h3");
     h3.textContent = isDmView
-      ? `Direct Chat with ${state.dmPeer.name}`
+      ? state.dmPeer.name
       : state.mode === "public"
-      ? "Public Wi-Fi Clipboard"
+      ? "Public"
       : state.activePrivateRoom?.name || "Private Room";
     const p = document.createElement("p");
     p.textContent = isDmView
-      ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
+      ? "End-to-end encrypted"
       : state.mode === "public"
-      ? "Devices on your same Wi-Fi land right here—paste text, images, or files below to share instantly."
-      : `Everything shared in this room is end-to-end encrypted with your ${
-          state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
-        }.`;
+      ? "Same-Wi-Fi feed"
+      : state.activePrivateRoom?.keyMode === "passphrase"
+      ? "Passphrase locked · E2EE"
+      : "Key locked · E2EE";
     hint.appendChild(h3);
     hint.appendChild(p);
-    if (!isDmView && state.mode === "public") {
-      const sub = document.createElement("p");
-      sub.className = "hint-subnote";
-      sub.textContent =
-        "Scoped by network IP — use Private chats or 1-on-1 DMs on mobile data or shared Wi-Fi for sensitive items.";
-      hint.appendChild(sub);
-    }
     els.chatFeed.appendChild(hint);
     state.unreadBelowCount = 0;
     state.keepPinnedToBottom = true;
@@ -2638,7 +2629,7 @@ function renderActiveRooms(rooms) {
   if (rooms.length === 0) {
     const empty = document.createElement("div");
     empty.className = "rooms-empty";
-    empty.textContent = "No active private rooms yet. Click “Create a Room” to start one!";
+    empty.textContent = "No active rooms yet";
     els.activeRoomsGrid.appendChild(empty);
     return;
   }

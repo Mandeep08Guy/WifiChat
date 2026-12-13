@@ -22,7 +22,7 @@ Both endpoints are backed by the same Durable Objects backend and share live roo
 ## Key Features
 
 ### 1. Public Same-Wi-Fi Clipboard
-- Devices sharing the same public network IP (hashed server-side with `ROOM_SALT`) automatically connect to a scoped `ClipboardRoom` WebSocket room, with an empty-state reminder that shared Wi-Fi or mobile carrier CGNAT networks share one Public feed.
+- Devices sharing the same public network IP (hashed server-side with `ROOM_SALT`) automatically connect to a scoped `ClipboardRoom` WebSocket room.
 - Paste or drop text, inline images, videos, or any file up to **200 MB** with one-click copy/download.
 - Automatic sensitive-secret detector warns before posting tokens/keys/passwords to Public Chat (`detectSensitiveText` in [`public/crypto.js`](public/crypto.js)).
 

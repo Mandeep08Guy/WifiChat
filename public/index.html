@@ -164,7 +164,7 @@
         <textarea
           id="messageInput"
           rows="1"
-          placeholder="Chat with Public"
+          placeholder="Message..."
           maxlength="32768"
         ></textarea>
 
@@ -239,7 +239,7 @@
       <div class="rooms-subhead">
         <div>
           <span>Currently Active</span>
-          <p class="rooms-ttl-note">Inactive rooms auto-delete after 15 min</p>
+          <p class="rooms-ttl-note">Auto-deletes after 15m idle</p>
         </div>
         <button id="refreshRoomsBtn" class="pill-chip-btn subtle" type="button">Refresh</button>
       </div>
@@ -394,7 +394,6 @@
   <aside id="membersModal" class="popover-panel popover-down members-popover hidden" role="dialog" aria-modal="false" aria-labelledby="membersModalTitle">
     <button id="closeMembersModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
     <h2 id="membersModalTitle" class="hand-title">Active Members</h2>
-    <p class="key-room-subtitle">Tap someone to chat 1-on-1 privately</p>
     <div id="membersList" class="members-list"></div>
   </aside>
 
@@ -407,7 +406,6 @@
         <button id="closeNotificationsModalBtn" class="modal-close-x inline" type="button" aria-label="Close">×</button>
       </div>
     </div>
-    <p class="key-room-subtitle">Direct chats &amp; @mentions in this room</p>
     <div id="notificationsList" class="members-list"></div>
   </aside>
 
