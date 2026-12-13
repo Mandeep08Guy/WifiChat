@@ -38,15 +38,15 @@
   --font-hand: 'Caveat', cursive;
   --font-journal: 'Kalam', cursive;
 
-  --radius-sm: 12px;
-  --radius-md: 16px;
-  --radius-lg: 20px;
-  --radius-xl: 26px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
   --radius-full: 9999px;
 
-  --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.26);
-  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.32);
-  --shadow-lg: 0 14px 34px rgba(0, 0, 0, 0.42);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.24);
 }
 
 /* ==================== Dark Ink Palettes ==================== */
@@ -221,9 +221,9 @@ html[data-mode="light"] {
   --scrollbar-thumb: rgba(46, 39, 32, 0.22);
   --scrollbar-thumb-hover: rgba(46, 39, 32, 0.38);
 
-  --shadow-sm: 0 2px 9px rgba(30, 25, 20, 0.06), 0 1px 2px rgba(30, 25, 20, 0.04);
-  --shadow-md: 0 6px 18px rgba(30, 25, 20, 0.09);
-  --shadow-lg: 0 12px 28px rgba(30, 25, 20, 0.12), 0 3px 8px rgba(30, 25, 20, 0.05);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: 0 4px 14px rgba(24, 20, 15, 0.08);
 }
 
 html[data-mode="light"][data-theme="matcha"] {
@@ -418,21 +418,20 @@ textarea {
 }
 
 .icon-circle-btn {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  box-shadow: var(--shadow-sm);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.2s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .icon-circle-btn:hover {
-  transform: scale(1.04);
-  box-shadow: var(--shadow-lg);
+  border-color: var(--border-strong);
+  background: var(--bg-subtile);
 }
 
 .hamburger-lines {
@@ -484,15 +483,15 @@ textarea {
 .seg-row.two-col { grid-template-columns: repeat(2, 1fr); }
 
 .seg-btn {
-  border: 1.5px solid var(--border-card);
+  border: 1px solid var(--border-card);
   background: var(--bg-subtile);
   color: var(--text-title);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   padding: 6px 10px;
   font-size: 0.94rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .seg-btn:hover {
@@ -516,14 +515,14 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 7px 12px;
-  border-radius: var(--radius-full);
-  border: 1.5px solid var(--border-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-card);
   background: var(--bg-subtile);
   color: var(--text-title);
   font-size: 0.94rem;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .palette-btn:last-child {
@@ -562,24 +561,22 @@ html[data-mode="dark"] .palette-btn[data-theme="mono"] { background: #1f1f1d; co
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 6px 12px;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-md);
   font-size: 0.95rem;
 }
 
 .room-status-pill.clickable {
   cursor: pointer;
   color: inherit;
-  transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .room-status-pill.clickable:hover {
-  transform: translateY(-1px);
   border-color: var(--emerald-500);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-subtile);
 }
 
 .count-chip {
@@ -600,17 +597,16 @@ html[data-mode="dark"] .palette-btn[data-theme="mono"] { background: #1f1f1d; co
   border: 1px solid var(--border-card);
   background: var(--bg-card);
   color: var(--text-main);
-  padding: 6px 12px;
-  border-radius: var(--radius-full);
+  padding: 6px 11px;
+  border-radius: var(--radius-md);
   font-size: 0.88rem;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .pill-chip-btn:hover {
-  transform: translateY(-1px);
   border-color: var(--border-strong);
+  background: var(--bg-subtile);
 }
 
 .pill-chip-btn.subtle {
@@ -637,8 +633,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .bell-btn {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
@@ -647,14 +643,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .bell-btn:hover {
-  transform: translateY(-1px);
   border-color: var(--emerald-500);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-subtile);
 }
 
 .bell-btn svg {
@@ -687,16 +681,15 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   gap: 8px;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-full);
-  padding: 4px 12px 4px 4px;
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-md);
+  padding: 3px 11px 3px 4px;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.2s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .profile-trigger-btn:hover {
-  transform: scale(1.02);
-  box-shadow: var(--shadow-lg);
+  border-color: var(--border-strong);
+  background: var(--bg-subtile);
 }
 
 .header-profile-name {
@@ -816,14 +809,13 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   position: relative;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 18px 18px 18px 6px;
-  padding: 10px 14px 10px 14px;
-  box-shadow: var(--shadow-sm);
+  border-radius: 12px 12px 12px 3px;
+  padding: 10px 14px;
   min-width: 140px;
 }
 
 .msg-row.outgoing .msg-bubble {
-  border-radius: 18px 18px 6px 18px;
+  border-radius: 12px 12px 3px 12px;
   background: var(--bg-outgoing);
   border-color: var(--border-strong);
 }
@@ -882,20 +874,19 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .copy-icon-btn {
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-card);
   background: var(--bg-subtile);
   color: var(--text-muted);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: transform 0.12s ease, color 0.15s ease, background 0.15s ease;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 
 .copy-icon-btn:hover {
   color: var(--emerald-500);
   border-color: var(--border-strong);
-  transform: scale(1.06);
 }
 
 .copy-icon-btn.copied {
@@ -907,14 +898,14 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .unsend-btn {
   height: 26px;
   padding: 0 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid rgba(225, 29, 72, 0.28);
   background: rgba(225, 29, 72, 0.08);
   color: #e11d48;
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.12s ease;
+  transition: background 0.14s ease;
 }
 
 [data-mode="dark"] .unsend-btn {
@@ -922,15 +913,14 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .unsend-btn:hover {
-  background: rgba(225, 29, 72, 0.18);
-  transform: scale(1.04);
+  background: rgba(225, 29, 72, 0.16);
 }
 
 /* WhatsApp-style Unsent / Burned Tombstone */
 .msg-tombstone {
-  background: color-mix(in srgb, var(--bg-subtile) 75%, transparent);
+  background: var(--bg-subtile);
   border: 1px dashed var(--border-strong);
-  border-radius: 16px;
+  border-radius: 10px;
   padding: 8px 14px;
   color: var(--text-muted);
   font-style: italic;
@@ -944,9 +934,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .msg-file-card {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 18px;
+  border-radius: 12px;
   padding: 12px 14px;
-  box-shadow: var(--shadow-sm);
   width: min(340px, 100%);
   min-width: 0;
   display: flex;
@@ -1005,7 +994,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .file-download-btn {
   padding: 6px 12px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   border: none;
   background: var(--emerald-500);
   color: var(--on-accent);
@@ -1084,9 +1073,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   position: relative;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 18px;
+  border-radius: 12px;
   padding: 10px;
-  box-shadow: var(--shadow-sm);
   min-width: 190px;
   max-width: 290px;
 }
@@ -1139,15 +1127,13 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   gap: 8px;
   background: var(--bg-card);
   border: 1.5px solid var(--border-card);
-  border-radius: var(--radius-full);
+  border-radius: 12px;
   padding: 6px 8px 6px 10px;
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.16s ease;
 }
 
 .composer-pill:focus-within {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--emerald-glow), var(--shadow-sm);
 }
 
 .composer-icon-btn {
@@ -1198,9 +1184,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .send-circle-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
   border: none;
   background: var(--emerald-500);
   color: var(--on-accent);
@@ -1208,35 +1194,33 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s ease;
+  transition: background 0.14s ease;
 }
 
 .send-circle-btn:hover {
   background: var(--emerald-400);
-  transform: scale(1.06);
 }
 
 .private-chats-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 20px;
-  border-radius: var(--radius-full);
+  padding: 10px 16px;
+  border-radius: 12px;
   background: var(--bg-card);
   border: 1.5px solid var(--border-strong);
-  box-shadow: var(--shadow-sm);
   font-family: var(--font-hand);
-  font-size: 1.2rem;
+  font-size: 1.18rem;
   font-weight: 700;
   color: var(--text-title);
   cursor: pointer;
   white-space: nowrap;
-  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .private-chats-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
+  border-color: var(--emerald-500);
+  background: var(--bg-subtile);
 }
 
 /* Modals */
@@ -1329,7 +1313,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .hand-input:focus {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--emerald-glow);
 }
 
 /* Avatar Picker Row (Image 2 right modal) */
@@ -1341,24 +1324,23 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .avatar-choice-btn {
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   border: 2px solid transparent;
   padding: 0;
   background: var(--bg-subtile);
   cursor: pointer;
   overflow: hidden;
-  transition: transform 0.14s ease, border-color 0.14s ease;
+  transition: border-color 0.14s ease;
 }
 
 .avatar-choice-btn:hover {
-  transform: scale(1.07);
+  border-color: var(--border-strong);
 }
 
 .avatar-choice-btn.selected {
   border-color: var(--emerald-500);
-  box-shadow: 0 0 0 3px var(--emerald-glow);
 }
 
 .avatar-choice-btn svg,
@@ -1370,21 +1352,20 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .avatar-plus-btn {
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   border: 1.5px dashed var(--border-strong);
   background: var(--bg-subtile);
   color: var(--text-title);
-  font-size: 1.5rem;
+  font-size: 1.45rem;
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: transform 0.14s ease, border-color 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .avatar-plus-btn:hover {
-  transform: scale(1.07);
   border-color: var(--emerald-500);
 }
 
@@ -1440,20 +1421,19 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .room-card {
   background: var(--bg-subtile);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-lg);
-  padding: 18px 14px 16px;
+  border-radius: 10px;
+  padding: 16px 14px 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
   text-align: center;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, border-color 0.16s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .room-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--border-strong);
+  border-color: var(--emerald-500);
+  background: var(--bg-card);
 }
 
 .room-card-title {
@@ -1499,23 +1479,22 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .pin-box {
-  width: 56px;
-  height: 60px;
-  border-radius: 14px;
-  border: 2px solid var(--border-card);
+  width: 54px;
+  height: 58px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-card);
   background: var(--bg-input);
   text-align: center;
   font-family: var(--font-hand);
-  font-size: 1.7rem;
+  font-size: 1.65rem;
   font-weight: 700;
   color: var(--text-title);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.14s ease;
 }
 
 .pin-box:focus {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--emerald-glow);
 }
 
 .check-row {
@@ -1554,12 +1533,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .btn-secondary,
 .btn-danger {
   border: none;
-  border-radius: var(--radius-full);
-  padding: 9px 20px;
-  font-size: 0.96rem;
+  border-radius: var(--radius-md);
+  padding: 8px 18px;
+  font-size: 0.95rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s ease;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 
 .btn-primary {
@@ -1569,7 +1548,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .btn-primary:hover {
   background: var(--emerald-400);
-  transform: scale(1.03);
 }
 
 .btn-secondary {
@@ -1580,7 +1558,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .btn-secondary:hover {
   border-color: var(--border-strong);
-  transform: scale(1.02);
+  background: var(--bg-card);
 }
 
 .btn-danger {
@@ -1866,7 +1844,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .popover-active {
   border-color: var(--emerald-500) !important;
-  box-shadow: 0 0 0 2px var(--emerald-glow), var(--shadow-sm);
+  background: var(--bg-subtile);
 }
 
 /* Composer @Mentions Upward Autocomplete & Inline Chips */
@@ -1953,7 +1931,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .msg-bubble.mentioned-me {
   border-color: var(--emerald-500);
-  box-shadow: 0 0 0 2px var(--emerald-glow), var(--shadow-sm);
+  border-width: 1.5px;
 }
 
 .msg-row.flash-highlight .msg-bubble {
@@ -2011,10 +1989,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 16px;
+  border-radius: 10px;
   background: var(--bg-subtile);
   border: 1px solid var(--border-card);
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .member-row.clickable {
@@ -2023,7 +2001,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .member-row.clickable:hover {
   border-color: var(--emerald-500);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--emerald-500) 14%, transparent);
+  background: var(--bg-card);
 }
 
 .member-left {
@@ -2119,13 +2097,13 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg-card);
-  border: 1px solid var(--border-strong);
+  border: 1.5px solid var(--border-strong);
   color: var(--text-title);
-  padding: 8px 18px;
-  border-radius: var(--radius-full);
+  padding: 8px 16px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   font-family: var(--font-hand);
-  font-size: 1.1rem;
+  font-size: 1.08rem;
   max-width: calc(100vw - 28px);
   text-align: center;
   z-index: 300;
