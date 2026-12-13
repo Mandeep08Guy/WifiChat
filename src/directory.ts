@@ -6,6 +6,7 @@ export interface PublicRoomSummary {
   name: string;
   avatar: string;
   roomSalt: string;
+  keyMode?: "pin4" | "passphrase";
   activeCount: number;
   createdAt: number;
 }
@@ -103,11 +104,12 @@ export class RoomDirectory extends DurableObject<Env> {
     return Object.values(map)
       .filter((r) => r.listed)
       .sort((a, b) => b.activeCount - a.activeCount || b.createdAt - a.createdAt)
-      .map(({ id, name, avatar, roomSalt, activeCount, createdAt }) => ({
+      .map(({ id, name, avatar, roomSalt, keyMode, activeCount, createdAt }) => ({
         id,
         name,
         avatar,
         roomSalt,
+        keyMode: keyMode === "passphrase" ? "passphrase" : "pin4",
         activeCount,
         createdAt,
       }));
@@ -119,6 +121,7 @@ export class RoomDirectory extends DurableObject<Env> {
     roomSalt: string;
     authVerifier: string;
     creatorToken: string;
+    keyMode?: "pin4" | "passphrase";
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
     const name = input.name.trim().slice(0, 36);
@@ -148,12 +151,15 @@ export class RoomDirectory extends DurableObject<Env> {
     const id = crypto.randomUUID();
     const authHash = await sha256Hex(input.authVerifier.toLowerCase());
     const creatorHash = await sha256Hex(input.creatorToken.trim());
+    const keyMode: "pin4" | "passphrase" =
+      input.keyMode === "passphrase" ? "passphrase" : "pin4";
 
     const record: StoredRoomRecord = {
       id,
       name,
       avatar: input.avatar.slice(0, 65_536),
       roomSalt: input.roomSalt.toLowerCase(),
+      keyMode,
       authHash,
       creatorHash,
       listed: input.listed !== false,
@@ -172,6 +178,7 @@ export class RoomDirectory extends DurableObject<Env> {
       name: record.name,
       avatar: record.avatar,
       roomSalt: record.roomSalt,
+      keyMode: record.keyMode,
       activeCount: record.activeCount,
       createdAt: record.createdAt,
     };
@@ -262,6 +269,7 @@ export class RoomDirectory extends DurableObject<Env> {
         name: room.name,
         avatar: room.avatar,
         roomSalt: room.roomSalt,
+        keyMode: room.keyMode === "passphrase" ? "passphrase" : "pin4",
         activeCount: room.activeCount,
         createdAt: room.createdAt,
       },

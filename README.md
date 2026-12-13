@@ -22,12 +22,12 @@ Both endpoints are backed by the same Durable Objects backend and share live roo
 ## Key Features
 
 ### 1. Public Same-Wi-Fi Clipboard
-- Devices sharing the same public network IP (hashed server-side with `ROOM_SALT`) automatically connect to a scoped `ClipboardRoom` WebSocket room.
+- Devices sharing the same public network IP (hashed server-side with `ROOM_SALT`) automatically connect to a scoped `ClipboardRoom` WebSocket room, with an empty-state reminder that shared Wi-Fi or mobile carrier CGNAT networks share one Public feed.
 - Paste or drop text, inline images, videos, or any file up to **200 MB** with one-click copy/download.
 - Automatic sensitive-secret detector warns before posting tokens/keys/passwords to Public Chat (`detectSensitiveText` in [`public/crypto.js`](public/crypto.js)).
 
 ### 2. Code-Locked Private Rooms (End-to-End Encrypted)
-- Create a named room protected by a **4-character key** via the **Private chats** upward menu.
+- Create a named room protected by either a quick **4-character key** (default) or a **6+ character passphrase** (`Passphrase (6+)` toggle) via the **Private chats** upward menu.
 - Raw room keys never leave the browser: PBKDF2 (`SHA-256`, 100,000 iterations) derives both an authentication verifier (`authVerifier`) and an encryption key (`AES-GCM`, 256-bit).
 - Room names/presence update live; empty/inactive private rooms auto-delete after **15 minutes**, and creators can delete their room at any time using their stored creator token.
 - Brute-force lockout (`5` failed key attempts locks verification per IP hash for 15 minutes).

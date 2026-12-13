@@ -235,6 +235,8 @@
         <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 4" autocomplete="off" />
       </div>
 
+      <input id="joinPassphraseInput" class="hand-input hidden" type="password" maxlength="64" placeholder="Enter room passphrase..." autocomplete="off" />
+
       <p id="enterKeyError" class="inline-error hidden"></p>
 
       <div class="modal-btn-row">
@@ -255,13 +257,18 @@
       </label>
 
       <div class="field-group">
-        <span class="field-label">Pick a 4-character room key</span>
+        <span class="field-label">Room protection</span>
+        <div class="seg-row two-col key-mode-switch" id="createKeyModeRow">
+          <button type="button" class="seg-btn active" data-key-mode="pin4">4-Char Key</button>
+          <button type="button" class="seg-btn" data-key-mode="passphrase">Passphrase (6+)</button>
+        </div>
         <div class="pin-box-row" id="createPinRow">
           <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 1" autocomplete="off" />
           <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 2" autocomplete="off" />
           <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 3" autocomplete="off" />
           <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 4" autocomplete="off" />
         </div>
+        <input id="createPassphraseInput" class="hand-input hidden" type="password" maxlength="64" placeholder="At least 6 characters..." autocomplete="new-password" />
       </div>
 
       <p id="createRoomError" class="inline-error hidden"></p>

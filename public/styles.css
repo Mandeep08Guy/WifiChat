@@ -799,6 +799,16 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   color: var(--text-muted);
 }
 
+.chat-empty-hint .hint-subnote {
+  margin-top: 10px;
+  font-size: 0.92rem;
+  color: var(--text-dim);
+}
+
+.key-mode-switch {
+  margin-bottom: 4px;
+}
+
 /* Chat Bubbles */
 .msg-row {
   display: flex;

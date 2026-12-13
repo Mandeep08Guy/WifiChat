@@ -127,6 +127,7 @@ export default {
           roomSalt: typeof body.roomSalt === "string" ? body.roomSalt : "",
           authVerifier: typeof body.authVerifier === "string" ? body.authVerifier : "",
           creatorToken: typeof body.creatorToken === "string" ? body.creatorToken : "",
+          keyMode: body.keyMode === "passphrase" ? "passphrase" : "pin4",
           listed: true,
         });
         return withSecurityHeaders(Response.json({ room }, { status: 201 }));

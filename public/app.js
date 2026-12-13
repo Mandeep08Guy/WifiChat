@@ -128,6 +128,7 @@ const state = {
   activePrivateRoom: null,
   unlockedRooms: new Map(),
   pendingJoinRoom: null,
+  createKeyMode: "pin4",
   pendingSend: null,
   pendingSensitivePublic: null,
   ws: null,
@@ -209,6 +210,7 @@ const els = {
   closeEnterKeyBtn: document.getElementById("closeEnterKeyBtn"),
   enterKeyRoomLabel: document.getElementById("enterKeyRoomLabel"),
   joinPinRow: document.getElementById("joinPinRow"),
+  joinPassphraseInput: document.getElementById("joinPassphraseInput"),
   enterKeyError: document.getElementById("enterKeyError"),
   cancelEnterKeyBtn: document.getElementById("cancelEnterKeyBtn"),
   submitEnterKeyBtn: document.getElementById("submitEnterKeyBtn"),
@@ -216,7 +218,9 @@ const els = {
   // Create Room Sub-View
   closeCreateRoomBtn: document.getElementById("closeCreateRoomBtn"),
   newRoomNameInput: document.getElementById("newRoomNameInput"),
+  createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
+  createPassphraseInput: document.getElementById("createPassphraseInput"),
   createRoomError: document.getElementById("createRoomError"),
   cancelCreateRoomBtn: document.getElementById("cancelCreateRoomBtn"),
   submitCreateRoomBtn: document.getElementById("submitCreateRoomBtn"),
@@ -1937,9 +1941,18 @@ function renderFeed() {
       ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
       : state.mode === "public"
       ? "Devices on your same Wi-Fi land right here—paste text, images, or files below to share instantly."
-      : "Everything shared in this room is end-to-end encrypted with your 4-character key.";
+      : `Everything shared in this room is end-to-end encrypted with your ${
+          state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
+        }.`;
     hint.appendChild(h3);
     hint.appendChild(p);
+    if (!isDmView && state.mode === "public") {
+      const sub = document.createElement("p");
+      sub.className = "hint-subnote";
+      sub.textContent =
+        "Scoped by network IP — use Private chats or 1-on-1 DMs on mobile data or shared Wi-Fi for sensitive items.";
+      hint.appendChild(sub);
+    }
     els.chatFeed.appendChild(hint);
     return;
   }
@@ -2682,11 +2695,19 @@ function openEnterKeyModal(room) {
     });
   }
   state.pendingJoinRoom = room;
-  els.enterKeyRoomLabel.textContent = room.name;
+  const isPassphrase = room.keyMode === "passphrase";
+  els.enterKeyRoomLabel.textContent = isPassphrase ? `${room.name} · Passphrase` : room.name;
   els.enterKeyError.classList.add("hidden");
   els.enterKeyError.textContent = "";
+  els.joinPinRow.classList.toggle("hidden", isPassphrase);
+  els.joinPassphraseInput.classList.toggle("hidden", !isPassphrase);
+  els.joinPassphraseInput.value = "";
   setRoomsView("join");
-  clearPinBoxes(els.joinPinRow, true);
+  if (isPassphrase) {
+    setTimeout(() => els.joinPassphraseInput.focus(), 40);
+  } else {
+    clearPinBoxes(els.joinPinRow, true);
+  }
 }
 
 function closeEnterKeyModal() {
@@ -2697,9 +2718,15 @@ function closeEnterKeyModal() {
 async function verifyAndJoinPendingRoom(pinValue) {
   const room = state.pendingJoinRoom;
   if (!room) return;
-  const key = (pinValue ?? getPinValue(els.joinPinRow)).trim();
-  if (key.length !== 4) {
-    els.enterKeyError.textContent = "Enter all 4 characters of the room key.";
+  const isPassphrase = room.keyMode === "passphrase";
+  const key = isPassphrase
+    ? els.joinPassphraseInput.value.trim()
+    : (pinValue ?? getPinValue(els.joinPinRow)).trim();
+
+  if (isPassphrase ? key.length < 6 : key.length !== 4) {
+    els.enterKeyError.textContent = isPassphrase
+      ? "Enter the room passphrase (at least 6 characters)."
+      : "Enter all 4 characters of the room key.";
     els.enterKeyError.classList.remove("hidden");
     return;
   }
@@ -2717,7 +2744,11 @@ async function verifyAndJoinPendingRoom(pinValue) {
     if (!res.ok) {
       els.enterKeyError.textContent = data.error || "Incorrect key.";
       els.enterKeyError.classList.remove("hidden");
-      clearPinBoxes(els.joinPinRow, true);
+      if (isPassphrase) {
+        els.joinPassphraseInput.select();
+      } else {
+        clearPinBoxes(els.joinPinRow, true);
+      }
       return;
     }
 
@@ -2733,6 +2764,18 @@ async function verifyAndJoinPendingRoom(pinValue) {
   }
 }
 
+function setCreateKeyMode(mode) {
+  const cleanMode = mode === "passphrase" ? "passphrase" : "pin4";
+  state.createKeyMode = cleanMode;
+  els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.keyMode === cleanMode);
+  });
+  els.createPinRow.classList.toggle("hidden", cleanMode === "passphrase");
+  els.createPassphraseInput.classList.toggle("hidden", cleanMode !== "passphrase");
+  els.createRoomError.classList.add("hidden");
+  repositionActivePopover();
+}
+
 function openCreateRoomModal() {
   if (els.roomsModal.classList.contains("hidden")) {
     openAnchoredPopover(els.roomsModal, els.openPrivateChatsBtn, {
@@ -2742,9 +2785,11 @@ function openCreateRoomModal() {
   }
   const suggested = state.profile ? `${state.profile.name}'s Room` : "";
   els.newRoomNameInput.value = suggested;
+  els.createPassphraseInput.value = "";
   els.createRoomError.classList.add("hidden");
   els.createRoomError.textContent = "";
   clearPinBoxes(els.createPinRow, false);
+  setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
 }
@@ -2755,14 +2800,20 @@ function closeCreateRoomModal() {
 
 async function handleCreateRoom() {
   const name = els.newRoomNameInput.value.trim();
-  const key = getPinValue(els.createPinRow).trim();
+  const isPassphrase = state.createKeyMode === "passphrase";
+  const key = isPassphrase
+    ? els.createPassphraseInput.value.trim()
+    : getPinValue(els.createPinRow).trim();
+
   if (name.length < 2) {
     els.createRoomError.textContent = "Room name must be at least 2 characters.";
     els.createRoomError.classList.remove("hidden");
     return;
   }
-  if (key.length !== 4) {
-    els.createRoomError.textContent = "Please set a 4-character room key.";
+  if (isPassphrase ? key.length < 6 : key.length !== 4) {
+    els.createRoomError.textContent = isPassphrase
+      ? "Passphrase must be at least 6 characters."
+      : "Please set a 4-character room key.";
     els.createRoomError.classList.remove("hidden");
     return;
   }
@@ -2784,6 +2835,7 @@ async function handleCreateRoom() {
         roomSalt,
         authVerifier,
         creatorToken: state.creatorToken,
+        keyMode: state.createKeyMode,
       }),
     });
     const data = await res.json();
@@ -3102,9 +3154,23 @@ els.openCreateRoomBtn.addEventListener("click", openCreateRoomModal);
 els.closeEnterKeyBtn.addEventListener("click", closeRoomsModal);
 els.cancelEnterKeyBtn.addEventListener("click", closeEnterKeyModal);
 els.submitEnterKeyBtn.addEventListener("click", () => verifyAndJoinPendingRoom());
+els.joinPassphraseInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") verifyAndJoinPendingRoom();
+});
 wirePinBoxes(els.joinPinRow, (val) => verifyAndJoinPendingRoom(val));
 
 // Create Room Sub-View
+els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setCreateKeyMode(btn.dataset.keyMode);
+    if (btn.dataset.keyMode === "passphrase") {
+      els.createPassphraseInput.focus();
+    }
+  });
+});
+els.createPassphraseInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleCreateRoom();
+});
 els.closeCreateRoomBtn.addEventListener("click", closeRoomsModal);
 els.cancelCreateRoomBtn.addEventListener("click", closeCreateRoomModal);
 els.submitCreateRoomBtn.addEventListener("click", handleCreateRoom);
