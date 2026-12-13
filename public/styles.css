@@ -1,14 +1,14 @@
 :root {
-  --bg-primary: #171411;
-  --bg-secondary: #1d1915;
-  --bg-card: #211c18;
-  --bg-card-hover: #29231d;
-  --bg-subtile: #2a241e;
-  --bg-outgoing: #2d261e;
-  --bg-input: #1b1713;
+  --bg-primary: #24201c;
+  --bg-secondary: #201c18;
+  --bg-card: #24201c;
+  --bg-card-hover: #292420;
+  --bg-subtile: #1f1b17;
+  --bg-outgoing: #29241f;
+  --bg-input: #1e1a16;
 
-  --border-card: rgba(235, 224, 206, 0.14);
-  --border-strong: rgba(212, 154, 69, 0.38);
+  --border-card: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(212, 154, 69, 0.42);
   --border-focus: #d49a45;
 
   --emerald-400: #dca65a;
@@ -38,27 +38,37 @@
   --font-hand: 'Caveat', cursive;
   --font-journal: 'Kalam', cursive;
 
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 14px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
   --radius-full: 9999px;
 
-  --shadow-sm: none;
-  --shadow-md: none;
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.24);
+  /* Dark Neumorphism Elevation */
+  --neu-surface: var(--bg-primary);
+  --neu-inset: color-mix(in srgb, var(--bg-primary) 88%, #000000);
+  --neu-light: rgba(255, 255, 255, 0.065);
+  --neu-dark: rgba(0, 0, 0, 0.50);
+  --neu-border: 1px solid rgba(255, 255, 255, 0.045);
+  --neu-raised: -5px -5px 11px var(--neu-light), 5px 5px 12px var(--neu-dark);
+  --neu-raised-sm: -3px -3px 7px var(--neu-light), 3px 3px 8px var(--neu-dark);
+  --neu-pressed: inset 4px 4px 8px var(--neu-dark), inset -3px -3px 7px var(--neu-light);
+  --neu-pressed-sm: inset 2.5px 2.5px 5px var(--neu-dark), inset -2px -2px 5px var(--neu-light);
+
+  --shadow-sm: var(--neu-raised-sm);
+  --shadow-md: var(--neu-raised-sm);
+  --shadow-lg: var(--neu-raised);
 }
 
-/* ==================== Dark Ink Palettes ==================== */
+/* ==================== Dark Neumorphic Palettes ==================== */
 html[data-theme="paper"] {
-  --bg-primary: #171411;
-  --bg-card: #211c18;
-  --bg-card-hover: #29231d;
-  --bg-subtile: #2a241e;
-  --bg-outgoing: #2d261e;
-  --bg-input: #1b1713;
-  --border-card: rgba(235, 224, 206, 0.14);
-  --border-strong: rgba(212, 154, 69, 0.38);
+  --bg-primary: #24201c;
+  --bg-card: #24201c;
+  --bg-card-hover: #292420;
+  --bg-subtile: #1f1b17;
+  --bg-outgoing: #2a241d;
+  --bg-input: #1e1a16;
+  --border-strong: rgba(212, 154, 69, 0.42);
   --border-focus: #d49a45;
   --emerald-400: #dca65a;
   --emerald-500: #c78b3a;
@@ -71,14 +81,13 @@ html[data-theme="paper"] {
 }
 
 html[data-theme="matcha"] {
-  --bg-primary: #131712;
-  --bg-card: #1b2119;
-  --bg-card-hover: #222920;
-  --bg-subtile: #242b21;
-  --bg-outgoing: #252f22;
-  --bg-input: #161b15;
-  --border-card: rgba(218, 230, 208, 0.14);
-  --border-strong: rgba(139, 173, 104, 0.36);
+  --bg-primary: #1e241d;
+  --bg-card: #1e241d;
+  --bg-card-hover: #232a22;
+  --bg-subtile: #191f18;
+  --bg-outgoing: #222a20;
+  --bg-input: #181e17;
+  --border-strong: rgba(139, 173, 104, 0.40);
   --border-focus: #8bad68;
   --emerald-400: #95b870;
   --emerald-500: #7c9e59;
@@ -91,14 +100,13 @@ html[data-theme="matcha"] {
 }
 
 html[data-theme="blueprint"] {
-  --bg-primary: #10151d;
-  --bg-card: #171e29;
-  --bg-card-hover: #1e2736;
-  --bg-subtile: #202938;
-  --bg-outgoing: #1d2838;
-  --bg-input: #131922;
-  --border-card: rgba(203, 219, 240, 0.14);
-  --border-strong: rgba(110, 157, 207, 0.36);
+  --bg-primary: #1b212a;
+  --bg-card: #1b212a;
+  --bg-card-hover: #202732;
+  --bg-subtile: #171c24;
+  --bg-outgoing: #1f2734;
+  --bg-input: #161b23;
+  --border-strong: rgba(110, 157, 207, 0.40);
   --border-focus: #6e9dcf;
   --emerald-400: #7aa9db;
   --emerald-500: #5c8ec4;
@@ -111,14 +119,13 @@ html[data-theme="blueprint"] {
 }
 
 html[data-theme="clay"] {
-  --bg-primary: #191210;
-  --bg-card: #231a17;
-  --bg-card-hover: #2c211d;
-  --bg-subtile: #2e221e;
-  --bg-outgoing: #30221d;
-  --bg-input: #1d1512;
-  --border-card: rgba(242, 224, 214, 0.14);
-  --border-strong: rgba(212, 118, 86, 0.38);
+  --bg-primary: #261e1b;
+  --bg-card: #261e1b;
+  --bg-card-hover: #2b221e;
+  --bg-subtile: #201916;
+  --bg-outgoing: #2d221e;
+  --bg-input: #1f1815;
+  --border-strong: rgba(212, 118, 86, 0.42);
   --border-focus: #d47656;
   --emerald-400: #df8666;
   --emerald-500: #c96c4c;
@@ -131,14 +138,13 @@ html[data-theme="clay"] {
 }
 
 html[data-theme="plum"] {
-  --bg-primary: #161117;
-  --bg-card: #211922;
-  --bg-card-hover: #29202b;
-  --bg-subtile: #2b212c;
-  --bg-outgoing: #2c202d;
-  --bg-input: #1a141b;
-  --border-card: rgba(235, 222, 237, 0.14);
-  --border-strong: rgba(186, 124, 160, 0.36);
+  --bg-primary: #231c24;
+  --bg-card: #231c24;
+  --bg-card-hover: #282029;
+  --bg-subtile: #1e171f;
+  --bg-outgoing: #29202b;
+  --bg-input: #1c161d;
+  --border-strong: rgba(186, 124, 160, 0.40);
   --border-focus: #ba7ca0;
   --emerald-400: #c88db0;
   --emerald-500: #b27298;
@@ -151,14 +157,13 @@ html[data-theme="plum"] {
 }
 
 html[data-theme="sepia"] {
-  --bg-primary: #15120e;
-  --bg-card: #1f1a14;
-  --bg-card-hover: #28211a;
-  --bg-subtile: #29221a;
-  --bg-outgoing: #2b2319;
-  --bg-input: #181410;
-  --border-card: rgba(235, 222, 200, 0.14);
-  --border-strong: rgba(190, 136, 70, 0.38);
+  --bg-primary: #221e18;
+  --bg-card: #221e18;
+  --bg-card-hover: #27221b;
+  --bg-subtile: #1d1914;
+  --bg-outgoing: #28221a;
+  --bg-input: #1b1813;
+  --border-strong: rgba(190, 136, 70, 0.42);
   --border-focus: #be8846;
   --emerald-400: #ce9b5a;
   --emerald-500: #b88342;
@@ -171,36 +176,35 @@ html[data-theme="sepia"] {
 }
 
 html[data-theme="mono"] {
-  --bg-primary: #111110;
-  --bg-card: #1a1a18;
-  --bg-card-hover: #222220;
-  --bg-subtile: #242421;
-  --bg-outgoing: #232320;
-  --bg-input: #141413;
-  --border-card: rgba(235, 235, 230, 0.14);
+  --bg-primary: #20201f;
+  --bg-card: #20201f;
+  --bg-card-hover: #252524;
+  --bg-subtile: #1b1b1a;
+  --bg-outgoing: #262624;
+  --bg-input: #1a1a19;
   --border-strong: rgba(235, 235, 230, 0.36);
   --border-focus: #e6e6e0;
   --emerald-400: #ffffff;
   --emerald-500: #e6e6e0;
   --emerald-glow: rgba(230, 230, 224, 0.14);
-  --on-accent: #111110;
+  --on-accent: #181817;
   --text-title: #f4f4f0;
   --text-main: #dcdcd6;
   --text-muted: #9c9c95;
   --text-dim: #70706b;
 }
 
-/* ==================== Light Paper Palettes ==================== */
+/* ==================== Light Neumorphic Palettes ==================== */
 html[data-mode="light"] {
-  --bg-primary: #f4efe6;
-  --bg-secondary: #ebe3d5;
-  --bg-card: #fcf9f2;
-  --bg-card-hover: #ffffff;
-  --bg-subtile: #eae2d5;
-  --bg-outgoing: #ebe3d5;
-  --bg-input: #fffdf8;
+  --bg-primary: #efeae0;
+  --bg-secondary: #e7e0d3;
+  --bg-card: #efeae0;
+  --bg-card-hover: #f4efe6;
+  --bg-subtile: #e7e1d5;
+  --bg-outgoing: color-mix(in srgb, #264886 7%, #efeae0);
+  --bg-input: #e9e3d7;
 
-  --border-card: rgba(71, 58, 43, 0.16);
+  --border-card: rgba(71, 58, 43, 0.08);
   --border-strong: rgba(38, 72, 134, 0.36);
   --border-focus: #264886;
 
@@ -221,22 +225,32 @@ html[data-mode="light"] {
   --scrollbar-thumb: rgba(46, 39, 32, 0.22);
   --scrollbar-thumb-hover: rgba(46, 39, 32, 0.38);
 
-  --shadow-sm: none;
-  --shadow-md: none;
-  --shadow-lg: 0 4px 14px rgba(24, 20, 15, 0.08);
+  /* Light Neumorphism Elevation */
+  --neu-surface: var(--bg-primary);
+  --neu-inset: color-mix(in srgb, var(--bg-primary) 95%, #000000);
+  --neu-light: rgba(255, 255, 255, 0.84);
+  --neu-dark: color-mix(in srgb, var(--text-title) 14%, transparent);
+  --neu-border: 1px solid rgba(255, 255, 255, 0.45);
+  --neu-raised: -5px -5px 11px var(--neu-light), 5px 5px 12px var(--neu-dark);
+  --neu-raised-sm: -3px -3px 7px var(--neu-light), 3px 3px 8px var(--neu-dark);
+  --neu-pressed: inset 3px 3px 7px var(--neu-dark), inset -3px -3px 7px var(--neu-light);
+  --neu-pressed-sm: inset 2px 2px 5px var(--neu-dark), inset -2px -2px 5px var(--neu-light);
+
+  --shadow-sm: var(--neu-raised-sm);
+  --shadow-md: var(--neu-raised-sm);
+  --shadow-lg: var(--neu-raised);
 }
 
 html[data-mode="light"][data-theme="matcha"] {
-  --bg-primary: #eef1ea;
-  --bg-card: #f8faf4;
-  --bg-subtile: #e2e7db;
-  --bg-outgoing: #e3e9dc;
-  --bg-input: #fbfcf8;
+  --bg-primary: #eaede6;
+  --bg-card: #eaede6;
+  --bg-subtile: #e2e6dd;
+  --bg-outgoing: color-mix(in srgb, #4a6732 7%, #eaede6);
+  --bg-input: #e4e7df;
   --text-title: #1b2416;
   --text-main: #2a3622;
   --text-muted: #56664c;
   --text-dim: #7b8c70;
-  --border-card: rgba(45, 62, 34, 0.16);
   --border-strong: rgba(74, 103, 50, 0.38);
   --border-focus: #4a6732;
   --emerald-400: #5c7e40;
@@ -246,16 +260,15 @@ html[data-mode="light"][data-theme="matcha"] {
 }
 
 html[data-mode="light"][data-theme="blueprint"] {
-  --bg-primary: #eaedf2;
-  --bg-card: #f7f9fc;
-  --bg-subtile: #dfe4ec;
-  --bg-outgoing: #e0e7f1;
-  --bg-input: #fcfdfe;
+  --bg-primary: #e7ebf0;
+  --bg-card: #e7ebf0;
+  --bg-subtile: #dfe4eb;
+  --bg-outgoing: color-mix(in srgb, #2b548a 7%, #e7ebf0);
+  --bg-input: #e0e5ec;
   --text-title: #142033;
   --text-main: #21324d;
   --text-muted: #506482;
   --text-dim: #7789a6;
-  --border-card: rgba(34, 56, 89, 0.16);
   --border-strong: rgba(43, 84, 138, 0.38);
   --border-focus: #2b548a;
   --emerald-400: #396aad;
@@ -265,16 +278,15 @@ html[data-mode="light"][data-theme="blueprint"] {
 }
 
 html[data-mode="light"][data-theme="clay"] {
-  --bg-primary: #f3eae4;
-  --bg-card: #fcf8f5;
-  --bg-subtile: #e8dbd2;
-  --bg-outgoing: #ede0d6;
-  --bg-input: #fefcfb;
+  --bg-primary: #f0e5df;
+  --bg-card: #f0e5df;
+  --bg-subtile: #e7dad3;
+  --bg-outgoing: color-mix(in srgb, #a8482d 7%, #f0e5df);
+  --bg-input: #e9dcd5;
   --text-title: #281712;
   --text-main: #3e261f;
   --text-muted: #705147;
   --text-dim: #96776c;
-  --border-card: rgba(92, 48, 34, 0.16);
   --border-strong: rgba(168, 72, 45, 0.38);
   --border-focus: #a8482d;
   --emerald-400: #c2593b;
@@ -284,16 +296,15 @@ html[data-mode="light"][data-theme="clay"] {
 }
 
 html[data-mode="light"][data-theme="plum"] {
-  --bg-primary: #efeaf0;
-  --bg-card: #faf7fb;
-  --bg-subtile: #e4dce6;
-  --bg-outgoing: #e7dde9;
-  --bg-input: #fdfbfd;
+  --bg-primary: #ece6ed;
+  --bg-card: #ece6ed;
+  --bg-subtile: #e3dce5;
+  --bg-outgoing: color-mix(in srgb, #703356 7%, #ece6ed);
+  --bg-input: #e5dee7;
   --text-title: #23131d;
   --text-main: #37212f;
   --text-muted: #664c5c;
   --text-dim: #8c7382;
-  --border-card: rgba(74, 42, 62, 0.16);
   --border-strong: rgba(112, 51, 86, 0.36);
   --border-focus: #703356;
   --emerald-400: #8a446c;
@@ -303,16 +314,15 @@ html[data-mode="light"][data-theme="plum"] {
 }
 
 html[data-mode="light"][data-theme="sepia"] {
-  --bg-primary: #efe6d6;
-  --bg-card: #faf4e8;
-  --bg-subtile: #e5d8c2;
-  --bg-outgoing: #e8dcc6;
-  --bg-input: #fdf9f0;
+  --bg-primary: #ece2d2;
+  --bg-card: #ece2d2;
+  --bg-subtile: #e3d7c4;
+  --bg-outgoing: color-mix(in srgb, #7a4720 7%, #ece2d2);
+  --bg-input: #e5d9c7;
   --text-title: #291d12;
   --text-main: #402f1e;
   --text-muted: #705943;
   --text-dim: #947c64;
-  --border-card: rgba(82, 58, 34, 0.17);
   --border-strong: rgba(122, 71, 32, 0.38);
   --border-focus: #7a4720;
   --emerald-400: #965a2b;
@@ -322,16 +332,15 @@ html[data-mode="light"][data-theme="sepia"] {
 }
 
 html[data-mode="light"][data-theme="mono"] {
-  --bg-primary: #ededeb;
-  --bg-card: #f9f9f7;
-  --bg-subtile: #e2e2df;
-  --bg-outgoing: #e4e4e0;
-  --bg-input: #ffffff;
+  --bg-primary: #e9e9e6;
+  --bg-card: #e9e9e6;
+  --bg-subtile: #e0e0dc;
+  --bg-outgoing: color-mix(in srgb, #1c1c1a 6%, #e9e9e6);
+  --bg-input: #e2e2df;
   --text-title: #111110;
   --text-main: #222220;
   --text-muted: #575754;
   --text-dim: #7f7f7a;
-  --border-card: rgba(24, 24, 23, 0.16);
   --border-strong: rgba(24, 24, 23, 0.42);
   --border-focus: #181817;
   --emerald-400: #363632;
@@ -367,11 +376,6 @@ body {
   background-color: var(--bg-primary);
   color: var(--text-main);
   line-height: 1.5;
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--text-title) 2.5%, transparent) 0%,
-    transparent 130px
-  );
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   transition: background-color 0.24s ease, color 0.2s ease;
@@ -418,20 +422,24 @@ textarea {
 }
 
 .icon-circle-btn {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .icon-circle-btn:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-subtile);
+  background: var(--bg-card-hover);
+}
+
+.icon-circle-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .hamburger-lines {
@@ -451,13 +459,13 @@ textarea {
 
 .theme-drawer {
   position: absolute;
-  top: 48px;
+  top: 50px;
   left: 0;
   width: 288px;
-  background: var(--bg-card);
-  border: 1.5px solid var(--border-strong);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--neu-raised);
   padding: 16px;
   z-index: 160;
   color: var(--text-title);
@@ -477,37 +485,40 @@ textarea {
 
 .seg-row {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 .seg-row.three-col { grid-template-columns: repeat(3, 1fr); }
 .seg-row.two-col { grid-template-columns: repeat(2, 1fr); }
 
 .seg-btn {
-  border: 1px solid var(--border-card);
-  background: var(--bg-subtile);
+  border: var(--neu-border);
+  background: var(--neu-surface);
   color: var(--text-title);
   border-radius: var(--radius-md);
-  padding: 6px 10px;
+  box-shadow: var(--neu-raised-sm);
+  padding: 7px 10px;
   font-size: 0.94rem;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
 }
 
 .seg-btn:hover {
-  border-color: var(--border-strong);
+  background: var(--bg-card-hover);
 }
 
 .seg-btn.active {
   background: var(--emerald-500);
-  border-color: var(--emerald-500);
+  border-color: transparent;
   color: var(--on-accent);
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.22), 2px 2px 5px var(--neu-dark);
 }
 
 .palette-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  gap: 9px;
+  padding: 2px;
 }
 
 .palette-btn {
@@ -516,13 +527,14 @@ textarea {
   justify-content: center;
   padding: 7px 12px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-card);
-  background: var(--bg-subtile);
+  border: var(--neu-border);
+  background: var(--neu-surface);
   color: var(--text-title);
+  box-shadow: var(--neu-raised-sm);
   font-size: 0.94rem;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
 .palette-btn:last-child {
@@ -550,9 +562,10 @@ html[data-mode="dark"] .palette-btn[data-theme="mono"] { background: #1f1f1d; co
 }
 
 .palette-btn[data-theme].active {
-  border-color: var(--emerald-500);
+  border-color: transparent;
   background: var(--emerald-500);
   color: var(--on-accent);
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.22), 2px 2px 5px var(--neu-dark);
   font-weight: 700;
 }
 
@@ -561,22 +574,26 @@ html[data-mode="dark"] .palette-btn[data-theme="mono"] { background: #1f1f1d; co
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-md);
+  padding: 7px 14px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--neu-raised-sm);
   font-size: 0.95rem;
 }
 
 .room-status-pill.clickable {
   cursor: pointer;
   color: inherit;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .room-status-pill.clickable:hover {
-  border-color: var(--emerald-500);
-  background: var(--bg-subtile);
+  background: var(--bg-card-hover);
+}
+
+.room-status-pill.clickable:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .count-chip {
@@ -594,19 +611,23 @@ html[data-mode="dark"] .palette-btn[data-theme="mono"] { background: #1f1f1d; co
 }
 
 .pill-chip-btn {
-  border: 1px solid var(--border-card);
-  background: var(--bg-card);
+  border: var(--neu-border);
+  background: var(--neu-surface);
   color: var(--text-main);
-  padding: 6px 11px;
+  padding: 6px 12px;
   border-radius: var(--radius-md);
+  box-shadow: var(--neu-raised-sm);
   font-size: 0.88rem;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
 }
 
 .pill-chip-btn:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-subtile);
+  background: var(--bg-card-hover);
+}
+
+.pill-chip-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .pill-chip-btn.subtle {
@@ -633,22 +654,26 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .bell-btn {
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
   color: var(--text-title);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .bell-btn:hover {
-  border-color: var(--emerald-500);
-  background: var(--bg-subtile);
+  background: var(--bg-card-hover);
+}
+
+.bell-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .bell-btn svg {
@@ -679,17 +704,21 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-md);
-  padding: 3px 11px 3px 4px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--neu-raised-sm);
+  padding: 4px 13px 4px 4px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .profile-trigger-btn:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-subtile);
+  background: var(--bg-card-hover);
+}
+
+.profile-trigger-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .header-profile-name {
@@ -731,10 +760,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .chat-feed {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 6px 22px;
+  padding: 16px 12px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .chat-feed::-webkit-scrollbar {
@@ -751,10 +780,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   text-align: center;
   max-width: 360px;
   padding: 28px 22px;
-  background: var(--bg-card);
-  border: 1px dashed var(--border-strong);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--neu-raised);
 }
 
 .chat-empty-hint h3 {
@@ -807,17 +836,19 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .msg-bubble {
   position: relative;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
-  border-radius: 12px 12px 12px 3px;
-  padding: 10px 14px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  border-radius: 18px 18px 18px 6px;
+  box-shadow: var(--neu-raised-sm);
+  padding: 11px 15px;
   min-width: 140px;
 }
 
 .msg-row.outgoing .msg-bubble {
-  border-radius: 12px 12px 3px 12px;
+  border-radius: 18px 18px 6px 18px;
   background: var(--bg-outgoing);
-  border-color: var(--border-strong);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
 }
 
 .msg-head-row {
@@ -874,53 +905,59 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .copy-icon-btn {
   width: 26px;
   height: 26px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-card);
-  background: var(--bg-subtile);
+  border-radius: 8px;
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
   color: var(--text-muted);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+  transition: color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .copy-icon-btn:hover {
   color: var(--emerald-500);
-  border-color: var(--border-strong);
+}
+
+.copy-icon-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .copy-icon-btn.copied {
   background: var(--emerald-500);
   color: var(--on-accent);
-  border-color: var(--emerald-500);
+  border-color: transparent;
 }
 
 .unsend-btn {
   height: 26px;
   padding: 0 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(225, 29, 72, 0.28);
-  background: rgba(225, 29, 72, 0.08);
+  border-radius: 8px;
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
   color: #e11d48;
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.14s ease;
+  transition: box-shadow 0.14s ease;
 }
 
 [data-mode="dark"] .unsend-btn {
   color: #fb7185;
 }
 
-.unsend-btn:hover {
-  background: rgba(225, 29, 72, 0.16);
+.unsend-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
-/* WhatsApp-style Unsent / Burned Tombstone */
+/* WhatsApp-style Unsent Tombstone */
 .msg-tombstone {
-  background: var(--bg-subtile);
+  background: var(--neu-inset);
   border: 1px dashed var(--border-strong);
-  border-radius: 10px;
+  box-shadow: var(--neu-pressed-sm);
+  border-radius: 14px;
   padding: 8px 14px;
   color: var(--text-muted);
   font-style: italic;
@@ -932,9 +969,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 /* File Attachment Card (up to 200 MB) */
 .msg-file-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
-  border-radius: 12px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--neu-raised-sm);
   padding: 12px 14px;
   width: min(340px, 100%);
   min-width: 0;
@@ -945,7 +983,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .msg-row.outgoing .msg-file-card {
   background: var(--bg-outgoing);
-  border-color: var(--border-strong);
 }
 
 .file-body-row {
@@ -958,8 +995,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   width: 42px;
   height: 46px;
   border-radius: 10px;
-  background: var(--emerald-glow);
-  border: 1px solid var(--border-strong);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  border: none;
   color: var(--emerald-500);
   display: grid;
   place-items: center;
@@ -993,11 +1031,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .file-download-btn {
-  padding: 6px 12px;
-  border-radius: var(--radius-md);
+  padding: 6px 13px;
+  border-radius: var(--radius-full);
   border: none;
   background: var(--emerald-500);
   color: var(--on-accent);
+  box-shadow: var(--neu-raised-sm);
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
@@ -1015,12 +1054,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 /* Upload Progress Bar */
 .upload-progress-bar {
-  background: var(--bg-card);
-  border: 1px solid var(--border-strong);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   border-radius: var(--radius-md);
   padding: 8px 14px;
-  margin-bottom: 8px;
-  box-shadow: var(--shadow-sm);
+  margin-bottom: 10px;
+  box-shadow: var(--neu-raised-sm);
 }
 
 .upload-progress-meta {
@@ -1055,9 +1094,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .upload-progress-track {
-  height: 7px;
+  height: 8px;
   border-radius: var(--radius-full);
-  background: var(--bg-subtile);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
   overflow: hidden;
 }
 
@@ -1071,9 +1111,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 /* Image Card inside Chat (Image 2 "A Image") */
 .msg-image-card {
   position: relative;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
-  border-radius: 12px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--neu-raised-sm);
   padding: 10px;
   min-width: 190px;
   max-width: 290px;
@@ -1081,7 +1122,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .msg-row.outgoing .msg-image-card {
   background: var(--bg-outgoing);
-  border-color: var(--border-strong);
 }
 
 .msg-image-card .msg-head-row {
@@ -1125,11 +1165,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--bg-card);
-  border: 1.5px solid var(--border-card);
-  border-radius: 12px;
+  background: var(--neu-inset);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--neu-pressed);
   padding: 6px 8px 6px 10px;
-  transition: border-color 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .composer-pill:focus-within {
@@ -1184,43 +1225,52 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .send-circle-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
   border: none;
   background: var(--emerald-500);
   color: var(--on-accent);
+  box-shadow: var(--neu-raised-sm);
   display: grid;
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.14s ease;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
 }
 
 .send-circle-btn:hover {
   background: var(--emerald-400);
 }
 
+.send-circle-btn:active {
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.28);
+}
+
 .private-chats-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: var(--bg-card);
-  border: 1.5px solid var(--border-strong);
+  padding: 11px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
   font-family: var(--font-hand);
   font-size: 1.18rem;
   font-weight: 700;
   color: var(--text-title);
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
 }
 
 .private-chats-btn:hover {
-  border-color: var(--emerald-500);
-  background: var(--bg-subtile);
+  background: var(--bg-card-hover);
+}
+
+.private-chats-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 /* Modals */
@@ -1238,10 +1288,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .modal-card {
   position: relative;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--neu-raised);
   padding: 24px 24px 22px;
   width: 100%;
   max-height: 90dvh;
@@ -1259,14 +1309,19 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 1px solid var(--border-card);
-  background: var(--bg-subtile);
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
   color: var(--text-main);
   font-size: 1.25rem;
   line-height: 1;
   display: grid;
   place-items: center;
   cursor: pointer;
+}
+
+.modal-close-x:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .modal-close-x.inline {
@@ -1304,8 +1359,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   width: 100%;
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border-card);
-  background: var(--bg-input);
+  border: 1px solid transparent;
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
   font-size: 1.02rem;
   color: var(--text-title);
   outline: none;
@@ -1329,10 +1385,11 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border-radius: 50%;
   border: 2px solid transparent;
   padding: 0;
-  background: var(--bg-subtile);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
   cursor: pointer;
   overflow: hidden;
-  transition: border-color 0.14s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .avatar-choice-btn:hover {
@@ -1341,6 +1398,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .avatar-choice-btn.selected {
   border-color: var(--emerald-500);
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .avatar-choice-btn svg,
@@ -1355,18 +1413,19 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  border: 1.5px dashed var(--border-strong);
-  background: var(--bg-subtile);
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
   color: var(--text-title);
   font-size: 1.45rem;
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition: box-shadow 0.15s ease;
 }
 
-.avatar-plus-btn:hover {
-  border-color: var(--emerald-500);
+.avatar-plus-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 /* Rooms Modal (Image 1) */
@@ -1419,21 +1478,21 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .room-card {
-  background: var(--bg-subtile);
-  border: 1px solid var(--border-card);
-  border-radius: 10px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--neu-raised-sm);
   padding: 16px 14px 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
   text-align: center;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .room-card:hover {
-  border-color: var(--emerald-500);
-  background: var(--bg-card);
+  background: var(--bg-card-hover);
 }
 
 .room-card-title {
@@ -1482,8 +1541,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   width: 54px;
   height: 58px;
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border-card);
-  background: var(--bg-input);
+  border: 1px solid transparent;
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
   text-align: center;
   font-family: var(--font-hand);
   font-size: 1.65rem;
@@ -1538,27 +1598,36 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-size: 0.95rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
 }
 
 .btn-primary {
   background: var(--emerald-500);
   color: var(--on-accent);
+  box-shadow: var(--neu-raised-sm);
 }
 
 .btn-primary:hover {
   background: var(--emerald-400);
 }
 
+.btn-primary:active {
+  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.25);
+}
+
 .btn-secondary {
-  background: var(--bg-subtile);
+  background: var(--neu-surface);
   color: var(--text-main);
-  border: 1px solid var(--border-card);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
 }
 
 .btn-secondary:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-card);
+  background: var(--bg-card-hover);
+}
+
+.btn-secondary:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .btn-danger {
@@ -1602,8 +1671,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .editor-stage {
-  background: var(--bg-subtile);
-  border: 1px solid var(--border-card);
+  background: var(--neu-inset);
+  border: none;
+  box-shadow: var(--neu-pressed);
   border-radius: var(--radius-md);
   padding: 10px;
   display: grid;
@@ -1763,10 +1833,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .popover-panel {
   position: fixed;
-  background: var(--bg-card);
-  border: 1.5px solid var(--border-strong);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--neu-raised);
   padding: 18px 18px 16px;
   z-index: 160;
   overflow-y: auto;
@@ -1838,13 +1908,13 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .rooms-popover .active-rooms-grid {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-  padding: 3px 2px;
+  gap: 12px;
+  padding: 8px 6px;
 }
 
 .popover-active {
+  box-shadow: var(--neu-pressed-sm) !important;
   border-color: var(--emerald-500) !important;
-  background: var(--bg-subtile);
 }
 
 /* Composer @Mentions Upward Autocomplete & Inline Chips */
@@ -1852,10 +1922,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   position: fixed;
   width: min(290px, calc(100vw - 20px));
   max-height: min(40dvh, 250px);
-  background: var(--bg-card);
-  border: 1.5px solid var(--border-strong);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--neu-raised);
   padding: 8px;
   z-index: 140;
   overflow-y: auto;
@@ -1865,7 +1935,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .mention-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  padding: 4px;
 }
 
 .mention-item {
@@ -1874,20 +1945,20 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border-radius: 12px;
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
 }
 
 .mention-item:hover,
 .mention-item.active {
-  background: var(--bg-subtile);
-  border-color: var(--emerald-500);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
 }
 
 .mention-item-left {
@@ -1976,11 +2047,11 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .members-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   max-height: min(46dvh, 320px);
   overflow-y: auto;
-  margin-top: 10px;
-  padding: 4px 3px;
+  margin-top: 8px;
+  padding: 8px;
 }
 
 .member-row {
@@ -1989,10 +2060,11 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--bg-subtile);
-  border: 1px solid var(--border-card);
-  transition: border-color 0.15s ease, background 0.15s ease;
+  border-radius: var(--radius-md);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .member-row.clickable {
@@ -2000,8 +2072,11 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .member-row.clickable:hover {
-  border-color: var(--emerald-500);
-  background: var(--bg-card);
+  background: var(--bg-card-hover);
+}
+
+.member-row.clickable:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .member-left {
@@ -2096,12 +2171,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   top: 66px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--bg-card);
-  border: 1.5px solid var(--border-strong);
+  background: var(--neu-surface);
+  border: var(--neu-border);
   color: var(--text-title);
-  padding: 8px 16px;
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
+  padding: 9px 18px;
+  border-radius: var(--radius-full);
+  box-shadow: var(--neu-raised);
   font-family: var(--font-hand);
   font-size: 1.08rem;
   max-width: calc(100vw - 28px);
