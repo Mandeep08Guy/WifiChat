@@ -575,6 +575,63 @@ a:focus-visible {
   grid-column: 1 / -1;
 }
 
+.drawer-divider {
+  height: 1px;
+  background: var(--border-card);
+  margin: 14px 0 12px;
+}
+
+.drawer-info-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
+  color: var(--text-title);
+  font-size: 0.96rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.drawer-info-row:hover {
+  background: var(--bg-card-hover);
+}
+
+.drawer-info-row:active {
+  box-shadow: var(--neu-pressed-sm);
+}
+
+.info-circle-i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--emerald-500);
+  color: var(--on-accent);
+  display: inline-grid;
+  place-items: center;
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 0.9rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.drawer-info-label {
+  flex: 1;
+  text-align: left;
+}
+
+.drawer-info-arrow {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}
+
 html[data-mode="light"] .palette-btn[data-theme="paper"] { background: #f4efe6; color: #1e1914; border-color: rgba(38, 72, 134, 0.28); }
 html[data-mode="light"] .palette-btn[data-theme="matcha"] { background: #eef1ea; color: #1b2416; border-color: rgba(74, 103, 50, 0.28); }
 html[data-mode="light"] .palette-btn[data-theme="blueprint"] { background: #eaedf2; color: #142033; border-color: rgba(43, 84, 138, 0.28); }
@@ -1402,6 +1459,40 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .profile-modal-card { max-width: 420px; }
 .rooms-modal-card { max-width: 680px; }
 .key-modal-card { max-width: 390px; }
+.info-modal-card { max-width: 560px; }
+
+.info-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.info-guide-card {
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: var(--neu-inset);
+  border: var(--neu-border);
+  box-shadow: var(--neu-pressed-sm);
+}
+
+.info-guide-card h3 {
+  font-family: var(--font-hand);
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--text-title);
+  margin-bottom: 4px;
+}
+
+.info-guide-card p {
+  font-size: 0.96rem;
+  line-height: 1.48;
+  color: var(--text-main);
+}
+
+.info-guide-card strong {
+  color: var(--text-title);
+}
 
 .modal-close-x {
   position: absolute;

@@ -20,8 +20,8 @@
             id="themeMenuBtn"
             class="icon-circle-btn"
             type="button"
-            aria-label="Appearance & theme settings"
-            title="Theme & appearance"
+            aria-label="Menu, themes &amp; how it works"
+            title="Menu, themes &amp; how it works"
           >
             <span class="hamburger-lines" aria-hidden="true">
               <span></span>
@@ -47,6 +47,12 @@
               <button type="button" class="palette-btn" data-theme="sepia"><span>Sepia</span></button>
               <button type="button" class="palette-btn" data-theme="mono"><span>E-Ink</span></button>
             </div>
+            <div class="drawer-divider"></div>
+            <button id="openInfoBtn" class="drawer-info-row" type="button">
+              <span class="info-circle-i" aria-hidden="true">i</span>
+              <span class="drawer-info-label">How WifiDrop works</span>
+              <span class="drawer-info-arrow" aria-hidden="true">→</span>
+            </button>
           </aside>
         </div>
 
@@ -408,6 +414,45 @@
     </div>
     <div id="notificationsList" class="members-list"></div>
   </aside>
+
+  <!-- MODAL 10: How WifiDrop Works / Guide -->
+  <div id="infoModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
+    <div class="modal-card info-modal-card">
+      <button id="closeInfoModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
+      <h2 id="infoModalTitle" class="hand-title lg">How WifiDrop Works</h2>
+
+      <div class="info-guide-list">
+        <section class="info-guide-card">
+          <h3>Public (Same-Wi-Fi Feed)</h3>
+          <p>Devices sharing your public IP automatically land here with no sign-in — drop links, text, photos, or files across your devices instantly. Avoid posting secrets here on shared Wi-Fi or mobile data.</p>
+        </section>
+
+        <section class="info-guide-card">
+          <h3>Private Rooms (End-to-End Encrypted)</h3>
+          <p>Open <strong>Private chats</strong> to create a room with a <strong>4-Char Key</strong> or a <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally in your browser via PBKDF2 and never leave your device. Idle rooms auto-delete after 15 minutes (or anytime via <strong>Delete Room</strong>), and 5 wrong attempts lock entry for 15 minutes.</p>
+        </section>
+
+        <section class="info-guide-card">
+          <h3>Active Members, 1-on-1 DMs &amp; @Mentions</h3>
+          <p>Tap <strong>online</strong> at the top left to see who is connected and start an encrypted <strong>1-on-1 DM</strong> (using P-256 ECDH keys, isolated per pair). Type <strong>@</strong> in any chat to mention someone online; DMs and mentions appear in the <strong>Bell</strong> inbox.</p>
+        </section>
+
+        <section class="info-guide-card">
+          <h3>Files, Clipboard Paste &amp; Editor</h3>
+          <p>Send or drag-and-drop any file up to <strong>200 MB</strong> with <strong>Pause / Resume / Cancel</strong>. Use the <strong>paperclip</strong> to pick files or the <strong>clipboard</strong> icon to paste copied screenshots or text in one tap. Photos and supported videos open an editor to crop, rotate, flip, mark up, or trim before sending.</p>
+        </section>
+
+        <section class="info-guide-card">
+          <h3>1-Hour Auto-Expiry &amp; Safety</h3>
+          <p>Messages and files expire automatically after <strong>1 hour</strong>, or anytime you tap <strong>Unsend</strong>. A secret detector warns before posting API tokens or passwords in Public chat.</p>
+        </section>
+      </div>
+
+      <div class="modal-btn-row">
+        <button id="infoGotItBtn" class="btn-primary" type="button">Got it</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
 

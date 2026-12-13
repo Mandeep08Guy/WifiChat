@@ -162,6 +162,10 @@ const els = {
   popoverBackdrop: document.getElementById("popoverBackdrop"),
   themeMenuBtn: document.getElementById("themeMenuBtn"),
   themeDrawer: document.getElementById("themeDrawer"),
+  openInfoBtn: document.getElementById("openInfoBtn"),
+  infoModal: document.getElementById("infoModal"),
+  closeInfoModalBtn: document.getElementById("closeInfoModalBtn"),
+  infoGotItBtn: document.getElementById("infoGotItBtn"),
   roomStatusPill: document.getElementById("roomStatusPill"),
   privateLockIcon: document.getElementById("privateLockIcon"),
   roomStatusTitle: document.getElementById("roomStatusTitle"),
@@ -2964,12 +2968,33 @@ els.themeMenuBtn.addEventListener("click", (e) => {
   }
 });
 
+function openInfoModal() {
+  closeAllPopovers();
+  hideMentionMenu();
+  els.infoModal.classList.remove("hidden");
+}
+
+function closeInfoModal() {
+  els.infoModal.classList.add("hidden");
+}
+
+els.openInfoBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  openInfoModal();
+});
+els.closeInfoModalBtn.addEventListener("click", closeInfoModal);
+els.infoGotItBtn.addEventListener("click", closeInfoModal);
+els.infoModal.addEventListener("click", (e) => {
+  if (e.target === els.infoModal) closeInfoModal();
+});
+
 document.addEventListener("click", (e) => {
   if (state.openingPopoverTick) return;
   if (!(e.target instanceof Node) || !e.target.isConnected) return;
   if (els.mediaEditorModal && !els.mediaEditorModal.classList.contains("hidden")) return;
   if (!els.imageLightbox.classList.contains("hidden")) return;
   if (!els.secretWarningModal.classList.contains("hidden")) return;
+  if (!els.infoModal.classList.contains("hidden")) return;
 
   if (!els.themeDrawer.contains(e.target) && !els.themeMenuBtn.contains(e.target)) {
     els.themeDrawer.classList.add("hidden");
@@ -2999,6 +3024,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     state.pendingSend = null;
+    closeInfoModal();
     closeAllPopovers();
     hideMentionMenu();
   }
