@@ -196,13 +196,13 @@ html[data-theme="mono"] {
 
 /* ==================== Light Neumorphic Palettes ==================== */
 html[data-mode="light"] {
-  --bg-primary: #efeae0;
-  --bg-secondary: #e7e0d3;
-  --bg-card: #efeae0;
-  --bg-card-hover: #f4efe6;
-  --bg-subtile: #e7e1d5;
-  --bg-outgoing: color-mix(in srgb, #264886 7%, #efeae0);
-  --bg-input: #e9e3d7;
+  --bg-primary: #f4f2ec;
+  --bg-secondary: #ece9e0;
+  --bg-card: #f4f2ec;
+  --bg-card-hover: #f8f7f3;
+  --bg-subtile: #eae7df;
+  --bg-outgoing: color-mix(in srgb, #264886 7%, #f4f2ec);
+  --bg-input: #eceae2;
 
   --border-card: rgba(71, 58, 43, 0.08);
   --border-strong: rgba(38, 72, 134, 0.36);
@@ -228,9 +228,9 @@ html[data-mode="light"] {
   /* Light Neumorphism Elevation */
   --neu-surface: var(--bg-primary);
   --neu-inset: color-mix(in srgb, var(--bg-primary) 95%, #000000);
-  --neu-light: rgba(255, 255, 255, 0.84);
-  --neu-dark: color-mix(in srgb, var(--text-title) 14%, transparent);
-  --neu-border: 1px solid rgba(255, 255, 255, 0.45);
+  --neu-light: rgba(255, 255, 255, 0.92);
+  --neu-dark: color-mix(in srgb, var(--text-title) 13%, transparent);
+  --neu-border: 1px solid rgba(255, 255, 255, 0.55);
   --neu-raised: -5px -5px 11px var(--neu-light), 5px 5px 12px var(--neu-dark);
   --neu-raised-sm: -3px -3px 7px var(--neu-light), 3px 3px 8px var(--neu-dark);
   --neu-pressed: inset 3px 3px 7px var(--neu-dark), inset -3px -3px 7px var(--neu-light);
@@ -632,7 +632,7 @@ a:focus-visible {
   font-size: 0.95rem;
 }
 
-html[data-mode="light"] .palette-btn[data-theme="paper"] { background: #f4efe6; color: #1e1914; border-color: rgba(38, 72, 134, 0.28); }
+html[data-mode="light"] .palette-btn[data-theme="paper"] { background: #f8f7f3; color: #1e1914; border-color: rgba(38, 72, 134, 0.28); }
 html[data-mode="light"] .palette-btn[data-theme="matcha"] { background: #eef1ea; color: #1b2416; border-color: rgba(74, 103, 50, 0.28); }
 html[data-mode="light"] .palette-btn[data-theme="blueprint"] { background: #eaedf2; color: #142033; border-color: rgba(43, 84, 138, 0.28); }
 html[data-mode="light"] .palette-btn[data-theme="clay"] { background: #f3eae4; color: #281712; border-color: rgba(168, 72, 45, 0.28); }
@@ -652,6 +652,8 @@ html[data-mode="dark"] .palette-btn[data-theme="mono"] { background: #1f1f1d; co
   border-color: var(--emerald-500);
 }
 
+html[data-mode="light"] .palette-btn[data-theme].active,
+html[data-mode="dark"] .palette-btn[data-theme].active,
 .palette-btn[data-theme].active {
   border-color: transparent;
   background: var(--emerald-500);
