@@ -1992,12 +1992,12 @@ function renderFeed() {
       : state.activePrivateRoom?.name || "Private Room";
     const p = document.createElement("p");
     p.textContent = isDmView
-      ? "End-to-end encrypted"
+      ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
       : state.mode === "public"
       ? "Same-Wi-Fi feed"
-      : state.activePrivateRoom?.keyMode === "passphrase"
-      ? "Passphrase locked · E2EE"
-      : "Key locked · E2EE";
+      : `Everything shared in this room is end-to-end encrypted with your ${
+          state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
+        }.`;
     hint.appendChild(h3);
     hint.appendChild(p);
     els.chatFeed.appendChild(hint);
