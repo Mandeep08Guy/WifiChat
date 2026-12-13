@@ -301,15 +301,32 @@ function formatSentTime(ts) {
 }
 
 /* ==================== Theme & Appearance ==================== */
+const LEGACY_THEME_MAP = {
+  emerald: "matcha",
+  cyan: "blueprint",
+  amber: "clay",
+  crimson: "clay",
+  amethyst: "plum",
+  cyberpunk: "plum",
+  slate: "mono",
+};
+const VALID_THEMES = new Set(["paper", "matcha", "blueprint", "clay", "plum", "sepia", "mono"]);
+
+function normalizeThemeName(raw) {
+  if (!raw) return "paper";
+  const mapped = LEGACY_THEME_MAP[raw] || raw;
+  return VALID_THEMES.has(mapped) ? mapped : "paper";
+}
+
 function syncThemeControls() {
   const root = document.documentElement;
   const modePref = root.getAttribute("data-mode-pref") || "light";
-  const theme = root.getAttribute("data-theme") || "emerald";
+  const theme = normalizeThemeName(root.getAttribute("data-theme") || "paper");
 
   document.querySelectorAll("[data-mode-pref]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.modePref === modePref);
   });
-  document.querySelectorAll("[data-theme]").forEach((btn) => {
+  document.querySelectorAll(".palette-btn[data-theme]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.theme === theme);
   });
 }
@@ -328,11 +345,18 @@ function applyAppearance({ modePref, theme }) {
     root.setAttribute("data-mode", resolved);
   }
   if (theme) {
-    localStorage.setItem("wifidrop_theme", theme);
-    root.setAttribute("data-theme", theme);
+    const cleanTheme = normalizeThemeName(theme);
+    localStorage.setItem("wifidrop_theme", cleanTheme);
+    root.setAttribute("data-theme", cleanTheme);
   }
   syncThemeControls();
 }
+
+window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change", () => {
+  if (document.documentElement.getAttribute("data-mode-pref") === "system") {
+    applyAppearance({ modePref: "system" });
+  }
+});
 
 /* ==================== Profile & Avatar Picker ==================== */
 function loadSavedProfile() {
@@ -2877,7 +2901,7 @@ window.addEventListener("resize", () => {
 document.querySelectorAll("[data-mode-pref]").forEach((btn) =>
   btn.addEventListener("click", () => applyAppearance({ modePref: btn.dataset.modePref }))
 );
-document.querySelectorAll("[data-theme]").forEach((btn) =>
+document.querySelectorAll(".palette-btn[data-theme]").forEach((btn) =>
   btn.addEventListener("click", () => applyAppearance({ theme: btn.dataset.theme }))
 );
 

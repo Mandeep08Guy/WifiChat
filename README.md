@@ -47,7 +47,7 @@ Both endpoints are backed by the same Durable Objects backend and share live roo
 - All messages, DMs, and files expire automatically after **1 hour**.
 
 ### 6. Editorial UI & Customization
-- Handwritten editorial aesthetic (`Dancing Script`, `Caveat`, `Kalam`, `Satisfy`), anchored dropdown/dropup menus with subtle background blur (`backdrop-filter: blur(2.5px)`), responsive mobile dock layout, and **7 palettes** (`Emerald`, `Ocean`, `Amber`, `Amethyst`, `Crimson`, `Magenta`, `Slate`) across `Light`, `Dark`, and `System` modes.
+- Handwritten editorial aesthetic (`Dancing Script`, `Caveat`, `Kalam`, `Satisfy`), anchored dropdown/dropup menus with subtle background blur (`backdrop-filter: blur(2.5px)`), responsive mobile dock layout, and **7 paper & ink themes** (`Paper`, `Matcha`, `Draft`, `Clay`, `Mulberry`, `Sepia`, `E-Ink`) across `Light`, `Dark`, and `System` modes.
 
 ---
 
@@ -61,7 +61,7 @@ Both endpoints are backed by the same Durable Objects backend and share live roo
 │   └── filestore.ts      # FileStore SQLite Durable Object (2 MB chunks up to 200 MB, X-DM-Pair scoping)
 ├── public/
 │   ├── index.html        # Semantic HTML shell & anchored popover menus
-│   ├── styles.css        # Editorial typography, 7 palettes, dark/light tokens, responsive layout
+│   ├── styles.css        # Editorial typography, 7 paper/ink themes, dark/light tokens, responsive layout
 │   ├── app.js            # WebSocket client, E2EE orchestration, DMs, @mentions, notifications
 │   ├── crypto.js         # PBKDF2, ECDH P-256, AES-GCM-256 envelopes & binary chunk encryption
 │   ├── editor.js         # Canvas image/avatar cropper, markup & video trim editor
