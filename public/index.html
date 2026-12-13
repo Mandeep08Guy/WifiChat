@@ -31,7 +31,18 @@
           </button>
 
           <aside id="themeDrawer" class="theme-drawer hidden" aria-label="Appearance settings">
-            <div class="drawer-title">Appearance</div>
+            <div class="drawer-head-row">
+              <div class="drawer-title">Appearance</div>
+              <button
+                id="openInfoBtn"
+                class="drawer-info-btn"
+                type="button"
+                title="How WifiDrop works"
+                aria-label="How WifiDrop works"
+              >
+                <span aria-hidden="true">i</span>
+              </button>
+            </div>
             <div class="seg-row three-col">
               <button type="button" class="seg-btn" data-mode-pref="light">Light</button>
               <button type="button" class="seg-btn" data-mode-pref="dark">Dark</button>
@@ -47,12 +58,6 @@
               <button type="button" class="palette-btn" data-theme="sepia"><span>Sepia</span></button>
               <button type="button" class="palette-btn" data-theme="mono"><span>E-Ink</span></button>
             </div>
-            <div class="drawer-divider"></div>
-            <button id="openInfoBtn" class="drawer-info-row" type="button">
-              <span class="info-circle-i" aria-hidden="true">i</span>
-              <span class="drawer-info-label">How WifiDrop works</span>
-              <span class="drawer-info-arrow" aria-hidden="true">→</span>
-            </button>
           </aside>
         </div>
 
