@@ -394,6 +394,7 @@ function saveProfile(profile) {
   state.draftAvatar = profile.avatar;
   localStorage.setItem("wifidrop_profile", JSON.stringify(profile));
   renderHeaderProfile();
+  syncLoadedMessagesWithPeers();
   sendPresenceUpdate();
 }
 
@@ -647,22 +648,109 @@ async function sendPresenceUpdate() {
   );
 }
 
+function isPlaceholderDeviceName(name) {
+  return !name || /^Device [a-f0-9]{4}$/i.test(String(name).trim());
+}
+
+function resolveSenderIdentity(
+  senderId,
+  fallbackName,
+  fallbackAvatar,
+  isEncryptedTombstone = false
+) {
+  const isMine = senderId === state.clientId;
+  if (isMine && state.profile) {
+    return {
+      name: state.profile.name,
+      avatar: state.profile.avatar,
+    };
+  }
+  const peer = senderId ? state.knownPeers.get(senderId) : null;
+  if (peer) {
+    return {
+      name: !isPlaceholderDeviceName(peer.name)
+        ? peer.name
+        : isEncryptedTombstone
+        ? ""
+        : fallbackName,
+      avatar: peer.avatar || fallbackAvatar,
+    };
+  }
+  return {
+    name: isEncryptedTombstone ? "" : fallbackName,
+    avatar: fallbackAvatar,
+  };
+}
+
+function syncLoadedMessagesWithPeers() {
+  let activeFeedChanged = false;
+  let mentionsChanged = false;
+  const activeDmPeerId = state.dmPeer?.viewerId || null;
+
+  for (const m of state.messages) {
+    if (m.decryptError) continue;
+    const next = resolveSenderIdentity(
+      m.senderId,
+      m.displaySender,
+      m.displayAvatar,
+      Boolean(m.encrypted && m.deleted)
+    );
+    if (next.name !== m.displaySender || next.avatar !== m.displayAvatar) {
+      m.displaySender = next.name;
+      m.displayAvatar = next.avatar;
+      if (!activeDmPeerId) activeFeedChanged = true;
+      if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) mentionsChanged = true;
+    }
+  }
+
+  for (const d of state.dms) {
+    if (d.decryptError) continue;
+    const next = resolveSenderIdentity(d.senderId, d.displaySender, d.displayAvatar, false);
+    if (next.name !== d.displaySender || next.avatar !== d.displayAvatar) {
+      d.displaySender = next.name;
+      d.displayAvatar = next.avatar;
+      if (activeDmPeerId && getDmPeerId(d) === activeDmPeerId) activeFeedChanged = true;
+    }
+  }
+
+  if (state.dmPeer) {
+    updateRoomHeader();
+  }
+  if (activeFeedChanged) {
+    renderFeedPreservingScroll(isFeedNearBottom(120), false);
+  }
+  if (
+    (activeFeedChanged || mentionsChanged) &&
+    !els.notificationsModal.classList.contains("hidden")
+  ) {
+    renderNotificationsList();
+  }
+}
+
 function rememberMembers(members) {
   const seen = new Set();
   const unique = [];
   for (const m of members || []) {
     if (!m || !m.viewerId || seen.has(m.viewerId)) continue;
     seen.add(m.viewerId);
+    const prev = state.knownPeers.get(m.viewerId);
+    let cleanName = m.name || `Device ${m.viewerId.slice(0, 4).toUpperCase()}`;
+    if (isPlaceholderDeviceName(cleanName) && prev && !isPlaceholderDeviceName(prev.name)) {
+      cleanName = prev.name;
+    }
     const clean = {
       viewerId: m.viewerId,
-      name: m.name || `Device ${m.viewerId.slice(0, 4).toUpperCase()}`,
-      avatar: m.avatar || PRESET_AVATARS[0].id,
-      pubKeyJwk: m.pubKeyJwk || null,
+      name: cleanName,
+      avatar: m.avatar || prev?.avatar || PRESET_AVATARS[0].id,
+      pubKeyJwk: m.pubKeyJwk || prev?.pubKeyJwk || null,
     };
     unique.push(clean);
     state.knownPeers.set(clean.viewerId, clean);
-    if (state.dmPeer && state.dmPeer.viewerId === clean.viewerId && clean.pubKeyJwk) {
-      state.dmPeer = clean;
+    if (state.dmPeer && state.dmPeer.viewerId === clean.viewerId) {
+      state.dmPeer = {
+        ...clean,
+        pubKeyJwk: clean.pubKeyJwk || state.dmPeer.pubKeyJwk || null,
+      };
     }
   }
   state.members = unique;
@@ -793,6 +881,12 @@ async function resolveStoredDm(stored) {
   }
 
   if (stored.deleted) {
+    const id = resolveSenderIdentity(
+      stored.senderId,
+      isMine ? state.profile?.name || "You" : stored.senderName || "Someone",
+      stored.senderAvatar || "preset:fox",
+      false
+    );
     return {
       ...stored,
       isMine,
@@ -803,8 +897,8 @@ async function resolveStoredDm(stored) {
       displayText: "",
       displayImage: "",
       displayFile: null,
-      displaySender: isMine ? state.profile?.name || "You" : stored.senderName || "Someone",
-      displayAvatar: stored.senderAvatar || "preset:fox",
+      displaySender: isMine ? state.profile?.name || "You" : id.name,
+      displayAvatar: id.avatar,
       decryptError: false,
     };
   }
@@ -816,6 +910,14 @@ async function resolveStoredDm(stored) {
       typeof dec.imageData === "string" && SAFE_DATA_IMAGE.test(dec.imageData)
         ? dec.imageData
         : "";
+    const id = resolveSenderIdentity(
+      stored.senderId,
+      typeof dec.senderName === "string" ? dec.senderName : stored.senderName || "Member",
+      typeof dec.senderAvatar === "string"
+        ? dec.senderAvatar
+        : stored.senderAvatar || "preset:owl",
+      false
+    );
     return {
       ...stored,
       isMine,
@@ -832,14 +934,8 @@ async function resolveStoredDm(stored) {
       displayImage: safeImage,
       displayFile: dec.fileMeta || null,
       displayMentions: Array.isArray(dec.mentions) ? dec.mentions : [],
-      displaySender:
-        typeof dec.senderName === "string"
-          ? dec.senderName
-          : stored.senderName || "Member",
-      displayAvatar:
-        typeof dec.senderAvatar === "string"
-          ? dec.senderAvatar
-          : stored.senderAvatar || "preset:owl",
+      displaySender: id.name,
+      displayAvatar: id.avatar,
       decryptError: false,
     };
   } catch {
@@ -1534,6 +1630,7 @@ function connectSocket() {
     } else if (msg.type === "presence") {
       state.devices = msg.devices || 1;
       rememberMembers(msg.members || []);
+      syncLoadedMessagesWithPeers();
       updateRoomHeader();
       if (!els.membersModal.classList.contains("hidden")) {
         renderMembersModal();
@@ -1670,6 +1767,12 @@ function connectSocket() {
 async function resolveStoredMessage(stored) {
   const isMine = stored.senderId === state.clientId;
   if (stored.deleted) {
+    const id = resolveSenderIdentity(
+      stored.senderId,
+      stored.encrypted ? "" : stored.senderName || "Someone",
+      stored.senderAvatar || "preset:fox",
+      Boolean(stored.encrypted)
+    );
     return {
       ...stored,
       isMine,
@@ -1678,13 +1781,19 @@ async function resolveStoredMessage(stored) {
       displayText: "",
       displayImage: "",
       displayFile: null,
-      displaySender: stored.encrypted ? "" : stored.senderName || "Someone",
-      displayAvatar: stored.senderAvatar || "preset:fox",
+      displaySender: id.name,
+      displayAvatar: id.avatar,
       decryptError: false,
     };
   }
 
   if (!stored.encrypted) {
+    const id = resolveSenderIdentity(
+      stored.senderId,
+      stored.senderName || "Guest",
+      stored.senderAvatar || "preset:fox",
+      false
+    );
     return {
       ...stored,
       isMine,
@@ -1694,8 +1803,8 @@ async function resolveStoredMessage(stored) {
       displayImage: stored.imageData || "",
       displayFile: stored.fileMeta || null,
       displayMentions: Array.isArray(stored.mentions) ? stored.mentions : [],
-      displaySender: stored.senderName || "Guest",
-      displayAvatar: stored.senderAvatar || "preset:fox",
+      displaySender: id.name,
+      displayAvatar: id.avatar,
       decryptError: false,
     };
   }
@@ -1720,6 +1829,12 @@ async function resolveStoredMessage(stored) {
       typeof dec.imageData === "string" && SAFE_DATA_IMAGE.test(dec.imageData)
         ? dec.imageData
         : "";
+    const id = resolveSenderIdentity(
+      stored.senderId,
+      typeof dec.senderName === "string" ? dec.senderName : "Member",
+      typeof dec.senderAvatar === "string" ? dec.senderAvatar : "preset:owl",
+      false
+    );
     return {
       ...stored,
       isMine,
@@ -1734,8 +1849,8 @@ async function resolveStoredMessage(stored) {
       displayImage: safeImage,
       displayFile: dec.fileMeta || null,
       displayMentions: Array.isArray(dec.mentions) ? dec.mentions : [],
-      displaySender: typeof dec.senderName === "string" ? dec.senderName : "Member",
-      displayAvatar: typeof dec.senderAvatar === "string" ? dec.senderAvatar : "preset:owl",
+      displaySender: id.name,
+      displayAvatar: id.avatar,
       decryptError: false,
     };
   } catch {
@@ -3172,7 +3287,7 @@ els.messageInput.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Enter" && !e.shiftKey) {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     handleSendText();
   }
@@ -3346,6 +3461,20 @@ window.visualViewport?.addEventListener("resize", () => {
     scrollToBottom(false);
   } else {
     updateScrollBottomBtn();
+  }
+});
+window.addEventListener("storage", (e) => {
+  if (e.key !== "wifidrop_profile" || !e.newValue) return;
+  try {
+    const parsed = JSON.parse(e.newValue);
+    if (parsed && typeof parsed.name === "string") {
+      state.profile = parsed;
+      state.draftAvatar = parsed.avatar || state.draftAvatar;
+      renderHeaderProfile();
+      syncLoadedMessagesWithPeers();
+    }
+  } catch {
+    // Ignore malformed storage updates
   }
 });
 window.addEventListener("resize", () => {

@@ -442,6 +442,47 @@ export class ClipboardRoom extends DurableObject<Env> {
       const pub = sanitizePubJwk(data.pubKeyJwk);
       if (pub) attachment.pubKeyJwk = pub;
       ws.serializeAttachment(attachment);
+
+      const isPlaceholder =
+        !attachment.name || /^Device [A-F0-9]{4}$/i.test(attachment.name.trim());
+      const nextName = isPlaceholder ? "" : attachment.name;
+      const nextAvatar = attachment.avatar;
+      if (nextName || nextAvatar) {
+        const messages = await this.getActiveMessages();
+        let msgChanged = false;
+        for (const msg of messages) {
+          if (msg.encrypted || msg.senderId !== attachment.viewerId) continue;
+          if (nextName && msg.senderName !== nextName) {
+            msg.senderName = nextName;
+            msgChanged = true;
+          }
+          if (nextAvatar && msg.senderAvatar !== nextAvatar) {
+            msg.senderAvatar = nextAvatar;
+            msgChanged = true;
+          }
+        }
+        if (msgChanged) {
+          await this.saveMessages(messages);
+        }
+
+        const dms = await this.getActiveDMs();
+        let dmChanged = false;
+        for (const dm of dms) {
+          if (dm.senderId !== attachment.viewerId) continue;
+          if (nextName && dm.senderName !== nextName) {
+            dm.senderName = nextName;
+            dmChanged = true;
+          }
+          if (nextAvatar && dm.senderAvatar !== nextAvatar) {
+            dm.senderAvatar = nextAvatar;
+            dmChanged = true;
+          }
+        }
+        if (dmChanged) {
+          await this.saveDMs(dms);
+        }
+      }
+
       await this.broadcastPresence();
       return;
     }
