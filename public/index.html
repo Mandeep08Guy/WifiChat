@@ -138,6 +138,15 @@
       </div>
     </div>
 
+    <!-- Reply preview banner above composer -->
+    <div id="replyBar" class="reply-composer-bar hidden">
+      <div class="reply-composer-meta">
+        <span id="replyBarSender" class="reply-composer-sender">Replying</span>
+        <span id="replyBarPreview" class="reply-composer-preview"></span>
+      </div>
+      <button id="cancelReplyBtn" class="modal-close-x inline" type="button" aria-label="Cancel reply">×</button>
+    </div>
+
     <!-- Bottom Dock: Pill Composer + Private Chats Button -->
     <footer class="bottom-dock">
       <div class="composer-pill" id="composerPill">
@@ -224,6 +233,8 @@
         </button>
       </div>
     </div>
+
+    <p id="profileError" class="inline-error hidden"></p>
 
     <div class="modal-btn-row">
       <button id="guestProfileBtn" class="btn-secondary" type="button">Guest</button>

@@ -158,6 +158,29 @@ export default {
       return withSecurityHeaders(Response.json({ ok: true }));
     }
 
+    const kickMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/kick$/i);
+    if (kickMatch && request.method === "POST") {
+      const roomId = kickMatch[1];
+      let creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
+      let targetViewerId = "";
+      try {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (!creatorToken && typeof body.creatorToken === "string") {
+          creatorToken = body.creatorToken.trim();
+        }
+        targetViewerId = typeof body.viewerId === "string" ? body.viewerId.trim() : "";
+      } catch {
+        return withSecurityHeaders(Response.json({ error: "Invalid JSON" }, { status: 400 }));
+      }
+
+      const directory = getDirectoryStub(env);
+      const res = await directory.kickMember(roomId, creatorToken, targetViewerId);
+      if (!res.ok) {
+        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+      }
+      return withSecurityHeaders(Response.json({ ok: true, kickedCount: res.kickedCount || 0 }));
+    }
+
     if (url.pathname === "/api/rooms/verify" && request.method === "POST") {
       let body: Record<string, unknown>;
       try {
@@ -180,6 +203,17 @@ export default {
           Response.json({ error: result.message || "Unauthorized" }, { status: result.status })
         );
       }
+
+      const viewerId = typeof body.viewerId === "string" ? body.viewerId.trim() : "";
+      if (/^[a-z0-9-]{8,64}$/i.test(viewerId)) {
+        const roomStub = env.CLIPBOARD_ROOM.get(env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`));
+        if (await roomStub.isViewerKicked(viewerId)) {
+          return withSecurityHeaders(
+            Response.json({ error: "You were removed from this room by the host." }, { status: 403 })
+          );
+        }
+      }
+
       return withSecurityHeaders(Response.json({ ok: true, room: result.room }));
     }
 

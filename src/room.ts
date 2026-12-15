@@ -14,6 +14,13 @@ export interface MentionRef {
   name: string;
 }
 
+export interface ReplyRef {
+  id: string;
+  senderId?: string;
+  senderName: string;
+  preview: string;
+}
+
 export interface StoredMessage {
   id: string;
   encrypted: boolean;
@@ -23,6 +30,7 @@ export interface StoredMessage {
   fileMeta?: PublicFileMeta;
   fileId?: string;
   mentions?: MentionRef[];
+  replyTo?: ReplyRef;
   senderName: string;
   senderAvatar: string;
   senderId: string;
@@ -111,6 +119,11 @@ function constantTimeEqual(a: string, b: string): boolean {
     diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return diff === 0;
+}
+
+function isPlaceholderMemberName(name: string): boolean {
+  const trimmed = name.trim();
+  return !trimmed || /^Device [A-F0-9]{4}$/i.test(trimmed);
 }
 
 export class ClipboardRoom extends DurableObject<Env> {
@@ -219,6 +232,7 @@ export class ClipboardRoom extends DurableObject<Env> {
       imageData: msg.imageData,
       fileMeta: msg.fileMeta,
       mentions: msg.mentions,
+      replyTo: msg.replyTo,
       senderName: msg.senderName,
       senderAvatar: msg.senderAvatar,
       senderId: msg.senderId,
@@ -245,9 +259,11 @@ export class ClipboardRoom extends DurableObject<Env> {
     };
   }
 
-  private getOnlineMembers(): MemberSummary[] {
+  private getOnlineMembers(exclude?: WebSocket | Set<WebSocket>): MemberSummary[] {
     const byViewer = new Map<string, MemberSummary>();
     for (const ws of this.ctx.getWebSockets()) {
+      if (exclude && (exclude instanceof Set ? exclude.has(ws) : ws === exclude)) continue;
+      if (ws.readyState > WebSocket.OPEN) continue;
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (!att?.viewerId) continue;
       const existing = byViewer.get(att.viewerId);
@@ -325,10 +341,10 @@ export class ClipboardRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
   }
 
-  private broadcast(message: unknown, exclude?: WebSocket): void {
+  private broadcast(message: unknown, exclude?: WebSocket | Set<WebSocket>): void {
     const encoded = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws === exclude) continue;
+      if (exclude && (exclude instanceof Set ? exclude.has(ws) : ws === exclude)) continue;
       try {
         ws.send(encoded);
       } catch {
@@ -337,9 +353,88 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
   }
 
-  private async broadcastPresence(exclude?: WebSocket): Promise<void> {
-    const members = this.getOnlineMembers();
-    const devices = members.length || this.ctx.getWebSockets().length;
+  async isViewerKicked(viewerId: string): Promise<boolean> {
+    if (!viewerId) return false;
+    const kicked = (await this.ctx.storage.get<string[]>("kickedViewers")) ?? [];
+    return kicked.includes(viewerId);
+  }
+
+  async kickViewer(targetViewerId: string): Promise<{ kickedCount: number }> {
+    const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
+    if (!privateRoomId || !targetViewerId) {
+      return { kickedCount: 0 };
+    }
+
+    const kicked = new Set((await this.ctx.storage.get<string[]>("kickedViewers")) ?? []);
+    kicked.add(targetViewerId);
+    await this.ctx.storage.put("kickedViewers", Array.from(kicked).slice(-200));
+
+    const closed = new Set<WebSocket>();
+    const encoded = JSON.stringify({
+      type: "kicked",
+      roomId: privateRoomId,
+      message: "You were removed from the room by the host.",
+    });
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (att?.viewerId !== targetViewerId) continue;
+      closed.add(ws);
+      try {
+        ws.send(encoded);
+        ws.close(4001, "Removed by room host");
+      } catch {
+        // Ignore already-closed sockets
+      }
+    }
+
+    if (closed.size > 0) {
+      await this.broadcastPresence(closed);
+    }
+    return { kickedCount: closed.size };
+  }
+
+  private getTakenNames(
+    excludeViewerId: string,
+    activeMessages: StoredMessage[]
+  ): Set<string> {
+    const taken = new Set<string>();
+    for (const m of this.getOnlineMembers()) {
+      if (m.viewerId !== excludeViewerId && !isPlaceholderMemberName(m.name)) {
+        taken.add(m.name.trim().toLowerCase());
+      }
+    }
+    for (const msg of activeMessages) {
+      if (
+        !msg.encrypted &&
+        msg.senderId !== excludeViewerId &&
+        !isPlaceholderMemberName(msg.senderName)
+      ) {
+        taken.add(msg.senderName.trim().toLowerCase());
+      }
+    }
+    return taken;
+  }
+
+  private resolveUniqueMemberName(
+    baseName: string,
+    takenLower: Set<string>
+  ): string {
+    const clean = baseName.trim().slice(0, 28);
+    if (!takenLower.has(clean.toLowerCase())) return clean;
+    for (let i = 2; i < 500; i++) {
+      const suffix = ` ${i}`;
+      const candidate = `${clean.slice(0, Math.max(1, 28 - suffix.length)).trimEnd()}${suffix}`;
+      if (!takenLower.has(candidate.toLowerCase())) {
+        return candidate;
+      }
+    }
+    return `${clean.slice(0, 20)}-${crypto.randomUUID().slice(0, 4)}`;
+  }
+
+  private async broadcastPresence(exclude?: WebSocket | Set<WebSocket>): Promise<void> {
+    const members = this.getOnlineMembers(exclude);
+    const devices = members.length || Math.max(0, this.ctx.getWebSockets().length - (exclude ? (exclude instanceof Set ? exclude.size : 1) : 0));
     this.broadcast({ type: "presence", devices, members }, exclude);
     await this.syncDirectoryCount(devices);
   }
@@ -349,14 +444,17 @@ export class ClipboardRoom extends DurableObject<Env> {
       return new Response("Expected WebSocket", { status: 426 });
     }
 
-    const privateRoomId = request.headers.get("X-Private-Room-Id");
-    if (privateRoomId) {
-      await this.ctx.storage.put("privateRoomId", privateRoomId);
-    }
-
     const url = new URL(request.url);
     const rawViewer = (url.searchParams.get("viewerId") || "").trim();
     const viewerId = /^[a-z0-9-]{8,64}$/i.test(rawViewer) ? rawViewer : crypto.randomUUID();
+
+    const privateRoomId = request.headers.get("X-Private-Room-Id");
+    if (privateRoomId) {
+      await this.ctx.storage.put("privateRoomId", privateRoomId);
+      if (await this.isViewerKicked(viewerId)) {
+        return new Response("You were removed from this room by the host.", { status: 403 });
+      }
+    }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -434,21 +532,60 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
 
     if (data.type === "presence_update") {
-      attachment.name =
+      const requestedName =
         typeof data.name === "string" ? data.name.trim().slice(0, 28) : attachment.name;
-      if (typeof data.avatar === "string" && data.avatar.trim()) {
-        attachment.avatar = sanitizeAvatar(data.avatar);
-      }
+      const requestedAvatar =
+        typeof data.avatar === "string" && data.avatar.trim()
+          ? sanitizeAvatar(data.avatar)
+          : attachment.avatar;
       const pub = sanitizePubJwk(data.pubKeyJwk);
+      const isExplicit = Boolean(data.explicit);
+      const messages = await this.getActiveMessages();
+
+      let finalName = requestedName;
+      if (!isPlaceholderMemberName(requestedName)) {
+        const taken = this.getTakenNames(attachment.viewerId, messages);
+        if (taken.has(requestedName.toLowerCase())) {
+          if (isExplicit) {
+            ws.send(
+              JSON.stringify({
+                type: "name_conflict",
+                requestedName,
+                message: `"${requestedName}" is already used in this room — pick another name.`,
+              })
+            );
+            return;
+          }
+          finalName = this.resolveUniqueMemberName(requestedName, taken);
+          ws.send(
+            JSON.stringify({
+              type: "name_adjusted",
+              previousName: requestedName,
+              name: finalName,
+            })
+          );
+        }
+      }
+
+      attachment.name = finalName;
+      attachment.avatar = requestedAvatar;
       if (pub) attachment.pubKeyJwk = pub;
       ws.serializeAttachment(attachment);
 
-      const isPlaceholder =
-        !attachment.name || /^Device [A-F0-9]{4}$/i.test(attachment.name.trim());
-      const nextName = isPlaceholder ? "" : attachment.name;
+      for (const peerWs of this.ctx.getWebSockets()) {
+        if (peerWs === ws) continue;
+        const peerAtt = peerWs.deserializeAttachment() as SocketAttachment | null;
+        if (peerAtt?.viewerId === attachment.viewerId) {
+          peerAtt.name = attachment.name;
+          if (attachment.avatar) peerAtt.avatar = attachment.avatar;
+          if (pub) peerAtt.pubKeyJwk = pub;
+          peerWs.serializeAttachment(peerAtt);
+        }
+      }
+
+      const nextName = isPlaceholderMemberName(attachment.name) ? "" : attachment.name;
       const nextAvatar = attachment.avatar;
       if (nextName || nextAvatar) {
-        const messages = await this.getActiveMessages();
         let msgChanged = false;
         for (const msg of messages) {
           if (msg.encrypted || msg.senderId !== attachment.viewerId) continue;
@@ -586,9 +723,36 @@ export class ClipboardRoom extends DurableObject<Env> {
         }
 
         const senderName =
-          typeof data.senderName === "string" && data.senderName.trim().length > 0
+          !isPlaceholderMemberName(attachment.name)
+            ? attachment.name
+            : typeof data.senderName === "string" && data.senderName.trim().length > 0
             ? data.senderName.trim().slice(0, 28)
             : "Guest";
+
+        const rawReply =
+          data.replyTo && typeof data.replyTo === "object"
+            ? (data.replyTo as Record<string, unknown>)
+            : null;
+        const replyId = typeof rawReply?.id === "string" ? rawReply.id.trim().slice(0, 64) : "";
+        const replySenderName =
+          typeof rawReply?.senderName === "string"
+            ? rawReply.senderName.trim().slice(0, 28)
+            : "";
+        const replyPreview =
+          typeof rawReply?.preview === "string" ? rawReply.preview.trim().slice(0, 140) : "";
+        const replySenderId =
+          typeof rawReply?.senderId === "string" && /^[a-z0-9-]{8,64}$/i.test(rawReply.senderId)
+            ? rawReply.senderId
+            : undefined;
+        const replyTo: ReplyRef | undefined =
+          replyId && replySenderName
+            ? {
+                id: replyId,
+                senderId: replySenderId,
+                senderName: replySenderName,
+                preview: replyPreview || "Message",
+              }
+            : undefined;
 
         const rawMentions = Array.isArray(data.mentions) ? data.mentions : [];
         const mentions: MentionRef[] = rawMentions
@@ -611,6 +775,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           fileMeta,
           fileId: fileMeta?.fileId ?? fileId,
           mentions: mentions.length > 0 ? mentions : undefined,
+          replyTo,
           senderName,
           senderAvatar: sanitizeAvatar(data.senderAvatar),
           senderId,
@@ -660,7 +825,9 @@ export class ClipboardRoom extends DurableObject<Env> {
           : undefined;
 
       const senderName =
-        typeof data.senderName === "string" && data.senderName.trim().length > 0
+        !isPlaceholderMemberName(attachment.name)
+          ? attachment.name
+          : typeof data.senderName === "string" && data.senderName.trim().length > 0
           ? data.senderName.trim().slice(0, 28)
           : attachment.name || "Member";
 
@@ -722,6 +889,8 @@ export class ClipboardRoom extends DurableObject<Env> {
       target.imageData = undefined;
       target.fileMeta = undefined;
       target.fileId = undefined;
+      target.mentions = undefined;
+      target.replyTo = undefined;
       target.deleted = true;
       target.deletedAt = now;
       await this.saveMessages(messages);
@@ -778,7 +947,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     } catch {
       // Already closed
     }
-    await this.broadcastPresence();
+    await this.broadcastPresence(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
@@ -787,7 +956,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     } catch {
       // Already closed
     }
-    await this.broadcastPresence();
+    await this.broadcastPresence(ws);
   }
 
   async alarm(): Promise<void> {

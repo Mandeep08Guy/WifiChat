@@ -209,6 +209,35 @@ export class RoomDirectory extends DurableObject<Env> {
     return { ok: true, status: 200 };
   }
 
+  async kickMember(
+    roomId: string,
+    creatorToken: string,
+    targetViewerId: string
+  ): Promise<{ ok: boolean; status: number; error?: string; kickedCount?: number }> {
+    const map = await this.getRoomsMap();
+    const room = map[roomId];
+    if (!room) {
+      return { ok: false, status: 404, error: "Room not found or already expired." };
+    }
+    if (!creatorToken || !room.creatorHash) {
+      return { ok: false, status: 403, error: "Only the room host can remove members." };
+    }
+
+    const candidateHash = await sha256Hex(creatorToken.trim());
+    if (!constantTimeEqual(candidateHash, room.creatorHash)) {
+      return { ok: false, status: 403, error: "Only the room host can remove members." };
+    }
+
+    const cleanTarget = targetViewerId.trim();
+    if (!/^[a-z0-9-]{8,64}$/i.test(cleanTarget)) {
+      return { ok: false, status: 400, error: "Invalid member ID." };
+    }
+
+    const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
+    const result = await this.env.CLIPBOARD_ROOM.get(id).kickViewer(cleanTarget);
+    return { ok: true, status: 200, kickedCount: result.kickedCount };
+  }
+
   async verifyRoomAccess(
     roomId: string,
     authVerifier: string,
