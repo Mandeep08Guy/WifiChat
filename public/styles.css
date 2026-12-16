@@ -2744,33 +2744,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   color: var(--text-muted);
 }
 
-.reply-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--radius-full);
-  border: var(--neu-border);
-  background: var(--neu-surface);
-  box-shadow: var(--neu-raised-sm);
-  color: var(--text-muted);
-  font-family: var(--font-journal);
-  font-size: 0.74rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  transition: color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.reply-btn:hover {
-  color: var(--emerald-500);
-}
-
-.reply-btn:active {
-  box-shadow: var(--neu-pressed-sm);
-}
-
-/* Delete-for-me & Multi-select Mode */
-.delete-me-btn {
+.msg-menu-btn {
   width: 26px;
   height: 26px;
   border-radius: 8px;
@@ -2782,23 +2756,83 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.14s ease, box-shadow 0.14s ease;
+  transition: color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
 }
 
-.delete-me-btn:hover {
-  color: var(--rose-400);
+.msg-menu-btn:hover,
+.msg-menu-btn.popover-active {
+  color: var(--emerald-500);
 }
 
-.delete-me-btn:active {
+[data-mode="dark"] .msg-menu-btn:hover,
+[data-mode="dark"] .msg-menu-btn.popover-active {
+  color: var(--emerald-400);
+}
+
+.msg-menu-btn:active,
+.msg-menu-btn.popover-active {
   box-shadow: var(--neu-pressed-sm);
 }
 
-.delete-me-btn.inline-tombstone-del {
+.msg-menu-btn.inline-tombstone-menu {
   width: 20px;
   height: 20px;
   border-radius: 50%;
   margin-left: 2px;
 }
+
+.msg-action-menu {
+  position: fixed;
+  min-width: 162px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  z-index: 210;
+  animation: popDown 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.msg-menu-item {
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-journal);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-title);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.msg-menu-item:hover {
+  background: var(--bg-card-hover);
+  color: var(--emerald-500);
+}
+
+[data-mode="dark"] .msg-menu-item:hover {
+  color: var(--emerald-400);
+}
+
+.msg-menu-item.danger {
+  color: var(--rose-400);
+}
+
+.msg-menu-item.danger:hover {
+  background: color-mix(in srgb, var(--rose-400) 12%, transparent);
+  color: var(--rose-400);
+}
+
+/* Multi-select Mode */
 
 .chat-feed.is-selecting .msg-row {
   cursor: pointer;
@@ -2986,14 +3020,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   .msg-actions-inline {
     gap: 4px;
   }
-  .reply-btn,
-  .unsend-btn {
-    height: 22px;
-    padding: 0 7px;
-    font-size: 0.72rem;
-  }
   .copy-icon-btn,
-  .delete-me-btn {
+  .msg-menu-btn {
     width: 24px;
     height: 24px;
   }

@@ -19,7 +19,11 @@ import {
 
 const COPY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
-const TRASH_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>`;
+const MENU_DOTS_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/></svg>`;
+const REPLY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
+const SELECT_LIST_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2.5"/><path d="m7.5 12 2.2 2.2 4.3-4.5"/><path d="M21 9v10a2 2 0 0 1-2 2H9"/></svg>`;
+const TRASH_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>`;
+const UNSEND_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>`;
 const SELECT_CHECK_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
 const SAFE_DATA_IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
@@ -183,6 +187,8 @@ const state = {
   expandedLongMsgIds: new Set(),
   isSelectMode: false,
   selectedMsgIds: new Set(),
+  openMenuMsgId: null,
+  openMenuTriggerEl: null,
   activePopover: null,
   openingPopoverTick: false,
   isUploading: false,
@@ -204,7 +210,6 @@ const els = {
   onlineCountLabel: document.getElementById("onlineCountLabel"),
   backToPublicBtn: document.getElementById("backToPublicBtn"),
   deleteActiveRoomBtn: document.getElementById("deleteActiveRoomBtn"),
-  selectMsgsBtn: document.getElementById("selectMsgsBtn"),
   notificationsBtn: document.getElementById("notificationsBtn"),
   bellBadge: document.getElementById("bellBadge"),
   profileTriggerBtn: document.getElementById("profileTriggerBtn"),
@@ -232,6 +237,7 @@ const els = {
   selectAllMsgsBtn: document.getElementById("selectAllMsgsBtn"),
   deleteSelectedBtn: document.getElementById("deleteSelectedBtn"),
   cancelSelectBtn: document.getElementById("cancelSelectBtn"),
+  msgActionMenu: document.getElementById("msgActionMenu"),
   messageInput: document.getElementById("messageInput"),
   mentionMenu: document.getElementById("mentionMenu"),
   mentionList: document.getElementById("mentionList"),
@@ -535,6 +541,7 @@ function syncPopoverBackdrop() {
 }
 
 function closeAllPopovers(exceptPanel = null) {
+  closeMsgActionMenu();
   if (exceptPanel !== els.themeDrawer) {
     els.themeDrawer.classList.add("hidden");
   }
@@ -2519,35 +2526,84 @@ function triggerUnsend(msgId, isDm = false) {
   }
 }
 
+function closeMsgActionMenu() {
+  if (state.openMenuTriggerEl) {
+    state.openMenuTriggerEl.classList.remove("popover-active");
+    state.openMenuTriggerEl.setAttribute("aria-expanded", "false");
+    state.openMenuTriggerEl = null;
+  }
+  state.openMenuMsgId = null;
+  if (els.msgActionMenu) {
+    els.msgActionMenu.classList.add("hidden");
+    els.msgActionMenu.innerHTML = "";
+  }
+}
+
+function addMsgMenuItem(label, svgMarkup, onClick, isDanger = false) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `msg-menu-item${isDanger ? " danger" : ""}`;
+  btn.setAttribute("role", "menuitem");
+  btn.innerHTML = `${svgMarkup}<span></span>`;
+  btn.querySelector("span").textContent = label;
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeMsgActionMenu();
+    onClick();
+  });
+  els.msgActionMenu.appendChild(btn);
+}
+
+function openMsgActionMenu(msg, triggerBtn, isDm = false) {
+  if (!els.msgActionMenu || !msg?.id) return;
+  const isSameToggle =
+    state.openMenuMsgId === msg.id && !els.msgActionMenu.classList.contains("hidden");
+  closeMsgActionMenu();
+  if (isSameToggle) return;
+
+  hideMentionMenu();
+  els.msgActionMenu.innerHTML = "";
+
+  if (!msg.deleted && !msg.decryptError) {
+    addMsgMenuItem("Reply", REPLY_SVG, () => startReplyTo(msg));
+  }
+
+  addMsgMenuItem("Select", SELECT_LIST_SVG, () => enterSelectMode(msg.id));
+
+  addMsgMenuItem("Delete for me", TRASH_SVG, () => deleteMessagesForMe([msg.id]), true);
+
+  if (msg.isMine && !msg.deleted) {
+    addMsgMenuItem("Unsend", UNSEND_SVG, () => triggerUnsend(msg.id, isDm), true);
+  }
+
+  state.openMenuMsgId = msg.id;
+  state.openMenuTriggerEl = triggerBtn;
+  triggerBtn.classList.add("popover-active");
+  triggerBtn.setAttribute("aria-expanded", "true");
+
+  const menu = els.msgActionMenu;
+  menu.style.visibility = "hidden";
+  menu.classList.remove("hidden");
+
+  const rect = triggerBtn.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let top = rect.bottom + 6;
+  if (top + menuRect.height > vh - 72) {
+    top = Math.max(10, rect.top - menuRect.height - 6);
+  }
+  const left = Math.min(vw - menuRect.width - 10, Math.max(10, rect.right - menuRect.width));
+
+  menu.style.top = `${Math.round(top)}px`;
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.visibility = "";
+}
+
 function buildActionButtons(msg, copyActionHandler, copyTitle, isDm = false) {
   const actions = document.createElement("div");
   actions.className = "msg-actions-inline";
-
-  if (!msg.deleted && !msg.decryptError) {
-    const replyBtn = document.createElement("button");
-    replyBtn.type = "button";
-    replyBtn.className = "reply-btn";
-    replyBtn.textContent = "Reply";
-    replyBtn.title = "Reply to this message";
-    replyBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      startReplyTo(msg);
-    });
-    actions.appendChild(replyBtn);
-  }
-
-  if (msg.isMine) {
-    const unsendBtn = document.createElement("button");
-    unsendBtn.type = "button";
-    unsendBtn.className = "unsend-btn";
-    unsendBtn.textContent = "Unsend";
-    unsendBtn.title = "Remove this message for everyone";
-    unsendBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      triggerUnsend(msg.id, isDm);
-    });
-    actions.appendChild(unsendBtn);
-  }
 
   if (copyActionHandler) {
     const copyBtn = document.createElement("button");
@@ -2558,23 +2614,26 @@ function buildActionButtons(msg, copyActionHandler, copyTitle, isDm = false) {
     copyBtn.innerHTML = COPY_SVG;
     copyBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      closeMsgActionMenu();
       copyActionHandler(copyBtn);
     });
     actions.appendChild(copyBtn);
   }
 
   if (msg.id) {
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "delete-me-btn";
-    deleteBtn.title = "Delete for me";
-    deleteBtn.setAttribute("aria-label", "Delete for me");
-    deleteBtn.innerHTML = TRASH_SVG;
-    deleteBtn.addEventListener("click", (e) => {
+    const menuBtn = document.createElement("button");
+    menuBtn.type = "button";
+    menuBtn.className = "msg-menu-btn";
+    menuBtn.title = "More actions";
+    menuBtn.setAttribute("aria-label", "Message actions");
+    menuBtn.setAttribute("aria-haspopup", "menu");
+    menuBtn.setAttribute("aria-expanded", "false");
+    menuBtn.innerHTML = MENU_DOTS_SVG;
+    menuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      deleteMessagesForMe([msg.id]);
+      openMsgActionMenu(msg, menuBtn, isDm);
     });
-    actions.appendChild(deleteBtn);
+    actions.appendChild(menuBtn);
   }
 
   return actions;
@@ -2730,12 +2789,6 @@ function updateSelectUi() {
     state.selectedMsgIds.clear();
   }
 
-  if (els.selectMsgsBtn) {
-    els.selectMsgsBtn.classList.toggle("hidden", visible.length === 0);
-    els.selectMsgsBtn.classList.toggle("active", state.isSelectMode);
-    els.selectMsgsBtn.textContent = state.isSelectMode ? "Done" : "Select";
-  }
-
   els.chatFeed.classList.toggle("is-selecting", state.isSelectMode);
   els.selectBar?.classList.toggle("hidden", !state.isSelectMode);
 
@@ -2755,11 +2808,15 @@ function updateSelectUi() {
   }
 }
 
-function enterSelectMode() {
+function enterSelectMode(initialMsgId = null) {
   if (getVisibleFeedItems().length === 0) return;
+  closeMsgActionMenu();
   clearReplyBar();
   state.isSelectMode = true;
   state.selectedMsgIds.clear();
+  if (initialMsgId) {
+    state.selectedMsgIds.add(initialMsgId);
+  }
   renderFeedPreservingScroll(isFeedNearBottom(90), false);
 }
 
@@ -2853,6 +2910,7 @@ function deleteMessagesForMe(rawIds) {
 }
 
 function renderFeed() {
+  closeMsgActionMenu();
   els.chatFeed.innerHTML = "";
 
   const isDmView = Boolean(state.dmPeer);
@@ -2934,17 +2992,19 @@ function renderFeed() {
       }
       tomb.appendChild(tombText);
       if (m.id) {
-        const tombDel = document.createElement("button");
-        tombDel.type = "button";
-        tombDel.className = "delete-me-btn inline-tombstone-del";
-        tombDel.title = "Delete for me";
-        tombDel.setAttribute("aria-label", "Delete for me");
-        tombDel.innerHTML = TRASH_SVG;
-        tombDel.addEventListener("click", (e) => {
+        const tombMenuBtn = document.createElement("button");
+        tombMenuBtn.type = "button";
+        tombMenuBtn.className = "msg-menu-btn inline-tombstone-menu";
+        tombMenuBtn.title = "More actions";
+        tombMenuBtn.setAttribute("aria-label", "Message actions");
+        tombMenuBtn.setAttribute("aria-haspopup", "menu");
+        tombMenuBtn.setAttribute("aria-expanded", "false");
+        tombMenuBtn.innerHTML = MENU_DOTS_SVG;
+        tombMenuBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          deleteMessagesForMe([m.id]);
+          openMsgActionMenu(m, tombMenuBtn, isDmView);
         });
-        tomb.appendChild(tombDel);
+        tomb.appendChild(tombMenuBtn);
       }
       wrap.appendChild(tomb);
       row.appendChild(avatar);
@@ -4005,10 +4065,23 @@ document.addEventListener("click", (e) => {
   if (!els.mentionMenu.contains(e.target) && e.target !== els.messageInput) {
     hideMentionMenu();
   }
+  if (
+    els.msgActionMenu &&
+    !els.msgActionMenu.contains(e.target) &&
+    !e.target.closest?.(".msg-menu-btn")
+  ) {
+    closeMsgActionMenu();
+  }
 });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (els.msgActionMenu && !els.msgActionMenu.classList.contains("hidden")) {
+      const btn = state.openMenuTriggerEl;
+      closeMsgActionMenu();
+      btn?.focus();
+      return;
+    }
     if (els.accessScopeMenu && !els.accessScopeMenu.classList.contains("hidden")) {
       closeAccessScopeMenu();
       els.accessScopeDropdownBtn?.focus();
@@ -4074,13 +4147,6 @@ els.deleteActiveRoomBtn.addEventListener("click", async () => {
     state.activePrivateRoom.name,
     els.deleteActiveRoomBtn
   );
-});
-els.selectMsgsBtn?.addEventListener("click", () => {
-  if (state.isSelectMode) {
-    exitSelectMode();
-  } else {
-    enterSelectMode();
-  }
 });
 els.selectAllMsgsBtn?.addEventListener("click", selectAllVisibleMessages);
 els.deleteSelectedBtn?.addEventListener("click", () => {
@@ -4411,6 +4477,7 @@ els.chatFeed.addEventListener("drop", (e) => {
 els.chatFeed.addEventListener(
   "scroll",
   () => {
+    closeMsgActionMenu();
     const nearBottom = isFeedNearBottom(90);
     if (nearBottom) {
       state.keepPinnedToBottom = true;
@@ -4447,6 +4514,7 @@ window.addEventListener("storage", (e) => {
   }
 });
 window.addEventListener("resize", () => {
+  closeMsgActionMenu();
   if (state.keepPinnedToBottom) {
     scrollToBottom(false);
   } else {

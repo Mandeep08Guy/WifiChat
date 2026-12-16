@@ -71,9 +71,6 @@
         <button id="deleteActiveRoomBtn" class="pill-chip-btn danger hidden" type="button">
           Delete Room
         </button>
-        <button id="selectMsgsBtn" class="pill-chip-btn subtle hidden" type="button" title="Select messages to delete for yourself">
-          Select
-        </button>
       </div>
 
       <div class="top-right">
@@ -501,7 +498,7 @@
 
         <section class="info-guide-card">
           <h3>1-Hour Auto-Expiry &amp; Safety</h3>
-          <p>Messages and files expire automatically after <strong>1 hour</strong>. Senders can remove items for everyone via <strong>Unsend</strong>, or anyone can tap the trash icon / <strong>Select</strong> bar to delete single or multiple messages just for themselves. A secret detector warns before posting API tokens or passwords in Public chat.</p>
+          <p>Messages and files expire automatically after <strong>1 hour</strong>. Tap the <strong>⋮</strong> menu on any message to <strong>Reply</strong>, <strong>Select</strong> multiple messages, <strong>Delete for me</strong>, or (for senders) <strong>Unsend</strong> for everyone. A secret detector warns before posting API tokens or passwords in Public chat.</p>
         </section>
       </div>
 
@@ -510,6 +507,8 @@
       </div>
     </div>
   </div>
+
+  <div id="msgActionMenu" class="msg-action-menu hidden" role="menu" aria-label="Message actions"></div>
 
   <div id="toast" class="toast hidden"></div>
 
