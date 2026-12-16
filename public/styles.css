@@ -684,6 +684,7 @@ html[data-mode="dark"] .palette-btn[data-theme].active,
   color: var(--text-title);
   min-width: 0;
   max-width: 220px;
+  padding-right: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -817,7 +818,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border: var(--neu-border);
   border-radius: var(--radius-full);
   box-shadow: var(--neu-raised-sm);
-  padding: 4px 13px 4px 4px;
+  padding: 4px 10px 4px 4px;
   cursor: pointer;
   transition: box-shadow 0.16s ease, background 0.16s ease;
 }
@@ -836,6 +837,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-weight: 700;
   color: var(--text-title);
   min-width: 0;
+  padding-right: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1060,6 +1062,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   color: var(--emerald-500);
   line-height: 1.15;
   min-width: 0;
+  padding-right: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2359,6 +2362,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-size: 1.12rem;
   font-weight: 700;
   color: var(--text-title);
+  padding-right: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2533,6 +2537,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-size: 1.15rem;
   font-weight: 700;
   color: var(--text-title);
+  padding-right: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2649,6 +2654,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-size: 0.96rem;
   font-weight: 700;
   color: var(--emerald-500);
+  padding-right: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2662,6 +2668,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-family: var(--font-journal);
   font-size: 0.85rem;
   color: var(--text-muted);
+  padding-right: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2697,6 +2704,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   display: block;
   width: 100%;
   max-width: 100%;
+  padding-right: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2715,6 +2723,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   display: block;
   width: 100%;
   max-width: min(340px, 100%);
+  padding-right: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2824,7 +2833,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     max-width: 122px;
     min-width: 0;
     gap: 6px;
-    padding: 3px 10px 3px 3px;
+    padding: 3px 7px 3px 3px;
   }
   .header-profile-name {
     flex: 1;
