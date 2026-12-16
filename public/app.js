@@ -114,6 +114,27 @@ function saveReadMentionIds(clientId, set) {
   }
 }
 
+function loadDismissedIdSet(clientId, keyPrefix) {
+  try {
+    const raw = sessionStorage.getItem(`${keyPrefix}:${clientId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissedIdSet(clientId, keyPrefix, set) {
+  try {
+    sessionStorage.setItem(
+      `${keyPrefix}:${clientId}`,
+      JSON.stringify(Array.from(set).slice(-300))
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 const BASE_DOCUMENT_TITLE = document.title;
 const initialClientId = getOrCreateClientId();
 
@@ -146,6 +167,8 @@ const state = {
   dms: [],
   dmLastRead: loadDmLastRead(initialClientId),
   readMentionIds: loadReadMentionIds(initialClientId),
+  dismissedMentionIds: loadDismissedIdSet(initialClientId, "wifidrop_mentions_cleared"),
+  dismissedDmIds: loadDismissedIdSet(initialClientId, "wifidrop_dms_cleared"),
   messages: [],
   mentionState: null,
   mentionCandidates: [],
@@ -253,7 +276,11 @@ const els = {
   membersList: document.getElementById("membersList"),
   notificationsModal: document.getElementById("notificationsModal"),
   markAllReadBtn: document.getElementById("markAllReadBtn"),
+  clearAllNotifsBtn: document.getElementById("clearAllNotifsBtn"),
   closeNotificationsModalBtn: document.getElementById("closeNotificationsModalBtn"),
+  notifPushBar: document.getElementById("notifPushBar"),
+  notifPushText: document.getElementById("notifPushText"),
+  enablePushNotifsBtn: document.getElementById("enablePushNotifsBtn"),
   notificationsList: document.getElementById("notificationsList"),
   mediaEditorModal: document.getElementById("mediaEditorModal"),
 
@@ -838,7 +865,8 @@ function isRoomMentionUnread(msg) {
     !msg.isMine &&
     !msg.deleted &&
     isMessageMentioningMe(msg) &&
-    !state.readMentionIds.has(msg.id)
+    !state.readMentionIds.has(msg.id) &&
+    !state.dismissedMentionIds.has(msg.id)
   );
 }
 
@@ -847,6 +875,29 @@ function markMentionRead(msgId) {
   state.readMentionIds.add(msgId);
   saveReadMentionIds(state.clientId, state.readMentionIds);
   updateBellBadge();
+}
+
+function clearMentionNotification(msgId) {
+  if (!msgId) return;
+  state.readMentionIds.add(msgId);
+  state.dismissedMentionIds.add(msgId);
+  saveReadMentionIds(state.clientId, state.readMentionIds);
+  saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
+  updateBellBadge();
+  renderNotificationsList();
+}
+
+function clearDmNotification(peerId, latestTs = Date.now()) {
+  if (!peerId) return;
+  markDmRead(peerId, latestTs);
+  for (const m of state.dms) {
+    if (getDmPeerId(m) === peerId && m.id) {
+      state.dismissedDmIds.add(m.id);
+    }
+  }
+  saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
+  updateBellBadge();
+  renderNotificationsList();
 }
 
 function markAllNotificationsRead() {
@@ -871,10 +922,36 @@ function markAllNotificationsRead() {
   renderNotificationsList();
 }
 
+function clearAllNotifications() {
+  const now = Date.now();
+  for (const m of state.dms) {
+    if (!m.isMine && m.senderId) {
+      state.dmLastRead[m.senderId] = Math.max(
+        Number(state.dmLastRead[m.senderId] || 0),
+        m.createdAt || now
+      );
+    }
+    if (m.id) state.dismissedDmIds.add(m.id);
+  }
+  saveDmLastRead(state.clientId, state.dmLastRead);
+  saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
+
+  for (const m of state.messages) {
+    if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) {
+      state.readMentionIds.add(m.id);
+      state.dismissedMentionIds.add(m.id);
+    }
+  }
+  saveReadMentionIds(state.clientId, state.readMentionIds);
+  saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
+  updateBellBadge();
+  renderNotificationsList();
+}
+
 function countTotalUnreadDms() {
   let total = 0;
   for (const m of state.dms) {
-    if (m.isMine || m.deleted) continue;
+    if (m.isMine || m.deleted || state.dismissedDmIds.has(m.id)) continue;
     const readAt = Number(state.dmLastRead[m.senderId] || 0);
     if (m.createdAt > readAt) total += 1;
   }
@@ -904,20 +981,62 @@ function updateBellBadge() {
   }
 }
 
-function notifyMentionInBackground(senderName, previewText) {
+function syncPushNotifBar() {
+  if (!els.notifPushBar || !els.notifPushText || !els.enablePushNotifsBtn) return;
+  if (typeof Notification === "undefined") {
+    els.notifPushBar.classList.add("hidden");
+    return;
+  }
+  els.notifPushBar.classList.remove("hidden");
+  const perm = Notification.permission;
+  if (perm === "granted") {
+    els.notifPushText.textContent = "Push alerts: On";
+    els.enablePushNotifsBtn.classList.add("hidden");
+  } else if (perm === "denied") {
+    els.notifPushText.textContent = "Push alerts blocked in browser settings";
+    els.enablePushNotifsBtn.classList.add("hidden");
+  } else {
+    els.notifPushText.textContent = "Get push alerts for DMs & mentions";
+    els.enablePushNotifsBtn.classList.remove("hidden");
+  }
+}
+
+async function requestPushNotifications() {
+  if (typeof Notification === "undefined") {
+    showToast("Browser notifications are not supported here.");
+    return;
+  }
+  try {
+    const result = await Notification.requestPermission();
+    syncPushNotifBar();
+    if (result === "granted") {
+      showToast("Push alerts enabled!");
+    } else if (result === "denied") {
+      showToast("Push alerts blocked in browser settings.");
+    }
+  } catch {
+    showToast("Could not request notification permission.");
+  }
+}
+
+function sendPushNotification(title, bodyText = "") {
   if (
     document.hidden &&
     typeof Notification !== "undefined" &&
     Notification.permission === "granted"
   ) {
     try {
-      new Notification(`${senderName} mentioned you`, {
-        body: previewText.slice(0, 120),
+      new Notification(title, {
+        body: String(bodyText || "").slice(0, 120),
       });
     } catch {
-      // Ignore Notification failures
+      // Ignore Notification failures on browsers requiring a Service Worker
     }
   }
+}
+
+function notifyMentionInBackground(senderName, previewText) {
+  sendPushNotification(`${senderName} mentioned you`, previewText);
 }
 
 async function resolveStoredDm(stored) {
@@ -1561,17 +1680,17 @@ function jumpToRoomMessage(msgId, notifyMissing = false) {
     state.dmPeer = null;
     updateRoomHeader();
     renderFeed();
-  } else {
-    renderFeed();
   }
   flashMessageRow(msgId, notifyMissing);
 }
 
 function renderNotificationsList() {
   els.notificationsList.innerHTML = "";
+  syncPushNotifBar();
   const dmThreads = new Map();
 
   for (const m of state.dms) {
+    if (m.id && state.dismissedDmIds.has(m.id)) continue;
     const peerId = getDmPeerId(m);
     if (!peerId) continue;
     const readAt = Number(state.dmLastRead[peerId] || 0);
@@ -1598,7 +1717,7 @@ function renderNotificationsList() {
   }
 
   for (const m of state.messages) {
-    if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) {
+    if (!m.isMine && !m.deleted && !state.dismissedMentionIds.has(m.id) && isMessageMentioningMe(m)) {
       entries.push({
         entryKind: "mention",
         sortTime: m.createdAt || 0,
@@ -1611,6 +1730,7 @@ function renderNotificationsList() {
   entries.sort((a, b) => b.sortTime - a.sortTime);
   const totalUnread = countTotalUnreadDms() + countTotalUnreadMentions();
   els.markAllReadBtn.classList.toggle("hidden", totalUnread <= 0);
+  els.clearAllNotifsBtn?.classList.toggle("hidden", entries.length === 0);
 
   if (entries.length === 0) {
     const empty = document.createElement("div");
@@ -1670,6 +1790,19 @@ function renderNotificationsList() {
       jumpBtn.className = "pill-chip-btn subtle";
       jumpBtn.textContent = "View";
       actions.appendChild(jumpBtn);
+
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "notif-clear-btn";
+      dismissBtn.title = "Clear notification";
+      dismissBtn.setAttribute("aria-label", "Clear notification");
+      dismissBtn.textContent = "×";
+      dismissBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        clearMentionNotification(m.id);
+      });
+      actions.appendChild(dismissBtn);
+
       row.appendChild(actions);
 
       els.notificationsList.appendChild(row);
@@ -1734,6 +1867,19 @@ function renderNotificationsList() {
     openBtn.className = "pill-chip-btn subtle";
     openBtn.textContent = "Open";
     actions.appendChild(openBtn);
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "notif-clear-btn";
+    dismissBtn.title = "Clear notification";
+    dismissBtn.setAttribute("aria-label", "Clear notification");
+    dismissBtn.textContent = "×";
+    dismissBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      clearDmNotification(peer.viewerId, thread.lastMsg.createdAt);
+    });
+    actions.appendChild(dismissBtn);
+
     row.appendChild(actions);
 
     els.notificationsList.appendChild(row);
@@ -1916,6 +2062,11 @@ function connectSocket() {
           );
           if (isMention) {
             notifyMentionInBackground(resolved.displaySender, resolved.displayText || "");
+          } else {
+            sendPushNotification(
+              `New message from ${resolved.displaySender}`,
+              getDmPreviewText(resolved)
+            );
           }
         }
         if (!els.notificationsModal.classList.contains("hidden")) {
@@ -3565,6 +3716,8 @@ els.notificationsBtn.addEventListener("click", (e) => {
   }
 });
 els.markAllReadBtn.addEventListener("click", markAllNotificationsRead);
+els.clearAllNotifsBtn?.addEventListener("click", clearAllNotifications);
+els.enablePushNotifsBtn?.addEventListener("click", requestPushNotifications);
 els.closeNotificationsModalBtn.addEventListener("click", closeNotificationsModal);
 
 els.backToPublicBtn.addEventListener("click", () => {

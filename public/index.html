@@ -61,7 +61,7 @@
             <rect x="3" y="11" width="18" height="11" rx="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
-          <span id="roomStatusTitle" class="hidden"></span>
+          <span id="roomStatusTitle" class="room-status-title hidden"></span>
           <span class="count-chip" id="onlineCountLabel">1 online</span>
         </button>
 
@@ -448,8 +448,13 @@
       <h2 id="notificationsModalTitle" class="hand-title">Notifications</h2>
       <div class="popover-notif-actions">
         <button id="markAllReadBtn" class="pill-chip-btn subtle hidden" type="button">Mark read</button>
+        <button id="clearAllNotifsBtn" class="pill-chip-btn subtle hidden" type="button">Clear all</button>
         <button id="closeNotificationsModalBtn" class="modal-close-x inline" type="button" aria-label="Close">×</button>
       </div>
+    </div>
+    <div id="notifPushBar" class="notif-push-bar hidden">
+      <span id="notifPushText" class="notif-push-text">Push alerts for DMs &amp; mentions</span>
+      <button id="enablePushNotifsBtn" class="pill-chip-btn subtle" type="button">Enable</button>
     </div>
     <div id="notificationsList" class="members-list"></div>
   </aside>
