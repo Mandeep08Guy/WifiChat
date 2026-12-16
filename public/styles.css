@@ -1575,6 +1575,99 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border-color: var(--border-focus);
 }
 
+.hand-dropdown {
+  position: relative;
+  width: 100%;
+}
+
+.hand-dropdown-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-journal);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.hand-dropdown-trigger[aria-expanded="true"] {
+  border-color: var(--border-focus);
+}
+
+.hand-dropdown-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.18s ease, color 0.16s ease;
+}
+
+.hand-dropdown-trigger[aria-expanded="true"] .hand-dropdown-chevron {
+  transform: rotate(180deg);
+  color: var(--emerald-500);
+}
+
+.hand-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hand-dropdown-option {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  padding: 8px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+  color: var(--text-title);
+  transition: background 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.hand-dropdown-option:hover {
+  background: var(--bg-card-hover);
+}
+
+.hand-dropdown-option.active {
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  border-color: color-mix(in srgb, var(--emerald-500) 28%, transparent);
+}
+
+.hand-option-title {
+  font-family: var(--font-journal);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-title);
+}
+
+.hand-dropdown-option.active .hand-option-title {
+  color: var(--emerald-500);
+}
+
+[data-mode="dark"] .hand-dropdown-option.active .hand-option-title {
+  color: var(--emerald-400);
+}
+
+.hand-option-sub {
+  font-family: var(--font-journal);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 /* Avatar Picker Row (Image 2 right modal) */
 .avatar-picker-row {
   display: flex;
@@ -1712,6 +1805,27 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   align-items: center;
   font-size: 0.92rem;
   color: var(--text-muted);
+}
+
+.room-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  color: var(--text-muted);
+  font-family: var(--font-journal);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.room-scope-badge.anyone {
+  color: var(--emerald-500);
+}
+
+[data-mode="dark"] .room-scope-badge.anyone {
+  color: var(--emerald-400);
 }
 
 .rooms-empty {

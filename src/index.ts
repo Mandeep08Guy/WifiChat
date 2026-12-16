@@ -60,6 +60,12 @@ async function sha256Hex(input: string): Promise<string> {
     .join("");
 }
 
+async function getWifiNetworkHash(env: Env, request: Request): Promise<string> {
+  const ip = getClientIP(request);
+  const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+  return sha256Hex(`${salt}:wifi:${ip}`);
+}
+
 function getDirectoryStub(env: Env) {
   return env.ROOM_DIRECTORY.get(env.ROOM_DIRECTORY.idFromName("global"));
 }
@@ -106,8 +112,9 @@ export default {
     }
 
     if (url.pathname === "/api/rooms" && request.method === "GET") {
+      const networkHash = await getWifiNetworkHash(env, request);
       const directory = getDirectoryStub(env);
-      const rooms = await directory.listRooms();
+      const rooms = await directory.listRooms(networkHash);
       return withSecurityHeaders(Response.json({ rooms }));
     }
 
@@ -120,6 +127,7 @@ export default {
       }
 
       try {
+        const networkHash = await getWifiNetworkHash(env, request);
         const directory = getDirectoryStub(env);
         const room = await directory.createRoom({
           name: typeof body.name === "string" ? body.name : "",
@@ -128,6 +136,8 @@ export default {
           authVerifier: typeof body.authVerifier === "string" ? body.authVerifier : "",
           creatorToken: typeof body.creatorToken === "string" ? body.creatorToken : "",
           keyMode: body.keyMode === "passphrase" ? "passphrase" : "pin4",
+          accessScope: body.accessScope === "anyone" ? "anyone" : "wifi",
+          networkHash,
           listed: true,
         });
         return withSecurityHeaders(Response.json({ room }, { status: 201 }));
@@ -194,9 +204,10 @@ export default {
       const ip = getClientIP(request);
       const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
       const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
+      const networkHash = await getWifiNetworkHash(env, request);
 
       const directory = getDirectoryStub(env);
-      const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash);
+      const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
 
       if (!result.ok) {
         return withSecurityHeaders(
@@ -244,13 +255,18 @@ export default {
         return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
       }
 
+      const networkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
+      let requiredFileNetworkHash: string | undefined;
       if (mode === "private") {
         const ip = getClientIP(request);
         const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
         const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
-        const check = await getDirectoryStub(env).verifyRoomAccess(roomId, authVerifier, ipHash);
+        const check = await getDirectoryStub(env).verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
         if (!check.ok) {
           return withSecurityHeaders(Response.json({ error: check.message || "Unauthorized" }, { status: check.status }));
+        }
+        if (check.room?.accessScope === "wifi") {
+          requiredFileNetworkHash = networkHash;
         }
       }
 
@@ -261,6 +277,7 @@ export default {
         scopeKey: scope.scopeKey,
         authHash: scope.authHash,
         ownerHash,
+        networkHash: requiredFileNetworkHash,
         totalChunks,
         totalBytes,
       });
@@ -292,8 +309,9 @@ export default {
       }
 
       const ownerHash = await sha256Hex(senderToken);
+      const callerNetworkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
       const fileStub = env.FILE_STORE.get(env.FILE_STORE.idFromName(fileId));
-      const res = await fileStub.deleteIfOwner(scope.scopeKey, scope.authHash, ownerHash);
+      const res = await fileStub.deleteIfOwner(scope.scopeKey, scope.authHash, ownerHash, callerNetworkHash);
       if (!res.ok) {
         return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
       }
@@ -315,6 +333,7 @@ export default {
         return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
       }
 
+      const callerNetworkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
       const fileStub = env.FILE_STORE.get(env.FILE_STORE.idFromName(fileId));
 
       if (request.method === "PUT") {
@@ -324,7 +343,7 @@ export default {
         }
         const ownerHash = await sha256Hex(senderToken);
         const bytes = await request.arrayBuffer();
-        const res = await fileStub.putChunk(idx, bytes, scope.scopeKey, scope.authHash, ownerHash);
+        const res = await fileStub.putChunk(idx, bytes, scope.scopeKey, scope.authHash, ownerHash, callerNetworkHash);
         if (!res.ok) {
           return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
         }
@@ -332,7 +351,7 @@ export default {
       }
 
       if (request.method === "GET") {
-        const res = await fileStub.getChunk(idx, scope.scopeKey, scope.authHash);
+        const res = await fileStub.getChunk(idx, scope.scopeKey, scope.authHash, callerNetworkHash);
         if (!res.ok || !res.data) {
           return withSecurityHeaders(Response.json({ error: res.error || "Not found" }, { status: res.status }));
         }
@@ -373,8 +392,9 @@ export default {
         }
 
         const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
+        const networkHash = await getWifiNetworkHash(env, request);
         const directory = getDirectoryStub(env);
-        const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash);
+        const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
 
         if (!result.ok) {
           return new Response(result.message || "Unauthorized", { status: result.status });

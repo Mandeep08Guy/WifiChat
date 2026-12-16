@@ -129,6 +129,7 @@ const state = {
   unlockedRooms: new Map(),
   pendingJoinRoom: null,
   createKeyMode: "pin4",
+  createAccessScope: "wifi",
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -235,6 +236,10 @@ const els = {
   // Create Room Sub-View
   closeCreateRoomBtn: document.getElementById("closeCreateRoomBtn"),
   newRoomNameInput: document.getElementById("newRoomNameInput"),
+  createAccessScopeDropdown: document.getElementById("createAccessScopeDropdown"),
+  accessScopeDropdownBtn: document.getElementById("accessScopeDropdownBtn"),
+  accessScopeLabel: document.getElementById("accessScopeLabel"),
+  accessScopeMenu: document.getElementById("accessScopeMenu"),
   createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
@@ -1820,8 +1825,10 @@ function connectSocket() {
   els.onlineCountLabel.textContent = "Connecting…";
   const ws = new WebSocket(wsUrl);
   state.ws = ws;
+  let opened = false;
 
   ws.onopen = () => {
+    opened = true;
     state.reconnectAttempts = 0;
     updateRoomHeader();
     sendPresenceUpdate();
@@ -2010,7 +2017,7 @@ function connectSocket() {
     }
   };
 
-  ws.onclose = (event) => {
+  ws.onclose = async (event) => {
     clearInterval(state.pingTimer);
     if (state.ws !== ws) return;
     if (event.code === 4000 || event.code === 4001) {
@@ -2023,6 +2030,33 @@ function connectSocket() {
         showToast(event.reason);
       }
       return;
+    }
+    if (!opened && state.mode === "private" && state.activePrivateRoom) {
+      const blockedRoom = state.activePrivateRoom;
+      try {
+        const res = await fetch("/api/rooms/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            roomId: blockedRoom.id,
+            authVerifier: blockedRoom.authVerifier,
+            viewerId: state.clientId,
+          }),
+        });
+        if (state.mode !== "private" || state.activePrivateRoom?.id !== blockedRoom.id) {
+          return;
+        }
+        if (res.status === 403 || res.status === 404) {
+          const data = await res.json().catch(() => ({}));
+          state.unlockedRooms.delete(blockedRoom.id);
+          clearReplyBar();
+          returnToPublicChat();
+          showToast(data.error || "You no longer have access to this room.");
+          return;
+        }
+      } catch {
+        // Fall through to standard reconnect on transient network failures
+      }
     }
     els.onlineCountLabel.textContent = "Reconnecting…";
     const delay = Math.min(1000 * 2 ** state.reconnectAttempts, 10_000);
@@ -3067,6 +3101,11 @@ function renderActiveRooms(rooms) {
     avatar.className = "avatar-circle lg";
     renderAvatarInto(avatar, room.avatar);
 
+    const scopeBadge = document.createElement("div");
+    const isAnyone = room.accessScope === "anyone";
+    scopeBadge.className = `room-scope-badge${isAnyone ? " anyone" : ""}`;
+    scopeBadge.textContent = isAnyone ? "Everyone with code" : "Same Wi-Fi";
+
     const count = document.createElement("div");
     count.className = "room-card-count";
     count.textContent = `${room.activeCount} online`;
@@ -3104,6 +3143,7 @@ function renderActiveRooms(rooms) {
 
     card.appendChild(title);
     card.appendChild(avatar);
+    card.appendChild(scopeBadge);
     card.appendChild(count);
     card.appendChild(actions);
     els.activeRoomsGrid.appendChild(card);
@@ -3142,6 +3182,7 @@ async function deleteRoomById(roomId, roomName, btnEl) {
 }
 
 function setRoomsView(view) {
+  closeAccessScopeMenu();
   els.roomsListView.classList.toggle("hidden", view !== "list");
   els.roomsJoinView.classList.toggle("hidden", view !== "join");
   els.roomsCreateView.classList.toggle("hidden", view !== "create");
@@ -3158,6 +3199,7 @@ function openRoomsModal() {
 }
 
 function closeRoomsModal() {
+  closeAccessScopeMenu();
   state.pendingJoinRoom = null;
   els.roomsModal.classList.add("hidden");
   els.openPrivateChatsBtn.classList.remove("popover-active");
@@ -3176,7 +3218,9 @@ function openEnterKeyModal(room) {
   }
   state.pendingJoinRoom = room;
   const isPassphrase = room.keyMode === "passphrase";
-  els.enterKeyRoomLabel.textContent = isPassphrase ? `${room.name} · Passphrase` : room.name;
+  const scopeLabel = room.accessScope === "anyone" ? "Everyone with code" : "Same Wi-Fi";
+  const keyLabel = isPassphrase ? "Passphrase" : "4-Char Key";
+  els.enterKeyRoomLabel.textContent = `${room.name} · ${keyLabel} · ${scopeLabel}`;
   els.enterKeyError.classList.add("hidden");
   els.enterKeyError.textContent = "";
   els.joinPinRow.classList.toggle("hidden", isPassphrase);
@@ -3244,6 +3288,38 @@ async function verifyAndJoinPendingRoom(pinValue) {
   }
 }
 
+function closeAccessScopeMenu() {
+  els.accessScopeMenu?.classList.add("hidden");
+  els.accessScopeDropdownBtn?.setAttribute("aria-expanded", "false");
+}
+
+function toggleAccessScopeMenu() {
+  if (!els.accessScopeMenu) return;
+  const isClosed = els.accessScopeMenu.classList.contains("hidden");
+  if (isClosed) {
+    els.accessScopeMenu.classList.remove("hidden");
+    els.accessScopeDropdownBtn?.setAttribute("aria-expanded", "true");
+  } else {
+    closeAccessScopeMenu();
+  }
+}
+
+function setCreateAccessScope(scope) {
+  const cleanScope = scope === "anyone" ? "anyone" : "wifi";
+  state.createAccessScope = cleanScope;
+  if (els.accessScopeLabel) {
+    els.accessScopeLabel.textContent =
+      cleanScope === "anyone" ? "Everyone with code" : "Same Wi-Fi";
+  }
+  els.accessScopeMenu?.querySelectorAll("[data-access-scope]").forEach((btn) => {
+    const isActive = btn.dataset.accessScope === cleanScope;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+  closeAccessScopeMenu();
+  els.createRoomError.classList.add("hidden");
+}
+
 function setCreateKeyMode(mode) {
   const cleanMode = mode === "passphrase" ? "passphrase" : "pin4";
   state.createKeyMode = cleanMode;
@@ -3269,6 +3345,7 @@ function openCreateRoomModal() {
   els.createRoomError.classList.add("hidden");
   els.createRoomError.textContent = "";
   clearPinBoxes(els.createPinRow, false);
+  setCreateAccessScope("wifi");
   setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
@@ -3316,6 +3393,7 @@ async function handleCreateRoom() {
         authVerifier,
         creatorToken: state.creatorToken,
         keyMode: state.createKeyMode,
+        accessScope: state.createAccessScope,
       }),
     });
     const data = await res.json();
@@ -3434,6 +3512,8 @@ document.addEventListener("click", (e) => {
   }
   if (!els.roomsModal.contains(e.target) && !els.openPrivateChatsBtn.contains(e.target)) {
     closeRoomsModal();
+  } else if (els.createAccessScopeDropdown && !els.createAccessScopeDropdown.contains(e.target)) {
+    closeAccessScopeMenu();
   }
   if (!els.mentionMenu.contains(e.target) && e.target !== els.messageInput) {
     hideMentionMenu();
@@ -3442,6 +3522,11 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (els.accessScopeMenu && !els.accessScopeMenu.classList.contains("hidden")) {
+      closeAccessScopeMenu();
+      els.accessScopeDropdownBtn?.focus();
+      return;
+    }
     state.pendingSend = null;
     closeInfoModal();
     closeAllPopovers();
@@ -3887,6 +3972,17 @@ els.joinPassphraseInput.addEventListener("keydown", (e) => {
 wirePinBoxes(els.joinPinRow, (val) => verifyAndJoinPendingRoom(val));
 
 // Create Room Sub-View
+els.accessScopeDropdownBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleAccessScopeMenu();
+});
+els.accessScopeMenu?.querySelectorAll("[data-access-scope]").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setCreateAccessScope(btn.dataset.accessScope);
+    els.accessScopeDropdownBtn?.focus();
+  });
+});
 els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     setCreateKeyMode(btn.dataset.keyMode);

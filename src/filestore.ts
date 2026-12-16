@@ -5,6 +5,7 @@ export interface FileInitParams {
   scopeKey: string; // "pub:<ipHash>" or "priv:<roomId>"
   authHash: string; // "" for public, sha256(authVerifier) for private
   ownerHash: string; // sha256(senderToken)
+  networkHash?: string; // sha256(salt:wifi:ip) when private room is Wi-Fi-only
   totalChunks: number;
   totalBytes: number;
 }
@@ -13,6 +14,7 @@ interface FileMeta {
   scopeKey: string;
   authHash: string;
   ownerHash: string;
+  networkHash?: string;
   totalChunks: number;
   totalBytes: number;
   expiresAt: number;
@@ -56,6 +58,7 @@ export class FileStore extends DurableObject<Env> {
       scopeKey: params.scopeKey,
       authHash: params.authHash,
       ownerHash: params.ownerHash,
+      networkHash: params.networkHash ? params.networkHash.trim().toLowerCase() : undefined,
       totalChunks: params.totalChunks,
       totalBytes: params.totalBytes,
       expiresAt: Date.now() + FILE_TTL_MS,
@@ -76,9 +79,18 @@ export class FileStore extends DurableObject<Env> {
     return meta;
   }
 
-  private isAuthorized(meta: FileMeta, scopeKey: string, authHash: string): boolean {
+  private isAuthorized(
+    meta: FileMeta,
+    scopeKey: string,
+    authHash: string,
+    callerNetworkHash = ""
+  ): boolean {
     if (!constantTimeEqual(meta.scopeKey, scopeKey)) return false;
     if (meta.authHash && !constantTimeEqual(meta.authHash, authHash)) return false;
+    if (meta.networkHash) {
+      const cleanCaller = callerNetworkHash.trim().toLowerCase();
+      if (!cleanCaller || !constantTimeEqual(meta.networkHash, cleanCaller)) return false;
+    }
     return true;
   }
 
@@ -87,11 +99,15 @@ export class FileStore extends DurableObject<Env> {
     bytes: ArrayBuffer,
     scopeKey: string,
     authHash: string,
-    ownerHash: string
+    ownerHash: string,
+    callerNetworkHash = ""
   ): Promise<{ ok: boolean; status: number; error?: string }> {
     const meta = await this.getValidMeta();
     if (!meta) return { ok: false, status: 404, error: "File upload session not found or expired." };
-    if (!this.isAuthorized(meta, scopeKey, authHash) || !constantTimeEqual(meta.ownerHash, ownerHash)) {
+    if (
+      !this.isAuthorized(meta, scopeKey, authHash, callerNetworkHash) ||
+      !constantTimeEqual(meta.ownerHash, ownerHash)
+    ) {
       return { ok: false, status: 403, error: "Unauthorized upload." };
     }
     if (!Number.isInteger(index) || index < 0 || index >= meta.totalChunks) {
@@ -112,11 +128,12 @@ export class FileStore extends DurableObject<Env> {
   async getChunk(
     index: number,
     scopeKey: string,
-    authHash: string
+    authHash: string,
+    callerNetworkHash = ""
   ): Promise<{ ok: boolean; status: number; data?: Uint8Array; error?: string }> {
     const meta = await this.getValidMeta();
     if (!meta) return { ok: false, status: 410, error: "File is no longer available." };
-    if (!this.isAuthorized(meta, scopeKey, authHash)) {
+    if (!this.isAuthorized(meta, scopeKey, authHash, callerNetworkHash)) {
       return { ok: false, status: 403, error: "Access denied." };
     }
     if (!Number.isInteger(index) || index < 0 || index >= meta.totalChunks) {
@@ -142,11 +159,15 @@ export class FileStore extends DurableObject<Env> {
   async deleteIfOwner(
     scopeKey: string,
     authHash: string,
-    ownerHash: string
+    ownerHash: string,
+    callerNetworkHash = ""
   ): Promise<{ ok: boolean; status: number; error?: string }> {
     const meta = await this.getValidMeta();
     if (!meta) return { ok: true, status: 200 };
-    if (!this.isAuthorized(meta, scopeKey, authHash) || !constantTimeEqual(meta.ownerHash, ownerHash)) {
+    if (
+      !this.isAuthorized(meta, scopeKey, authHash, callerNetworkHash) ||
+      !constantTimeEqual(meta.ownerHash, ownerHash)
+    ) {
       return { ok: false, status: 403, error: "Unauthorized file cancellation." };
     }
     await this.wipe();

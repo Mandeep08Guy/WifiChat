@@ -301,6 +301,34 @@
       </label>
 
       <div class="field-group">
+        <span class="field-label">Who can access</span>
+        <div class="hand-dropdown" id="createAccessScopeDropdown">
+          <button
+            type="button"
+            id="accessScopeDropdownBtn"
+            class="hand-input hand-dropdown-trigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+          >
+            <span id="accessScopeLabel">Same Wi-Fi</span>
+            <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+          <div id="accessScopeMenu" class="hand-dropdown-menu hidden" role="listbox" aria-label="Room access visibility">
+            <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true" data-access-scope="wifi">
+              <span class="hand-option-title">Same Wi-Fi</span>
+              <span class="hand-option-sub">Only people on your Wi-Fi</span>
+            </button>
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-access-scope="anyone">
+              <span class="hand-option-title">Everyone with code</span>
+              <span class="hand-option-sub">Anyone on any network with key</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field-group">
         <span class="field-label">Room protection</span>
         <div class="seg-row two-col key-mode-switch" id="createKeyModeRow">
           <button type="button" class="seg-btn active" data-key-mode="pin4">4-Char Key</button>
@@ -440,7 +468,7 @@
 
         <section class="info-guide-card">
           <h3>Private Rooms (End-to-End Encrypted)</h3>
-          <p>Open <strong>Private chats</strong> to create a room with a <strong>4-Char Key</strong> or a <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally in your browser via PBKDF2 and never leave your device. Idle rooms auto-delete after 15 minutes (or anytime via <strong>Delete Room</strong>), and 5 wrong attempts lock entry for 15 minutes.</p>
+          <p>Open <strong>Private chats</strong> to create a room for <strong>Same Wi-Fi</strong> (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally via PBKDF2 and never leave your device. Idle rooms auto-delete after 15 minutes, hosts can remove members, and 5 wrong attempts lock entry for 15 minutes.</p>
         </section>
 
         <section class="info-guide-card">

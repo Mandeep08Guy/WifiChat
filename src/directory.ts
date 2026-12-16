@@ -1,12 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
 
+export type RoomAccessScope = "wifi" | "anyone";
+
 export interface PublicRoomSummary {
   id: string;
   name: string;
   avatar: string;
   roomSalt: string;
   keyMode?: "pin4" | "passphrase";
+  accessScope: RoomAccessScope;
   activeCount: number;
   createdAt: number;
 }
@@ -14,6 +17,7 @@ export interface PublicRoomSummary {
 interface StoredRoomRecord extends PublicRoomSummary {
   authHash: string;
   creatorHash: string;
+  networkHash?: string;
   listed: boolean;
   lastActiveAt: number;
   emptySince: number | null;
@@ -51,6 +55,12 @@ function constantTimeEqual(a: string, b: string): boolean {
 export class RoomDirectory extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+  }
+
+  private resolveAccessScope(room: StoredRoomRecord): RoomAccessScope {
+    if (room.accessScope === "anyone") return "anyone";
+    if (room.accessScope === "wifi" && room.networkHash) return "wifi";
+    return room.networkHash ? "wifi" : "anyone";
   }
 
   private getRoomExpiry(room: StoredRoomRecord): number {
@@ -99,19 +109,26 @@ export class RoomDirectory extends DurableObject<Env> {
     return map;
   }
 
-  async listRooms(): Promise<PublicRoomSummary[]> {
+  async listRooms(viewerNetworkHash = ""): Promise<PublicRoomSummary[]> {
     const map = await this.getRoomsMap();
+    const cleanViewerHash = viewerNetworkHash.trim().toLowerCase();
     return Object.values(map)
-      .filter((r) => r.listed)
+      .filter((r) => {
+        if (!r.listed) return false;
+        const scope = this.resolveAccessScope(r);
+        if (scope === "anyone") return true;
+        return Boolean(cleanViewerHash && r.networkHash && constantTimeEqual(r.networkHash, cleanViewerHash));
+      })
       .sort((a, b) => b.activeCount - a.activeCount || b.createdAt - a.createdAt)
-      .map(({ id, name, avatar, roomSalt, keyMode, activeCount, createdAt }) => ({
-        id,
-        name,
-        avatar,
-        roomSalt,
-        keyMode: keyMode === "passphrase" ? "passphrase" : "pin4",
-        activeCount,
-        createdAt,
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        avatar: r.avatar,
+        roomSalt: r.roomSalt,
+        keyMode: r.keyMode === "passphrase" ? "passphrase" : "pin4",
+        accessScope: this.resolveAccessScope(r),
+        activeCount: r.activeCount,
+        createdAt: r.createdAt,
       }));
   }
 
@@ -122,6 +139,8 @@ export class RoomDirectory extends DurableObject<Env> {
     authVerifier: string;
     creatorToken: string;
     keyMode?: "pin4" | "passphrase";
+    accessScope?: RoomAccessScope;
+    networkHash?: string;
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
     const name = input.name.trim().slice(0, 36);
@@ -133,6 +152,12 @@ export class RoomDirectory extends DurableObject<Env> {
     }
     if (!input.creatorToken || input.creatorToken.trim().length < 8) {
       throw new Error("Missing creator token.");
+    }
+
+    const accessScope: RoomAccessScope = input.accessScope === "anyone" ? "anyone" : "wifi";
+    const networkHash = typeof input.networkHash === "string" ? input.networkHash.trim().toLowerCase() : "";
+    if (accessScope === "wifi" && !/^[a-f0-9]{64}$/i.test(networkHash)) {
+      throw new Error("Missing Wi-Fi network identifier.");
     }
 
     const map = await this.getRoomsMap();
@@ -160,6 +185,8 @@ export class RoomDirectory extends DurableObject<Env> {
       avatar: input.avatar.slice(0, 65_536),
       roomSalt: input.roomSalt.toLowerCase(),
       keyMode,
+      accessScope,
+      networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,
       listed: input.listed !== false,
@@ -179,6 +206,7 @@ export class RoomDirectory extends DurableObject<Env> {
       avatar: record.avatar,
       roomSalt: record.roomSalt,
       keyMode: record.keyMode,
+      accessScope: record.accessScope,
       activeCount: record.activeCount,
       createdAt: record.createdAt,
     };
@@ -241,12 +269,26 @@ export class RoomDirectory extends DurableObject<Env> {
   async verifyRoomAccess(
     roomId: string,
     authVerifier: string,
-    clientIpHash: string
+    clientIpHash: string,
+    viewerNetworkHash = ""
   ): Promise<{ ok: boolean; status: number; message?: string; room?: PublicRoomSummary }> {
     const map = await this.getRoomsMap();
     const room = map[roomId];
     if (!room) {
       return { ok: false, status: 404, message: "Room not found or expired." };
+    }
+
+    const accessScope = this.resolveAccessScope(room);
+    const cleanViewerHash = viewerNetworkHash.trim().toLowerCase();
+    if (
+      accessScope === "wifi" &&
+      (!cleanViewerHash || !room.networkHash || !constantTimeEqual(room.networkHash, cleanViewerHash))
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        message: "This room is limited to devices on the creator's Wi-Fi.",
+      };
     }
 
     const attemptKey = `att:${roomId}:${clientIpHash}`;
@@ -299,6 +341,7 @@ export class RoomDirectory extends DurableObject<Env> {
         avatar: room.avatar,
         roomSalt: room.roomSalt,
         keyMode: room.keyMode === "passphrase" ? "passphrase" : "pin4",
+        accessScope,
         activeCount: room.activeCount,
         createdAt: room.createdAt,
       },
