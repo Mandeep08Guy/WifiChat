@@ -71,6 +71,9 @@
         <button id="deleteActiveRoomBtn" class="pill-chip-btn danger hidden" type="button">
           Delete Room
         </button>
+        <button id="selectMsgsBtn" class="pill-chip-btn subtle hidden" type="button" title="Select messages to delete for yourself">
+          Select
+        </button>
       </div>
 
       <div class="top-right">
@@ -145,6 +148,16 @@
         <span id="replyBarPreview" class="reply-composer-preview"></span>
       </div>
       <button id="cancelReplyBtn" class="modal-close-x inline" type="button" aria-label="Cancel reply">×</button>
+    </div>
+
+    <!-- Multi-select batch action bar above composer -->
+    <div id="selectBar" class="select-action-bar hidden">
+      <span id="selectCountLabel" class="select-count-label">0 selected</span>
+      <div class="select-bar-actions">
+        <button id="selectAllMsgsBtn" class="pill-chip-btn subtle" type="button">Select all</button>
+        <button id="deleteSelectedBtn" class="pill-chip-btn danger" type="button" disabled>Delete for me</button>
+        <button id="cancelSelectBtn" class="pill-chip-btn subtle" type="button">Cancel</button>
+      </div>
     </div>
 
     <!-- Bottom Dock: Pill Composer + Private Chats Button -->
@@ -488,7 +501,7 @@
 
         <section class="info-guide-card">
           <h3>1-Hour Auto-Expiry &amp; Safety</h3>
-          <p>Messages and files expire automatically after <strong>1 hour</strong>, or anytime you tap <strong>Unsend</strong>. A secret detector warns before posting API tokens or passwords in Public chat.</p>
+          <p>Messages and files expire automatically after <strong>1 hour</strong>. Senders can remove items for everyone via <strong>Unsend</strong>, or anyone can tap the trash icon / <strong>Select</strong> bar to delete single or multiple messages just for themselves. A secret detector warns before posting API tokens or passwords in Public chat.</p>
         </section>
       </div>
 

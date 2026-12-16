@@ -19,6 +19,8 @@ import {
 
 const COPY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+const TRASH_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>`;
+const SELECT_CHECK_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
 const SAFE_DATA_IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
 const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
@@ -169,6 +171,7 @@ const state = {
   readMentionIds: loadReadMentionIds(initialClientId),
   dismissedMentionIds: loadDismissedIdSet(initialClientId, "wifidrop_mentions_cleared"),
   dismissedDmIds: loadDismissedIdSet(initialClientId, "wifidrop_dms_cleared"),
+  hiddenMsgIds: loadDismissedIdSet(initialClientId, "wifidrop_deleted_for_me"),
   messages: [],
   mentionState: null,
   mentionCandidates: [],
@@ -178,6 +181,8 @@ const state = {
   autoScrollUntil: 0,
   draftMentions: new Map(),
   expandedLongMsgIds: new Set(),
+  isSelectMode: false,
+  selectedMsgIds: new Set(),
   activePopover: null,
   openingPopoverTick: false,
   isUploading: false,
@@ -199,6 +204,7 @@ const els = {
   onlineCountLabel: document.getElementById("onlineCountLabel"),
   backToPublicBtn: document.getElementById("backToPublicBtn"),
   deleteActiveRoomBtn: document.getElementById("deleteActiveRoomBtn"),
+  selectMsgsBtn: document.getElementById("selectMsgsBtn"),
   notificationsBtn: document.getElementById("notificationsBtn"),
   bellBadge: document.getElementById("bellBadge"),
   profileTriggerBtn: document.getElementById("profileTriggerBtn"),
@@ -221,6 +227,11 @@ const els = {
   replyBarSender: document.getElementById("replyBarSender"),
   replyBarPreview: document.getElementById("replyBarPreview"),
   cancelReplyBtn: document.getElementById("cancelReplyBtn"),
+  selectBar: document.getElementById("selectBar"),
+  selectCountLabel: document.getElementById("selectCountLabel"),
+  selectAllMsgsBtn: document.getElementById("selectAllMsgsBtn"),
+  deleteSelectedBtn: document.getElementById("deleteSelectedBtn"),
+  cancelSelectBtn: document.getElementById("cancelSelectBtn"),
   messageInput: document.getElementById("messageInput"),
   mentionMenu: document.getElementById("mentionMenu"),
   mentionList: document.getElementById("mentionList"),
@@ -773,6 +784,21 @@ function resolveSenderIdentity(
   };
 }
 
+function syncMentionRefsChanged(msg) {
+  if (!Array.isArray(msg.displayMentions)) return false;
+  let changed = false;
+  for (const ref of msg.displayMentions) {
+    if (!ref?.viewerId) continue;
+    const liveName = resolveMentionRefLive(ref, ref.name || "");
+    const prevShown = ref.currentName || ref.name;
+    if (liveName && liveName !== prevShown) {
+      ref.currentName = liveName;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function syncLoadedMessagesWithPeers() {
   let activeFeedChanged = false;
   let mentionsChanged = false;
@@ -786,9 +812,13 @@ function syncLoadedMessagesWithPeers() {
       m.displayAvatar,
       Boolean(m.encrypted && m.deleted)
     );
-    if (next.name !== m.displaySender || next.avatar !== m.displayAvatar) {
+    const senderChanged = next.name !== m.displaySender || next.avatar !== m.displayAvatar;
+    const mentionRefsChanged = syncMentionRefsChanged(m);
+    if (senderChanged) {
       m.displaySender = next.name;
       m.displayAvatar = next.avatar;
+    }
+    if (senderChanged || mentionRefsChanged) {
       if (!activeDmPeerId) activeFeedChanged = true;
       if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) mentionsChanged = true;
     }
@@ -797,9 +827,13 @@ function syncLoadedMessagesWithPeers() {
   for (const d of state.dms) {
     if (d.decryptError) continue;
     const next = resolveSenderIdentity(d.senderId, d.displaySender, d.displayAvatar, false);
-    if (next.name !== d.displaySender || next.avatar !== d.displayAvatar) {
+    const senderChanged = next.name !== d.displaySender || next.avatar !== d.displayAvatar;
+    const mentionRefsChanged = syncMentionRefsChanged(d);
+    if (senderChanged) {
       d.displaySender = next.name;
       d.displayAvatar = next.avatar;
+    }
+    if (senderChanged || mentionRefsChanged) {
       if (activeDmPeerId && getDmPeerId(d) === activeDmPeerId) activeFeedChanged = true;
     }
   }
@@ -865,6 +899,7 @@ function isRoomMentionUnread(msg) {
   return (
     !msg.isMine &&
     !msg.deleted &&
+    !state.hiddenMsgIds.has(msg.id) &&
     isMessageMentioningMe(msg) &&
     !state.readMentionIds.has(msg.id) &&
     !state.dismissedMentionIds.has(msg.id)
@@ -952,7 +987,14 @@ function clearAllNotifications() {
 function countTotalUnreadDms() {
   let total = 0;
   for (const m of state.dms) {
-    if (m.isMine || m.deleted || state.dismissedDmIds.has(m.id)) continue;
+    if (
+      m.isMine ||
+      m.deleted ||
+      state.dismissedDmIds.has(m.id) ||
+      state.hiddenMsgIds.has(m.id)
+    ) {
+      continue;
+    }
     const readAt = Number(state.dmLastRead[m.senderId] || 0);
     if (m.createdAt > readAt) total += 1;
   }
@@ -1323,7 +1365,16 @@ function isMessageMentioningMe(msg) {
   return false;
 }
 
-function renderFormattedTextInto(container, text, mentions = []) {
+function resolveMentionRefLive(ref, fallbackName) {
+  if (ref?.viewerId) {
+    const live = resolveSenderIdentity(ref.viewerId, fallbackName, PRESET_AVATARS[0].id, false);
+    if (live.name && !isPlaceholderDeviceName(live.name)) return live.name;
+  }
+  return fallbackName;
+}
+
+function tokenizeFormattedMentions(text, mentions = []) {
+  if (!text) return [{ type: "text", text: "" }];
   const candidates = new Map();
   for (const ref of mentions || []) {
     if (ref?.name) candidates.set(ref.name.toLowerCase(), ref);
@@ -1337,17 +1388,19 @@ function renderFormattedTextInto(container, text, mentions = []) {
   const orderedNames = Array.from(candidates.values()).sort(
     (a, b) => b.name.length - a.name.length
   );
-  if (orderedNames.length === 0 || !text) {
-    container.textContent = text;
-    return false;
+  if (orderedNames.length === 0) {
+    return [{ type: "text", text }];
   }
 
   const escaped = orderedNames.map((r) =>
     r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   );
-  const pattern = new RegExp(`(^|[\\s(\\[{])(@(?:${escaped.join("|")}))(?=$|[\\s.,!?;:)\\]}])`, "gi");
+  const pattern = new RegExp(
+    `(^|[\\s(\\[{])(@(?:${escaped.join("|")}))(?=$|[\\s.,!?;:)\\]}])`,
+    "gi"
+  );
 
-  let mentionedMe = false;
+  const tokens = [];
   let lastIndex = 0;
   let match;
   while ((match = pattern.exec(text)) !== null) {
@@ -1355,24 +1408,48 @@ function renderFormattedTextInto(container, text, mentions = []) {
     const mentionText = match[2];
     const tokenStart = match.index + prefix.length;
     if (tokenStart > lastIndex) {
-      container.appendChild(document.createTextNode(text.slice(lastIndex, tokenStart)));
+      tokens.push({ type: "text", text: text.slice(lastIndex, tokenStart) });
     }
-    const ref = candidates.get(mentionText.slice(1).toLowerCase());
+    const origName = mentionText.slice(1);
+    const ref = candidates.get(origName.toLowerCase());
+    const liveName = resolveMentionRefLive(ref, origName);
     const isMe =
       ref?.viewerId === state.clientId ||
       (state.profile?.name &&
-        mentionText.slice(1).toLowerCase() === state.profile.name.toLowerCase());
-    if (isMe) mentionedMe = true;
-
-    const span = document.createElement("span");
-    span.className = isMe ? "mention-chip me" : "mention-chip";
-    span.textContent = mentionText;
-    container.appendChild(span);
+        liveName.toLowerCase() === state.profile.name.toLowerCase());
+    tokens.push({
+      type: "mention",
+      text: `@${liveName}`,
+      isMe: Boolean(isMe),
+    });
     lastIndex = tokenStart + mentionText.length;
   }
 
   if (lastIndex < text.length) {
-    container.appendChild(document.createTextNode(text.slice(lastIndex)));
+    tokens.push({ type: "text", text: text.slice(lastIndex) });
+  }
+  return tokens;
+}
+
+function formatDisplayTextWithMentions(text, mentions = []) {
+  return tokenizeFormattedMentions(text, mentions)
+    .map((t) => t.text)
+    .join("");
+}
+
+function renderFormattedTextInto(container, text, mentions = []) {
+  const tokens = tokenizeFormattedMentions(text, mentions);
+  let mentionedMe = false;
+  for (const tok of tokens) {
+    if (tok.type === "mention") {
+      if (tok.isMe) mentionedMe = true;
+      const span = document.createElement("span");
+      span.className = tok.isMe ? "mention-chip me" : "mention-chip";
+      span.textContent = tok.text;
+      container.appendChild(span);
+    } else if (tok.text) {
+      container.appendChild(document.createTextNode(tok.text));
+    }
   }
   return mentionedMe;
 }
@@ -1388,6 +1465,7 @@ function openDmChat(peer) {
   }
   if (!state.dmPeer || state.dmPeer.viewerId !== peer.viewerId) {
     clearReplyBar();
+    exitSelectMode(false);
   }
   state.dmPeer = peer;
   markDmRead(peer.viewerId, Date.now());
@@ -1403,6 +1481,7 @@ function closeDmChat() {
   cancelActiveUpload();
   hideMentionMenu();
   clearReplyBar();
+  exitSelectMode(false);
   state.dmPeer = null;
   updateRoomHeader();
   renderFeed();
@@ -1515,7 +1594,7 @@ function getDmPreviewText(dm) {
   if (dm.deleted) return "Message unsent";
   if (dm.displayKind === "image") return "Sent an image";
   if (dm.displayKind === "file" && dm.displayFile) return `File: ${dm.displayFile.fileName}`;
-  return dm.displayText || "";
+  return formatDisplayTextWithMentions(dm.displayText || "", dm.displayMentions);
 }
 
 async function kickRoomMember(member, btnEl) {
@@ -1581,11 +1660,17 @@ function formatReplyPreview(msg) {
   if (msg.displayKind === "file" && msg.displayFile?.fileName) {
     return `File · ${msg.displayFile.fileName}`;
   }
-  return String(msg.displayText || "").replace(/\s+/g, " ").trim().slice(0, 140) || "Message";
+  return (
+    formatDisplayTextWithMentions(msg.displayText || "", msg.displayMentions)
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 140) || "Message"
+  );
 }
 
 function startReplyTo(msg) {
   if (!msg || msg.deleted || msg.decryptError) return;
+  if (state.isSelectMode) exitSelectMode(false);
   const sender = resolveSenderIdentity(
     msg.senderId,
     msg.displaySender || "Guest",
@@ -1640,7 +1725,10 @@ function createReplyQuoteEl(m, isDmView) {
     ? resolveSenderIdentity(reply.senderId, reply.senderName || "Guest", PRESET_AVATARS[0].id)
     : { name: reply.senderName || "Guest" };
   const senderText = target?.isMine ? `${liveSender.name} (You)` : liveSender.name;
-  const snippetText = target
+  const isTargetHidden = Boolean(target && state.hiddenMsgIds.has(target.id));
+  const snippetText = isTargetHidden
+    ? "Message deleted for you"
+    : target
     ? target.deleted
       ? "Message unsent"
       : formatReplyPreview(target)
@@ -1663,6 +1751,10 @@ function createReplyQuoteEl(m, isDmView) {
   box.appendChild(tEl);
   box.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (isTargetHidden) {
+      showToast("Original message was deleted for you.");
+      return;
+    }
     if (isDmView) {
       flashMessageRow(reply.id, true);
     } else {
@@ -1691,7 +1783,7 @@ function renderNotificationsList() {
   const dmThreads = new Map();
 
   for (const m of state.dms) {
-    if (m.id && state.dismissedDmIds.has(m.id)) continue;
+    if (m.id && (state.dismissedDmIds.has(m.id) || state.hiddenMsgIds.has(m.id))) continue;
     const peerId = getDmPeerId(m);
     if (!peerId) continue;
     const readAt = Number(state.dmLastRead[peerId] || 0);
@@ -1718,7 +1810,13 @@ function renderNotificationsList() {
   }
 
   for (const m of state.messages) {
-    if (!m.isMine && !m.deleted && !state.dismissedMentionIds.has(m.id) && isMessageMentioningMe(m)) {
+    if (
+      !m.isMine &&
+      !m.deleted &&
+      !state.hiddenMsgIds.has(m.id) &&
+      !state.dismissedMentionIds.has(m.id) &&
+      isMessageMentioningMe(m)
+    ) {
       entries.push({
         entryKind: "mention",
         sortTime: m.createdAt || 0,
@@ -1769,7 +1867,10 @@ function renderNotificationsList() {
 
       const subEl = document.createElement("div");
       subEl.className = "member-sub";
-      const snippet = (m.displayText || "").slice(0, 60);
+      const snippet = formatDisplayTextWithMentions(
+        m.displayText || "",
+        m.displayMentions
+      ).slice(0, 60);
       subEl.textContent = `${roomLabel}: ${snippet} · ${formatSentTime(m.createdAt)}`;
 
       meta.appendChild(nameEl);
@@ -2462,6 +2563,20 @@ function buildActionButtons(msg, copyActionHandler, copyTitle, isDm = false) {
     actions.appendChild(copyBtn);
   }
 
+  if (msg.id) {
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "delete-me-btn";
+    deleteBtn.title = "Delete for me";
+    deleteBtn.setAttribute("aria-label", "Delete for me");
+    deleteBtn.innerHTML = TRASH_SVG;
+    deleteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      deleteMessagesForMe([msg.id]);
+    });
+    actions.appendChild(deleteBtn);
+  }
+
   return actions;
 }
 
@@ -2596,13 +2711,153 @@ function attachLongTextToggle(msg, bubble, textEl, metaEl) {
   bubble.insertBefore(toggleBtn, metaEl);
 }
 
+function getVisibleFeedItems() {
+  const isDmView = Boolean(state.dmPeer);
+  const rawList = isDmView
+    ? state.dms.filter((m) => getDmPeerId(m) === state.dmPeer.viewerId)
+    : state.messages;
+  return rawList.filter((m) => !m.id || !state.hiddenMsgIds.has(m.id));
+}
+
+function updateSelectUi() {
+  const visible = getVisibleFeedItems();
+  const visibleIds = new Set(visible.map((m) => m.id).filter(Boolean));
+  for (const id of Array.from(state.selectedMsgIds)) {
+    if (!visibleIds.has(id)) state.selectedMsgIds.delete(id);
+  }
+  if (state.isSelectMode && visible.length === 0) {
+    state.isSelectMode = false;
+    state.selectedMsgIds.clear();
+  }
+
+  if (els.selectMsgsBtn) {
+    els.selectMsgsBtn.classList.toggle("hidden", visible.length === 0);
+    els.selectMsgsBtn.classList.toggle("active", state.isSelectMode);
+    els.selectMsgsBtn.textContent = state.isSelectMode ? "Done" : "Select";
+  }
+
+  els.chatFeed.classList.toggle("is-selecting", state.isSelectMode);
+  els.selectBar?.classList.toggle("hidden", !state.isSelectMode);
+
+  if (state.isSelectMode) {
+    const count = state.selectedMsgIds.size;
+    if (els.selectCountLabel) {
+      els.selectCountLabel.textContent = `${count} selected`;
+    }
+    if (els.deleteSelectedBtn) {
+      els.deleteSelectedBtn.disabled = count === 0;
+      els.deleteSelectedBtn.textContent = count > 0 ? `Delete for me (${count})` : "Delete for me";
+    }
+    if (els.selectAllMsgsBtn) {
+      const allSelected = visibleIds.size > 0 && count === visibleIds.size;
+      els.selectAllMsgsBtn.textContent = allSelected ? "Deselect all" : "Select all";
+    }
+  }
+}
+
+function enterSelectMode() {
+  if (getVisibleFeedItems().length === 0) return;
+  clearReplyBar();
+  state.isSelectMode = true;
+  state.selectedMsgIds.clear();
+  renderFeedPreservingScroll(isFeedNearBottom(90), false);
+}
+
+function exitSelectMode(rerender = true) {
+  const wasActive = state.isSelectMode || state.selectedMsgIds.size > 0;
+  state.isSelectMode = false;
+  state.selectedMsgIds.clear();
+  if (!wasActive) return;
+  if (rerender) {
+    renderFeedPreservingScroll(isFeedNearBottom(90), false);
+  } else {
+    updateSelectUi();
+  }
+}
+
+function toggleMessageSelection(msgId) {
+  if (!msgId || !state.isSelectMode) return;
+  if (state.selectedMsgIds.has(msgId)) {
+    state.selectedMsgIds.delete(msgId);
+  } else {
+    state.selectedMsgIds.add(msgId);
+  }
+  const rowEl = els.chatFeed.querySelector(`.msg-row[data-msg-id="${CSS.escape(msgId)}"]`);
+  if (rowEl) {
+    const selected = state.selectedMsgIds.has(msgId);
+    rowEl.classList.toggle("is-selected", selected);
+    const box = rowEl.querySelector(".msg-select-box");
+    if (box) {
+      box.classList.toggle("checked", selected);
+      box.setAttribute("aria-pressed", String(selected));
+      box.innerHTML = selected ? SELECT_CHECK_SVG : "";
+    }
+  }
+  updateSelectUi();
+}
+
+function selectAllVisibleMessages() {
+  if (!state.isSelectMode) return;
+  const visibleIds = getVisibleFeedItems().map((m) => m.id).filter(Boolean);
+  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => state.selectedMsgIds.has(id));
+  state.selectedMsgIds.clear();
+  if (!allSelected) {
+    for (const id of visibleIds) state.selectedMsgIds.add(id);
+  }
+  els.chatFeed.querySelectorAll(".msg-row[data-msg-id]").forEach((rowEl) => {
+    const id = rowEl.dataset.msgId;
+    const selected = Boolean(id && state.selectedMsgIds.has(id));
+    rowEl.classList.toggle("is-selected", selected);
+    const box = rowEl.querySelector(".msg-select-box");
+    if (box) {
+      box.classList.toggle("checked", selected);
+      box.setAttribute("aria-pressed", String(selected));
+      box.innerHTML = selected ? SELECT_CHECK_SVG : "";
+    }
+  });
+  updateSelectUi();
+}
+
+function deleteMessagesForMe(rawIds) {
+  const ids = Array.from(new Set((rawIds || []).filter((id) => typeof id === "string" && id)));
+  if (ids.length === 0) return;
+
+  for (const id of ids) {
+    state.hiddenMsgIds.add(id);
+    state.readMentionIds.add(id);
+    state.dismissedMentionIds.add(id);
+    state.dismissedDmIds.add(id);
+    state.selectedMsgIds.delete(id);
+  }
+
+  if (state.replyTo?.id && state.hiddenMsgIds.has(state.replyTo.id)) {
+    clearReplyBar();
+  }
+
+  saveDismissedIdSet(state.clientId, "wifidrop_deleted_for_me", state.hiddenMsgIds);
+  saveReadMentionIds(state.clientId, state.readMentionIds);
+  saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
+  saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
+
+  if (state.isSelectMode && ids.length >= 1) {
+    state.isSelectMode = false;
+    state.selectedMsgIds.clear();
+  }
+
+  updateBellBadge();
+  if (!els.notificationsModal.classList.contains("hidden")) {
+    renderNotificationsList();
+  }
+  renderFeedPreservingScroll(isFeedNearBottom(90), false);
+  showToast(ids.length === 1 ? "Deleted for you" : `Deleted ${ids.length} messages for you`);
+}
+
 function renderFeed() {
   els.chatFeed.innerHTML = "";
 
   const isDmView = Boolean(state.dmPeer);
-  const feedItems = isDmView
-    ? state.dms.filter((m) => getDmPeerId(m) === state.dmPeer.viewerId)
-    : state.messages;
+  const feedItems = getVisibleFeedItems();
+  updateSelectUi();
 
   if (feedItems.length === 0) {
     const hint = document.createElement("div");
@@ -2633,8 +2888,29 @@ function renderFeed() {
 
   for (const m of feedItems) {
     const row = document.createElement("div");
-    row.className = `msg-row ${m.isMine ? "outgoing" : "incoming"}`;
+    const isSelected = Boolean(state.isSelectMode && m.id && state.selectedMsgIds.has(m.id));
+    row.className = `msg-row ${m.isMine ? "outgoing" : "incoming"}${isSelected ? " is-selected" : ""}`;
     if (m.id) row.dataset.msgId = m.id;
+
+    if (state.isSelectMode) {
+      const selectBox = document.createElement("button");
+      selectBox.type = "button";
+      selectBox.className = `msg-select-box${isSelected ? " checked" : ""}`;
+      selectBox.setAttribute("aria-label", "Select message");
+      selectBox.setAttribute("aria-pressed", String(isSelected));
+      selectBox.innerHTML = isSelected ? SELECT_CHECK_SVG : "";
+      row.appendChild(selectBox);
+
+      row.addEventListener(
+        "click",
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (m.id) toggleMessageSelection(m.id);
+        },
+        true
+      );
+    }
 
     const avatar = document.createElement("div");
     avatar.className = "avatar-circle sm";
@@ -2648,12 +2924,27 @@ function renderFeed() {
       const tomb = document.createElement("div");
       tomb.className = "msg-tombstone";
       const timeSuffix = m.createdAt ? ` · ${formatSentTime(m.createdAt)}` : "";
+      const tombText = document.createElement("span");
       if (m.isMine) {
-        tomb.textContent = `You unsent this message${timeSuffix}`;
+        tombText.textContent = `You unsent this message${timeSuffix}`;
       } else if (m.displaySender) {
-        tomb.textContent = `${m.displaySender} unsent this message${timeSuffix}`;
+        tombText.textContent = `${m.displaySender} unsent this message${timeSuffix}`;
       } else {
-        tomb.textContent = `This message was unsent${timeSuffix}`;
+        tombText.textContent = `This message was unsent${timeSuffix}`;
+      }
+      tomb.appendChild(tombText);
+      if (m.id) {
+        const tombDel = document.createElement("button");
+        tombDel.type = "button";
+        tombDel.className = "delete-me-btn inline-tombstone-del";
+        tombDel.title = "Delete for me";
+        tombDel.setAttribute("aria-label", "Delete for me");
+        tombDel.innerHTML = TRASH_SVG;
+        tombDel.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteMessagesForMe([m.id]);
+        });
+        tomb.appendChild(tombDel);
       }
       wrap.appendChild(tomb);
       row.appendChild(avatar);
@@ -2837,7 +3128,9 @@ function renderFeed() {
         m,
         async (copyBtn) => {
           try {
-            await navigator.clipboard.writeText(m.displayText);
+            await navigator.clipboard.writeText(
+              formatDisplayTextWithMentions(m.displayText, m.displayMentions)
+            );
             copyBtn.innerHTML = CHECK_SVG;
             copyBtn.classList.add("copied");
             showToast("Copied!");
@@ -3615,6 +3908,7 @@ function enterPrivateRoom(room) {
   cancelActiveUpload();
   hideMentionMenu();
   clearReplyBar();
+  exitSelectMode(false);
   state.draftMentions.clear();
   state.mode = "private";
   state.activePrivateRoom = room;
@@ -3630,6 +3924,7 @@ function returnToPublicChat() {
   cancelActiveUpload();
   hideMentionMenu();
   clearReplyBar();
+  exitSelectMode(false);
   state.draftMentions.clear();
   state.mode = "public";
   state.activePrivateRoom = null;
@@ -3719,6 +4014,10 @@ document.addEventListener("keydown", (e) => {
       els.accessScopeDropdownBtn?.focus();
       return;
     }
+    if (state.isSelectMode) {
+      exitSelectMode();
+      return;
+    }
     state.pendingSend = null;
     closeInfoModal();
     closeAllPopovers();
@@ -3776,6 +4075,18 @@ els.deleteActiveRoomBtn.addEventListener("click", async () => {
     els.deleteActiveRoomBtn
   );
 });
+els.selectMsgsBtn?.addEventListener("click", () => {
+  if (state.isSelectMode) {
+    exitSelectMode();
+  } else {
+    enterSelectMode();
+  }
+});
+els.selectAllMsgsBtn?.addEventListener("click", selectAllVisibleMessages);
+els.deleteSelectedBtn?.addEventListener("click", () => {
+  deleteMessagesForMe(Array.from(state.selectedMsgIds));
+});
+els.cancelSelectBtn?.addEventListener("click", () => exitSelectMode());
 els.profileTriggerBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   if (els.profileModal.classList.contains("hidden")) {

@@ -50,7 +50,7 @@ Both URLs connect to the same Durable Objects backend and share live rooms, mess
 ### 5. Client-Side Media Editor, 200 MB Chunked Transfers & Ephemeral TTL
 - Built-in **Media Editor** ([`public/editor.js`](public/editor.js)) handles image/avatar cropping with aspect presets (`Free`, `1:1`, `4:3`, `16:9`), 90° rotation, horizontal flip, freehand markup, and video start/end trimming prior to upload.
 - Large uploads split into **2 MB** chunks stored in `FileStore` (SQLite-backed Durable Object) with **Pause / Resume / Cancel** (`DELETE /api/files/:fileId`) and binary AES-GCM chunk encryption in Private rooms and DMs.
-- **Unsend** removes messages/files for all participants with a tombstone indicator, and all messages, DMs, and files expire automatically after **1 hour**.
+- **Unsend** removes the sender's messages/files for all participants with a tombstone indicator, **Delete for me** (via the per-message trash icon or the top-bar **Select** multi-select batch bar) removes any single or multiple messages locally on your device, and all messages, DMs, and files expire automatically after **1 hour**.
 
 ### 6. Paper-Ink Neumorphic UI & Built-in Guide
 - Handwritten editorial typography (`Dancing Script`, `Caveat`, `Kalam`, `Satisfy`), soft **Neumorphism** elevation across **7 palettes** (`Paper`, `Matcha`, `Draft`, `Clay`, `Mulberry`, `Sepia`, `E-Ink`) in `Light`, `Dark`, and `System` modes, mobile-responsive layout (`<= 640px`), and an in-app **How WifiDrop works** guide (`i` inside the top-left menu).

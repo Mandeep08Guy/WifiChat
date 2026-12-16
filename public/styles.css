@@ -744,6 +744,16 @@ html[data-mode="dark"] .palette-btn[data-theme].active,
   color: var(--text-muted);
 }
 
+.pill-chip-btn.active {
+  box-shadow: var(--neu-pressed-sm);
+  color: var(--emerald-500);
+  font-weight: 700;
+}
+
+[data-mode="dark"] .pill-chip-btn.active {
+  color: var(--emerald-400);
+}
+
 .pill-chip-btn.danger {
   border-color: rgba(225, 29, 72, 0.35);
   background: rgba(225, 29, 72, 0.1);
@@ -930,11 +940,13 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   bottom: 144px;
 }
 
-.chat-workspace:has(#replyBar:not(.hidden)) .scroll-bottom-btn {
+.chat-workspace:has(#replyBar:not(.hidden)) .scroll-bottom-btn,
+.chat-workspace:has(#selectBar:not(.hidden)) .scroll-bottom-btn {
   bottom: 136px;
 }
 
-.chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#replyBar:not(.hidden)) .scroll-bottom-btn {
+.chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#replyBar:not(.hidden)) .scroll-bottom-btn,
+.chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#selectBar:not(.hidden)) .scroll-bottom-btn {
   bottom: 194px;
 }
 
@@ -2757,6 +2769,107 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   box-shadow: var(--neu-pressed-sm);
 }
 
+/* Delete-for-me & Multi-select Mode */
+.delete-me-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.delete-me-btn:hover {
+  color: var(--rose-400);
+}
+
+.delete-me-btn:active {
+  box-shadow: var(--neu-pressed-sm);
+}
+
+.delete-me-btn.inline-tombstone-del {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  margin-left: 2px;
+}
+
+.chat-feed.is-selecting .msg-row {
+  cursor: pointer;
+  user-select: none;
+}
+
+.msg-select-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: center;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.msg-select-box.checked {
+  background: var(--emerald-500);
+  border-color: transparent;
+  box-shadow: var(--neu-raised-sm);
+}
+
+.msg-row.is-selected .msg-bubble,
+.msg-row.is-selected .msg-file-card,
+.msg-row.is-selected .msg-image-card,
+.msg-row.is-selected .msg-tombstone {
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--emerald-500) 55%, transparent), var(--neu-raised-sm);
+  border-color: var(--emerald-500);
+}
+
+.select-action-bar {
+  width: min(820px, 100%);
+  margin: 0 auto 8px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.select-count-label {
+  font-family: var(--font-hand);
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: var(--text-title);
+}
+
+.select-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#deleteSelectedBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 #profileError {
   margin-top: 8px;
   font-family: var(--font-journal);
@@ -2784,10 +2897,12 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   .chat-workspace:has(#uploadProgressWrap:not(.hidden)) .scroll-bottom-btn {
     bottom: 132px;
   }
-  .chat-workspace:has(#replyBar:not(.hidden)) .scroll-bottom-btn {
+  .chat-workspace:has(#replyBar:not(.hidden)) .scroll-bottom-btn,
+  .chat-workspace:has(#selectBar:not(.hidden)) .scroll-bottom-btn {
     bottom: 124px;
   }
-  .chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#replyBar:not(.hidden)) .scroll-bottom-btn {
+  .chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#replyBar:not(.hidden)) .scroll-bottom-btn,
+  .chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#selectBar:not(.hidden)) .scroll-bottom-btn {
     bottom: 184px;
   }
   .top-bar {
@@ -2877,7 +2992,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     padding: 0 7px;
     font-size: 0.72rem;
   }
-  .copy-icon-btn {
+  .copy-icon-btn,
+  .delete-me-btn {
     width: 24px;
     height: 24px;
   }
@@ -2944,9 +3060,14 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     flex-wrap: wrap;
     gap: 6px;
   }
-  .reply-composer-bar {
+  .reply-composer-bar,
+  .select-action-bar {
     width: calc(100% - 8px);
     padding: 8px 10px;
+  }
+  .select-bar-actions .pill-chip-btn {
+    padding: 4px 9px;
+    font-size: 0.8rem;
   }
   .reply-quote-text {
     max-width: 100%;
