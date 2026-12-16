@@ -177,6 +177,7 @@ const state = {
   unreadBelowCount: 0,
   autoScrollUntil: 0,
   draftMentions: new Map(),
+  expandedLongMsgIds: new Set(),
   activePopover: null,
   openingPopoverTick: false,
   isUploading: false,
@@ -2561,6 +2562,40 @@ function closeLightbox() {
   }
 }
 
+const LONG_MSG_LINE_THRESHOLD = 22;
+
+function attachLongTextToggle(msg, bubble, textEl, metaEl) {
+  const raw = String(msg.displayText || "");
+  if (!raw) return;
+  const lineCount = raw.split("\n").length;
+  if (lineCount <= LONG_MSG_LINE_THRESHOLD && raw.length < 480) return;
+
+  const isTooTall = lineCount > LONG_MSG_LINE_THRESHOLD || textEl.scrollHeight > 520;
+  if (!isTooTall) return;
+
+  const isExpanded = state.expandedLongMsgIds.has(msg.id);
+  textEl.classList.toggle("is-collapsed", !isExpanded);
+
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = "read-more-btn";
+  toggleBtn.textContent = isExpanded ? "Show less" : "Read more";
+  toggleBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const currentlyExpanded = !textEl.classList.contains("is-collapsed");
+    if (currentlyExpanded) {
+      state.expandedLongMsgIds.delete(msg.id);
+      textEl.classList.add("is-collapsed");
+      toggleBtn.textContent = "Read more";
+    } else {
+      state.expandedLongMsgIds.add(msg.id);
+      textEl.classList.remove("is-collapsed");
+      toggleBtn.textContent = "Show less";
+    }
+  });
+  bubble.insertBefore(toggleBtn, metaEl);
+}
+
 function renderFeed() {
   els.chatFeed.innerHTML = "";
 
@@ -2846,6 +2881,12 @@ function renderFeed() {
       bubble.appendChild(meta);
 
       wrap.appendChild(bubble);
+
+      row.appendChild(avatar);
+      row.appendChild(wrap);
+      els.chatFeed.appendChild(row);
+      attachLongTextToggle(m, bubble, textEl, meta);
+      continue;
     }
 
     row.appendChild(avatar);

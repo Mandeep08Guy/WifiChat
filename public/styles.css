@@ -873,6 +873,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .chat-feed {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px 12px 24px;
   display: flex;
   flex-direction: column;
@@ -1009,6 +1010,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
 }
@@ -1024,7 +1026,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border-radius: 18px 18px 18px 6px;
   box-shadow: var(--neu-raised-sm);
   padding: 11px 15px;
-  min-width: 140px;
+  min-width: 120px;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .msg-row.outgoing .msg-bubble {
@@ -1068,11 +1072,45 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 .msg-text {
   font-family: var(--font-journal);
   font-size: 1rem;
+  line-height: 1.45;
   color: var(--text-title);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   -moz-tab-size: 4;
   tab-size: 4;
+}
+
+.msg-text.is-collapsed {
+  max-height: calc(1.45em * 22);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+}
+
+.read-more-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 3px 11px;
+  border-radius: var(--radius-full);
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
+  color: var(--emerald-500);
+  font-family: var(--font-journal);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: box-shadow 0.14s ease, color 0.14s ease;
+}
+
+[data-mode="dark"] .read-more-btn {
+  color: var(--emerald-400);
+}
+
+.read-more-btn:active {
+  box-shadow: var(--neu-pressed-sm);
 }
 
 .msg-meta-row {
@@ -1164,7 +1202,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   box-shadow: var(--neu-raised-sm);
   padding: 12px 14px;
   width: min(340px, 100%);
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1305,8 +1345,9 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border-radius: var(--radius-lg);
   box-shadow: var(--neu-raised-sm);
   padding: 10px;
-  min-width: 190px;
-  max-width: 290px;
+  min-width: 0;
+  max-width: min(290px, 100%);
+  overflow: hidden;
 }
 
 .msg-row.outgoing .msg-image-card {
@@ -2577,9 +2618,153 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   z-index: 300;
 }
 
+/* ==================== Reply Bar & Quoted Messages ==================== */
+.reply-composer-bar {
+  width: min(820px, 100%);
+  margin: 0 auto 8px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.reply-composer-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  padding-left: 10px;
+  border-left: 3px solid var(--emerald-500);
+}
+
+.reply-composer-sender {
+  font-family: var(--font-hand);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--emerald-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-mode="dark"] .reply-composer-sender {
+  color: var(--emerald-400);
+}
+
+.reply-composer-preview {
+  font-family: var(--font-journal);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reply-quote-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: none;
+  border-left: 3px solid var(--emerald-500);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease;
+}
+
+.reply-quote-box:hover {
+  transform: translateY(-1px);
+  border-left-color: var(--emerald-400);
+}
+
+.reply-quote-sender {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-hand);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--emerald-500);
+  line-height: 1.15;
+}
+
+[data-mode="dark"] .reply-quote-sender {
+  color: var(--emerald-400);
+}
+
+.reply-quote-text {
+  display: block;
+  width: 100%;
+  max-width: min(340px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-journal);
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.reply-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-full);
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
+  color: var(--text-muted);
+  font-family: var(--font-journal);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.reply-btn:hover {
+  color: var(--emerald-500);
+}
+
+.reply-btn:active {
+  box-shadow: var(--neu-pressed-sm);
+}
+
+#profileError {
+  margin-top: 8px;
+  font-family: var(--font-journal);
+  font-size: 0.86rem;
+  color: var(--rose-400);
+}
+
 @media (max-width: 640px) {
   .chat-workspace {
     padding: 10px 10px max(12px, env(safe-area-inset-bottom));
+  }
+  .chat-feed {
+    padding: 12px 4px 18px;
+  }
+  .avatar-circle.sm {
+    width: 30px;
+    height: 30px;
   }
   .scroll-bottom-btn {
     right: 12px;
@@ -2651,11 +2836,13 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   }
   .msg-bubble {
     padding: 9px 11px;
-    min-width: 108px;
+    min-width: 104px;
+    max-width: 100%;
   }
   .msg-file-card {
     padding: 10px 11px;
     width: min(300px, 100%);
+    max-width: 100%;
   }
   .file-body-row {
     flex-wrap: wrap;
@@ -2663,8 +2850,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   }
   .msg-image-card {
     padding: 8px;
-    min-width: 150px;
-    max-width: 245px;
+    min-width: 0;
+    max-width: min(245px, 100%);
   }
   .msg-image-frame img {
     max-height: 220px;
@@ -2749,136 +2936,10 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     gap: 6px;
   }
   .reply-composer-bar {
-    width: calc(100% - 16px);
+    width: calc(100% - 8px);
     padding: 8px 10px;
   }
   .reply-quote-text {
-    max-width: 220px;
+    max-width: 100%;
   }
-}
-
-/* ==================== Reply Bar & Quoted Messages ==================== */
-.reply-composer-bar {
-  width: min(820px, 100%);
-  margin: 0 auto 8px;
-  padding: 9px 14px;
-  border-radius: 16px;
-  background: var(--neu-surface);
-  border: var(--neu-border);
-  box-shadow: var(--neu-raised-sm);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.reply-composer-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-  padding-left: 10px;
-  border-left: 3px solid var(--emerald-500);
-}
-
-.reply-composer-sender {
-  font-family: var(--font-hand);
-  font-size: 0.96rem;
-  font-weight: 700;
-  color: var(--emerald-500);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-[data-mode="dark"] .reply-composer-sender {
-  color: var(--emerald-400);
-}
-
-.reply-composer-preview {
-  font-family: var(--font-journal);
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.reply-quote-box {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 10px;
-  margin-bottom: 8px;
-  border-radius: 10px;
-  border: none;
-  border-left: 3px solid var(--emerald-500);
-  background: var(--neu-inset);
-  box-shadow: var(--neu-pressed-sm);
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-  transition: transform 0.14s ease, border-color 0.16s ease;
-}
-
-.reply-quote-box:hover {
-  transform: translateY(-1px);
-  border-left-color: var(--emerald-400);
-}
-
-.reply-quote-sender {
-  font-family: var(--font-hand);
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: var(--emerald-500);
-  line-height: 1.15;
-}
-
-[data-mode="dark"] .reply-quote-sender {
-  color: var(--emerald-400);
-}
-
-.reply-quote-text {
-  font-family: var(--font-journal);
-  font-size: 0.84rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 340px;
-}
-
-.reply-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--radius-full);
-  border: var(--neu-border);
-  background: var(--neu-surface);
-  box-shadow: var(--neu-raised-sm);
-  color: var(--text-muted);
-  font-family: var(--font-journal);
-  font-size: 0.74rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  transition: color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.reply-btn:hover {
-  color: var(--emerald-500);
-}
-
-.reply-btn:active {
-  box-shadow: var(--neu-pressed-sm);
-}
-
-#profileError {
-  margin-top: 8px;
-  font-family: var(--font-journal);
-  font-size: 0.86rem;
-  color: var(--rose-400);
 }
