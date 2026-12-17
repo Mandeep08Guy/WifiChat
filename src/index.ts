@@ -162,6 +162,12 @@ export default {
           creatorToken: typeof body.creatorToken === "string" ? body.creatorToken : "",
           keyMode: body.keyMode === "passphrase" ? "passphrase" : "pin4",
           accessScope: body.accessScope === "anyone" ? "anyone" : "wifi",
+          idleTtlMs:
+            body.idleTtlMs !== undefined
+              ? typeof body.idleTtlMs === "number"
+                ? body.idleTtlMs
+                : NaN
+              : undefined,
           networkHash,
           listed: true,
         });

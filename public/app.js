@@ -161,6 +161,7 @@ const state = {
   pendingJoinRoom: null,
   createKeyMode: "pin4",
   createAccessScope: "wifi",
+  createIdleTtlChoice: "15",
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -287,6 +288,12 @@ const els = {
   accessScopeDropdownBtn: document.getElementById("accessScopeDropdownBtn"),
   accessScopeLabel: document.getElementById("accessScopeLabel"),
   accessScopeMenu: document.getElementById("accessScopeMenu"),
+  createIdleTtlDropdown: document.getElementById("createIdleTtlDropdown"),
+  idleTtlDropdownBtn: document.getElementById("idleTtlDropdownBtn"),
+  idleTtlLabel: document.getElementById("idleTtlLabel"),
+  idleTtlMenu: document.getElementById("idleTtlMenu"),
+  customIdleTtlWrap: document.getElementById("customIdleTtlWrap"),
+  customIdleTtlInput: document.getElementById("customIdleTtlInput"),
   createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
@@ -2401,15 +2408,19 @@ function connectSocket() {
       }
     } else if (msg.type === "room_deleted") {
       const removedId = state.activePrivateRoom?.id;
+      const fallbackTtl = state.activePrivateRoom?.idleTtlMs;
       if (removedId) {
         state.unlockedRooms.delete(removedId);
         state.createdRooms.delete(removedId);
         saveCreatedRoomIds(state.createdRooms);
       }
       returnToPublicChat();
+      const ttlMs = typeof msg.idleTtlMs === "number" ? msg.idleTtlMs : fallbackTtl;
       showToast(
         msg.reason === "expired"
-          ? "Room closed after 15 minutes of inactivity"
+          ? ttlMs
+            ? `Room closed after ${formatIdleTtlLabel(ttlMs)} of inactivity`
+            : "Room closed due to inactivity"
           : "Room was deleted by its creator"
       );
     } else if (msg.type === "name_conflict") {
@@ -3856,7 +3867,7 @@ function renderActiveRooms(rooms = state.activeRooms) {
 
     const count = document.createElement("div");
     count.className = "room-card-count";
-    count.textContent = `${room.activeCount} online`;
+    count.textContent = `${room.activeCount} online · ${formatIdleTtlLabel(room.idleTtlMs, true)} idle`;
 
     const isUnlocked = state.unlockedRooms.has(room.id);
     const isCreator = state.createdRooms.has(room.id);
@@ -3931,7 +3942,7 @@ async function deleteRoomById(roomId, roomName, btnEl) {
 }
 
 function setRoomsView(view) {
-  closeAccessScopeMenu();
+  closeCreateDropdowns();
   els.roomsListView.classList.toggle("hidden", view !== "list");
   els.roomsJoinView.classList.toggle("hidden", view !== "join");
   els.roomsCreateView.classList.toggle("hidden", view !== "create");
@@ -3949,7 +3960,7 @@ function openRoomsModal() {
 }
 
 function closeRoomsModal() {
-  closeAccessScopeMenu();
+  closeCreateDropdowns();
   state.pendingJoinRoom = null;
   els.roomsModal.classList.add("hidden");
   els.openPrivateChatsBtn.classList.remove("popover-active");
@@ -4038,19 +4049,51 @@ async function verifyAndJoinPendingRoom(pinValue) {
   }
 }
 
-function closeAccessScopeMenu() {
-  els.accessScopeMenu?.classList.add("hidden");
-  els.accessScopeDropdownBtn?.setAttribute("aria-expanded", "false");
+function formatIdleTtlLabel(ttlMs, compact = false) {
+  const totalMins = Math.max(1, Math.round((Number(ttlMs) || 15 * 60 * 1000) / 60000));
+  if (totalMins < 60) return compact ? `${totalMins}m` : `${totalMins} min`;
+  const hrs = Math.floor(totalMins / 60);
+  const rem = totalMins % 60;
+  if (compact) {
+    return rem === 0 ? `${hrs}h` : `${hrs}h ${rem}m`;
+  }
+  return rem === 0 ? `${hrs} hr` : `${hrs} hr ${rem} min`;
 }
 
-function toggleAccessScopeMenu() {
-  if (!els.accessScopeMenu) return;
-  const isClosed = els.accessScopeMenu.classList.contains("hidden");
+function getCreateDropdownPairs() {
+  return [
+    {
+      container: els.createAccessScopeDropdown,
+      menu: els.accessScopeMenu,
+      btn: els.accessScopeDropdownBtn,
+    },
+    {
+      container: els.createIdleTtlDropdown,
+      menu: els.idleTtlMenu,
+      btn: els.idleTtlDropdownBtn,
+    },
+  ];
+}
+
+function closeCreateDropdowns(exceptMenu = null) {
+  for (const { menu, btn } of getCreateDropdownPairs()) {
+    if (menu && menu !== exceptMenu) {
+      menu.classList.add("hidden");
+      btn?.setAttribute("aria-expanded", "false");
+    }
+  }
+}
+
+function toggleCreateDropdown(menuEl, triggerBtn) {
+  if (!menuEl) return;
+  const isClosed = menuEl.classList.contains("hidden");
+  closeCreateDropdowns(isClosed ? menuEl : null);
   if (isClosed) {
-    els.accessScopeMenu.classList.remove("hidden");
-    els.accessScopeDropdownBtn?.setAttribute("aria-expanded", "true");
+    menuEl.classList.remove("hidden");
+    triggerBtn?.setAttribute("aria-expanded", "true");
   } else {
-    closeAccessScopeMenu();
+    menuEl.classList.add("hidden");
+    triggerBtn?.setAttribute("aria-expanded", "false");
   }
 }
 
@@ -4066,8 +4109,27 @@ function setCreateAccessScope(scope) {
     btn.classList.toggle("active", isActive);
     btn.setAttribute("aria-selected", String(isActive));
   });
-  closeAccessScopeMenu();
+  closeCreateDropdowns();
   els.createRoomError.classList.add("hidden");
+}
+
+function setCreateIdleTtlChoice(choice) {
+  const allowed = new Set(["15", "30", "60", "120", "300", "custom"]);
+  const clean = allowed.has(String(choice)) ? String(choice) : "15";
+  state.createIdleTtlChoice = clean;
+  if (els.idleTtlLabel) {
+    els.idleTtlLabel.textContent =
+      clean === "custom" ? "Custom (min)" : formatIdleTtlLabel(Number(clean) * 60 * 1000);
+  }
+  els.idleTtlMenu?.querySelectorAll("[data-ttl-choice]").forEach((btn) => {
+    const isActive = btn.dataset.ttlChoice === clean;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+  els.customIdleTtlWrap?.classList.toggle("hidden", clean !== "custom");
+  closeCreateDropdowns();
+  els.createRoomError.classList.add("hidden");
+  repositionActivePopover();
 }
 
 function setCreateKeyMode(mode) {
@@ -4092,10 +4154,12 @@ function openCreateRoomModal() {
   const suggested = state.profile ? `${state.profile.name}'s Room` : "";
   els.newRoomNameInput.value = suggested;
   els.createPassphraseInput.value = "";
+  if (els.customIdleTtlInput) els.customIdleTtlInput.value = "";
   els.createRoomError.classList.add("hidden");
   els.createRoomError.textContent = "";
   clearPinBoxes(els.createPinRow, false);
   setCreateAccessScope("wifi");
+  setCreateIdleTtlChoice("15");
   setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
@@ -4117,6 +4181,21 @@ async function handleCreateRoom() {
     els.createRoomError.classList.remove("hidden");
     return;
   }
+
+  let idleTtlMinutes = Number(state.createIdleTtlChoice);
+  if (state.createIdleTtlChoice === "custom") {
+    const rawCustom = (els.customIdleTtlInput?.value || "").trim();
+    const parsed = Number(rawCustom);
+    if (!rawCustom || !Number.isInteger(parsed) || parsed < 1 || parsed > 300) {
+      els.createRoomError.textContent =
+        "Custom auto-delete must be 1 to 300 minutes (max 5 hr).";
+      els.createRoomError.classList.remove("hidden");
+      els.customIdleTtlInput?.focus();
+      return;
+    }
+    idleTtlMinutes = parsed;
+  }
+
   if (isPassphrase ? key.length < 6 : key.length !== 4) {
     els.createRoomError.textContent = isPassphrase
       ? "Passphrase must be at least 6 characters."
@@ -4144,6 +4223,7 @@ async function handleCreateRoom() {
         creatorToken: state.creatorToken,
         keyMode: state.createKeyMode,
         accessScope: state.createAccessScope,
+        idleTtlMs: idleTtlMinutes * 60 * 1000,
       }),
     });
     const data = await res.json();
@@ -4271,8 +4351,13 @@ document.addEventListener("click", (e) => {
   }
   if (!els.roomsModal.contains(e.target) && !els.openPrivateChatsBtn.contains(e.target)) {
     closeRoomsModal();
-  } else if (els.createAccessScopeDropdown && !els.createAccessScopeDropdown.contains(e.target)) {
-    closeAccessScopeMenu();
+  } else {
+    for (const { container, menu, btn } of getCreateDropdownPairs()) {
+      if (container && !container.contains(e.target) && menu && !menu.classList.contains("hidden")) {
+        menu.classList.add("hidden");
+        btn?.setAttribute("aria-expanded", "false");
+      }
+    }
   }
   if (!els.mentionMenu.contains(e.target) && e.target !== els.messageInput) {
     hideMentionMenu();
@@ -4294,10 +4379,12 @@ document.addEventListener("keydown", (e) => {
       btn?.focus();
       return;
     }
-    if (els.accessScopeMenu && !els.accessScopeMenu.classList.contains("hidden")) {
-      closeAccessScopeMenu();
-      els.accessScopeDropdownBtn?.focus();
-      return;
+    for (const { menu, btn } of getCreateDropdownPairs()) {
+      if (menu && !menu.classList.contains("hidden")) {
+        closeCreateDropdowns();
+        btn?.focus();
+        return;
+      }
     }
     if (state.isSelectMode) {
       exitSelectMode();
@@ -4777,7 +4864,7 @@ wirePinBoxes(els.joinPinRow, (val) => verifyAndJoinPendingRoom(val));
 // Create Room Sub-View
 els.accessScopeDropdownBtn?.addEventListener("click", (e) => {
   e.stopPropagation();
-  toggleAccessScopeMenu();
+  toggleCreateDropdown(els.accessScopeMenu, els.accessScopeDropdownBtn);
 });
 els.accessScopeMenu?.querySelectorAll("[data-access-scope]").forEach((btn) => {
   btn.addEventListener("click", (e) => {
@@ -4785,6 +4872,28 @@ els.accessScopeMenu?.querySelectorAll("[data-access-scope]").forEach((btn) => {
     setCreateAccessScope(btn.dataset.accessScope);
     els.accessScopeDropdownBtn?.focus();
   });
+});
+els.idleTtlDropdownBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleCreateDropdown(els.idleTtlMenu, els.idleTtlDropdownBtn);
+});
+els.idleTtlMenu?.querySelectorAll("[data-ttl-choice]").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const choice = btn.dataset.ttlChoice;
+    setCreateIdleTtlChoice(choice);
+    if (choice === "custom") {
+      setTimeout(() => els.customIdleTtlInput?.focus(), 30);
+    } else {
+      els.idleTtlDropdownBtn?.focus();
+    }
+  });
+});
+els.customIdleTtlInput?.addEventListener("input", () => {
+  els.createRoomError.classList.add("hidden");
+});
+els.customIdleTtlInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleCreateRoom();
 });
 els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {

@@ -1750,6 +1750,66 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   color: var(--text-muted);
 }
 
+.hand-dropdown-menu.ttl-grid-menu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.hand-dropdown-menu.ttl-grid-menu .hand-dropdown-option {
+  padding: 7px 9px;
+}
+
+.custom-ttl-wrap {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.custom-ttl-input-box {
+  flex: 1;
+  min-width: 150px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  background: var(--neu-inset);
+  border: 1px solid transparent;
+  box-shadow: var(--neu-pressed-sm);
+  transition: border-color 0.14s ease;
+}
+
+.custom-ttl-input-box:focus-within {
+  border-color: var(--border-focus);
+}
+
+.custom-ttl-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-title);
+  font-family: var(--font-journal);
+  font-size: 0.98rem;
+  outline: none;
+}
+
+.custom-ttl-unit {
+  font-family: var(--font-hand);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.custom-ttl-hint {
+  font-family: var(--font-journal);
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
 /* Avatar Picker Row (Image 2 right modal) */
 .avatar-picker-row {
   display: flex;
@@ -3201,7 +3261,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     font-size: 1.5rem;
   }
   .hand-input,
-  .room-search-input {
+  .room-search-input,
+  .custom-ttl-input {
     font-size: 16px;
   }
   #editorCanvas {

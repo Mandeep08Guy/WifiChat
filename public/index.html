@@ -266,7 +266,7 @@
       <div class="rooms-subhead">
         <div>
           <span>Currently Active</span>
-          <p class="rooms-ttl-note">Auto-deletes after 15m idle</p>
+          <p class="rooms-ttl-note">Auto-deletes after idle timer (up to 5h)</p>
         </div>
         <button id="refreshRoomsBtn" class="pill-chip-btn subtle" type="button">Refresh</button>
       </div>
@@ -363,6 +363,67 @@
               <span class="hand-option-sub">Anyone on any network with key</span>
             </button>
           </div>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <span class="field-label">Auto-delete when idle</span>
+        <div class="hand-dropdown" id="createIdleTtlDropdown">
+          <button
+            type="button"
+            id="idleTtlDropdownBtn"
+            class="hand-input hand-dropdown-trigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+          >
+            <span id="idleTtlLabel">15 min</span>
+            <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+          <div id="idleTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox" aria-label="Room auto-delete timer">
+            <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true" data-ttl-choice="15">
+              <span class="hand-option-title">15 min</span>
+              <span class="hand-option-sub">Default</span>
+            </button>
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="30">
+              <span class="hand-option-title">30 min</span>
+              <span class="hand-option-sub">Short session</span>
+            </button>
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="60">
+              <span class="hand-option-title">1 hr</span>
+              <span class="hand-option-sub">60 minutes</span>
+            </button>
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="120">
+              <span class="hand-option-title">2 hr</span>
+              <span class="hand-option-sub">120 minutes</span>
+            </button>
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="300">
+              <span class="hand-option-title">5 hr</span>
+              <span class="hand-option-sub">Max 5 hours</span>
+            </button>
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="custom">
+              <span class="hand-option-title">Custom</span>
+              <span class="hand-option-sub">Under 5 hr (min)</span>
+            </button>
+          </div>
+        </div>
+        <div id="customIdleTtlWrap" class="custom-ttl-wrap hidden">
+          <div class="custom-ttl-input-box">
+            <input
+              id="customIdleTtlInput"
+              class="custom-ttl-input"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="300"
+              step="1"
+              placeholder="Minutes (1–300)"
+              aria-label="Custom auto-delete minutes (under 5 hours)"
+            />
+            <span class="custom-ttl-unit">min</span>
+          </div>
+          <span class="custom-ttl-hint">1 to 300 min (5 hr max)</span>
         </div>
       </div>
 
@@ -518,7 +579,7 @@
 
         <section class="info-guide-card">
           <h3>Private Rooms (End-to-End Encrypted)</h3>
-          <p>Open <strong>Private chats</strong> to search active rooms or create one for <strong>Same Wi-Fi</strong> (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally via PBKDF2 and never leave your device. Idle rooms auto-delete after 15 minutes, hosts can kick or unkick members, and 5 wrong attempts lock entry for 15 minutes.</p>
+          <p>Open <strong>Private chats</strong> to search active rooms or create one for <strong>Same Wi-Fi</strong> (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally via PBKDF2 and never leave your device. Choose an idle auto-delete timer from <strong>15 min</strong> up to <strong>5 hr</strong> (or custom minutes under 5 hr); hosts can kick or unkick members, and 5 wrong attempts lock entry for 15 minutes.</p>
         </section>
 
         <section class="info-guide-card">

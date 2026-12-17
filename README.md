@@ -33,8 +33,9 @@ Both URLs connect to the same Durable Objects backend and share live rooms, mess
     - **`Same Wi-Fi`**: Server-enforced visibility and access restricted to devices sharing the creator's hashed network IP across `/api/rooms`, `/api/rooms/verify`, `/api/ws`, and `FileStore` chunk transfers.
     - **`Everyone with code`**: Listed in **Private Chats / Rooms** and joinable from any network with the room's key or passphrase.
   - **Room protection**: **4-Character Key** (default) or **Passphrase (6+)** (`keyMode: "pin4" | "passphrase"`).
+  - **Auto-delete when idle** dropdown (`15 min` default, `30 min`, `1 hr`, `2 hr`, `5 hr`, or **Custom** `1–300 min` up to 5 hr max).
 - Raw keys never leave the browser: **PBKDF2** (`SHA-256`, 100,000 iterations) derives both an `authVerifier` and a 256-bit **AES-GCM** encryption key.
-- Brute-force lockout (`5` wrong attempts lock verification per IP hash for **15 minutes**), automatic **15-minute** idle room deletion, host **Delete Room**, and host **Kick** / **Unkick** controls in **Active Members** (`4001` immediate disconnect, rejoin block, and an admin-only kicked list below active members).
+- Brute-force lockout (`5` wrong attempts lock verification per IP hash for **15 minutes**), configurable idle room auto-deletion (up to **5 hours**), host **Delete Room**, and host **Kick** / **Unkick** controls in **Active Members** (`4001` immediate disconnect, rejoin block, and an admin-only kicked list below active members).
 
 ### 3. Replies, Long-Message Collapse, Live Renames & Name Uniqueness
 - **Reply to Specific Messages:** Tap **Reply** on any text bubble, image, or file card (across Public chat, Private rooms, and 1-on-1 DMs) to quote it cleanly above the composer; encrypted `replyTo` references stay inside the AES-GCM envelope for Private rooms and DMs. Tapping a quote box scrolls to and highlights text bubbles, image cards, file cards, or tombstones, and updates dynamically to `"Message unsent"` if the quoted message is removed.

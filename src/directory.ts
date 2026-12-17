@@ -11,6 +11,7 @@ export interface PublicRoomSummary {
   roomSalt: string;
   keyMode?: "pin4" | "passphrase";
   accessScope: RoomAccessScope;
+  idleTtlMs: number;
   activeCount: number;
   createdAt: number;
 }
@@ -30,8 +31,10 @@ interface AttemptTracker {
   lastAttemptAt: number;
 }
 
-export const INACTIVE_ROOM_TTL_MS = 15 * 60 * 1000; // 15 minutes inactive auto-delete
-const ABANDONED_TAB_TTL_MS = 60 * 60 * 1000; // 1 hour if a forgotten tab stays open idle
+export const INACTIVE_ROOM_TTL_MS = 15 * 60 * 1000; // Default 15 minutes inactive auto-delete
+export const MIN_ROOM_IDLE_TTL_MS = 60 * 1000; // 1 minute minimum custom duration
+export const MAX_ROOM_IDLE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours maximum duration
+const ABANDONED_TAB_TTL_MS = 60 * 60 * 1000; // 1 hour minimum when open tabs sit idle
 const MAX_ACTIVE_ROOMS = 80;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
@@ -64,17 +67,48 @@ export class RoomDirectory extends DurableObject<Env> {
     return room.networkHash ? "wifi" : "anyone";
   }
 
-  private getRoomExpiry(room: StoredRoomRecord): number {
-    if (room.emptySince !== null && room.emptySince !== undefined) {
-      return room.emptySince + INACTIVE_ROOM_TTL_MS;
+  private getStoredRoomTtlMs(room: Partial<StoredRoomRecord>): number {
+    if (
+      typeof room.idleTtlMs === "number" &&
+      Number.isFinite(room.idleTtlMs) &&
+      room.idleTtlMs >= MIN_ROOM_IDLE_TTL_MS &&
+      room.idleTtlMs <= MAX_ROOM_IDLE_TTL_MS
+    ) {
+      return Math.round(room.idleTtlMs);
     }
-    return room.lastActiveAt + ABANDONED_TAB_TTL_MS;
+    return INACTIVE_ROOM_TTL_MS;
   }
 
-  private async wipeRoomInstance(roomId: string, reason: "deleted" | "expired"): Promise<void> {
+  private getRoomExpiry(room: StoredRoomRecord): number {
+    const ttlMs = this.getStoredRoomTtlMs(room);
+    if (room.emptySince !== null && room.emptySince !== undefined) {
+      return room.emptySince + ttlMs;
+    }
+    return room.lastActiveAt + Math.max(ttlMs, ABANDONED_TAB_TTL_MS);
+  }
+
+  private toPublicSummary(room: StoredRoomRecord): PublicRoomSummary {
+    return {
+      id: room.id,
+      name: room.name,
+      avatar: room.avatar,
+      roomSalt: room.roomSalt,
+      keyMode: room.keyMode === "passphrase" ? "passphrase" : "pin4",
+      accessScope: this.resolveAccessScope(room),
+      idleTtlMs: this.getStoredRoomTtlMs(room),
+      activeCount: room.activeCount,
+      createdAt: room.createdAt,
+    };
+  }
+
+  private async wipeRoomInstance(
+    roomId: string,
+    reason: "deleted" | "expired",
+    idleTtlMs?: number
+  ): Promise<void> {
     try {
       const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
-      await this.env.CLIPBOARD_ROOM.get(id).wipeRoom(reason);
+      await this.env.CLIPBOARD_ROOM.get(id).wipeRoom(reason, idleTtlMs);
     } catch {
       // Non-fatal if DO has no state
     }
@@ -99,7 +133,7 @@ export class RoomDirectory extends DurableObject<Env> {
       if (now >= this.getRoomExpiry(room)) {
         delete map[id];
         changed = true;
-        await this.wipeRoomInstance(id, "expired");
+        await this.wipeRoomInstance(id, "expired", this.getStoredRoomTtlMs(room));
       }
     }
 
@@ -121,16 +155,7 @@ export class RoomDirectory extends DurableObject<Env> {
         return Boolean(cleanViewerHash && r.networkHash && constantTimeEqual(r.networkHash, cleanViewerHash));
       })
       .sort((a, b) => b.activeCount - a.activeCount || b.createdAt - a.createdAt)
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        avatar: r.avatar,
-        roomSalt: r.roomSalt,
-        keyMode: r.keyMode === "passphrase" ? "passphrase" : "pin4",
-        accessScope: this.resolveAccessScope(r),
-        activeCount: r.activeCount,
-        createdAt: r.createdAt,
-      }));
+      .map((r) => this.toPublicSummary(r));
   }
 
   async createRoom(input: {
@@ -141,6 +166,7 @@ export class RoomDirectory extends DurableObject<Env> {
     creatorToken: string;
     keyMode?: "pin4" | "passphrase";
     accessScope?: RoomAccessScope;
+    idleTtlMs?: number;
     networkHash?: string;
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
@@ -153,6 +179,19 @@ export class RoomDirectory extends DurableObject<Env> {
     }
     if (!input.creatorToken || input.creatorToken.trim().length < 8) {
       throw new Error("Missing creator token.");
+    }
+
+    let idleTtlMs = INACTIVE_ROOM_TTL_MS;
+    if (input.idleTtlMs !== undefined) {
+      if (
+        typeof input.idleTtlMs !== "number" ||
+        !Number.isFinite(input.idleTtlMs) ||
+        input.idleTtlMs < MIN_ROOM_IDLE_TTL_MS ||
+        input.idleTtlMs > MAX_ROOM_IDLE_TTL_MS
+      ) {
+        throw new Error("Auto-delete timer must be between 1 minute and 5 hours.");
+      }
+      idleTtlMs = Math.round(input.idleTtlMs);
     }
 
     const accessScope: RoomAccessScope = input.accessScope === "anyone" ? "anyone" : "wifi";
@@ -169,7 +208,7 @@ export class RoomDirectory extends DurableObject<Env> {
       )[0];
       if (oldest) {
         delete map[oldest.id];
-        await this.wipeRoomInstance(oldest.id, "expired");
+        await this.wipeRoomInstance(oldest.id, "expired", this.getStoredRoomTtlMs(oldest));
       }
     }
 
@@ -187,6 +226,7 @@ export class RoomDirectory extends DurableObject<Env> {
       roomSalt: input.roomSalt.toLowerCase(),
       keyMode,
       accessScope,
+      idleTtlMs,
       networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,
@@ -201,16 +241,7 @@ export class RoomDirectory extends DurableObject<Env> {
     await this.ctx.storage.put("rooms", map);
     await this.scheduleNextAlarm(map);
 
-    return {
-      id: record.id,
-      name: record.name,
-      avatar: record.avatar,
-      roomSalt: record.roomSalt,
-      keyMode: record.keyMode,
-      accessScope: record.accessScope,
-      activeCount: record.activeCount,
-      createdAt: record.createdAt,
-    };
+    return this.toPublicSummary(record);
   }
 
   private async authorizeCreator(
@@ -410,16 +441,7 @@ export class RoomDirectory extends DurableObject<Env> {
     return {
       ok: true,
       status: 200,
-      room: {
-        id: room.id,
-        name: room.name,
-        avatar: room.avatar,
-        roomSalt: room.roomSalt,
-        keyMode: room.keyMode === "passphrase" ? "passphrase" : "pin4",
-        accessScope,
-        activeCount: room.activeCount,
-        createdAt: room.createdAt,
-      },
+      room: this.toPublicSummary(room),
     };
   }
 

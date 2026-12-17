@@ -324,7 +324,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
   }
 
-  async wipeRoom(reason: "deleted" | "expired" = "deleted"): Promise<void> {
+  async wipeRoom(reason: "deleted" | "expired" = "deleted", idleTtlMs?: number): Promise<void> {
     const stored = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
     for (const msg of stored) {
       if (msg.fileId) await this.wipeAssociatedFile(msg.fileId);
@@ -334,7 +334,11 @@ export class ClipboardRoom extends DurableObject<Env> {
       if (dm.fileId) await this.wipeAssociatedFile(dm.fileId);
     }
 
-    const encoded = JSON.stringify({ type: "room_deleted", reason });
+    const encoded = JSON.stringify({
+      type: "room_deleted",
+      reason,
+      idleTtlMs: typeof idleTtlMs === "number" ? idleTtlMs : undefined,
+    });
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.send(encoded);
