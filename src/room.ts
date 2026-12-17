@@ -79,6 +79,7 @@ interface SocketAttachment {
   avatar: string;
   pubKeyJwk: Record<string, unknown> | null;
   msgTimestamps: number[];
+  presenceTimestamps?: number[];
 }
 
 const CLIP_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -90,6 +91,7 @@ const MAX_PUBLIC_IMAGE_CHARS = 650_000;
 const MAX_AVATAR_CHARS = 65_536;
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const RATE_LIMIT_MAX_MSGS = 20;
+const PRESENCE_RATE_LIMIT_MAX = 15;
 
 const SAFE_IMAGE_DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 const SAFE_PRESET_AVATAR = /^preset:[a-z0-9_-]{1,24}$/i;
@@ -134,8 +136,71 @@ function isPlaceholderMemberName(name: string): boolean {
 }
 
 export class ClipboardRoom extends DurableObject<Env> {
+  private schemaReady = false;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.ensureSchema();
+      await this.migrateLegacyStorage();
+    });
+  }
+
+  private ensureSchema(): void {
+    if (this.schemaReady) return;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS messages (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT UNIQUE NOT NULL,
+        expires_at INTEGER NOT NULL,
+        data TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_messages_expires ON messages (expires_at);
+      CREATE TABLE IF NOT EXISTS dms (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT UNIQUE NOT NULL,
+        expires_at INTEGER NOT NULL,
+        data TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_dms_expires ON dms (expires_at);
+      CREATE TABLE IF NOT EXISTS viewer_tokens (
+        viewer_id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    this.schemaReady = true;
+  }
+
+  private async migrateLegacyStorage(): Promise<void> {
+    this.ensureSchema();
+    const legacyMsgs = await this.ctx.storage.get<StoredMessage[]>("messages");
+    if (Array.isArray(legacyMsgs)) {
+      for (const msg of legacyMsgs) {
+        if (!msg || typeof msg.id !== "string") continue;
+        this.ctx.storage.sql.exec(
+          "INSERT OR IGNORE INTO messages (id, expires_at, data) VALUES (?, ?, ?)",
+          msg.id,
+          typeof msg.expiresAt === "number" ? msg.expiresAt : Date.now() + CLIP_TTL_MS,
+          JSON.stringify(msg)
+        );
+      }
+      await this.ctx.storage.delete("messages");
+    }
+
+    const legacyDms = await this.ctx.storage.get<StoredDM[]>("dms");
+    if (Array.isArray(legacyDms)) {
+      for (const dm of legacyDms) {
+        if (!dm || typeof dm.id !== "string") continue;
+        this.ctx.storage.sql.exec(
+          "INSERT OR IGNORE INTO dms (id, expires_at, data) VALUES (?, ?, ?)",
+          dm.id,
+          typeof dm.expiresAt === "number" ? dm.expiresAt : Date.now() + CLIP_TTL_MS,
+          JSON.stringify(dm)
+        );
+      }
+      await this.ctx.storage.delete("dms");
+    }
   }
 
   private async wipeAssociatedFile(fileId?: string): Promise<void> {
@@ -148,11 +213,17 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
   }
 
-  private async updateAlarmFrom(messages: StoredMessage[], dms: StoredDM[]): Promise<void> {
-    const expiries = [
-      ...messages.map((m) => m.expiresAt),
-      ...dms.map((d) => d.expiresAt),
-    ];
+  private async refreshNextAlarm(): Promise<void> {
+    this.ensureSchema();
+    const minMsg = this.ctx.storage.sql
+      .exec<{ next_exp: number | null }>("SELECT MIN(expires_at) AS next_exp FROM messages")
+      .one()?.next_exp;
+    const minDm = this.ctx.storage.sql
+      .exec<{ next_exp: number | null }>("SELECT MIN(expires_at) AS next_exp FROM dms")
+      .one()?.next_exp;
+    const expiries = [minMsg, minDm].filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v)
+    );
     if (expiries.length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
@@ -161,57 +232,161 @@ export class ClipboardRoom extends DurableObject<Env> {
   }
 
   private async getActiveMessages(): Promise<StoredMessage[]> {
+    this.ensureSchema();
     const now = Date.now();
-    const stored = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
-    const active: StoredMessage[] = [];
-    for (const msg of stored) {
-      if (msg.expiresAt > now) {
-        active.push(msg);
-      } else if (msg.fileId) {
-        await this.wipeAssociatedFile(msg.fileId);
+    const expiredRows = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM messages WHERE expires_at <= ?", now)
+      .toArray();
+    if (expiredRows.length > 0) {
+      this.ctx.storage.sql.exec("DELETE FROM messages WHERE expires_at <= ?", now);
+      for (const row of expiredRows) {
+        try {
+          const parsed = JSON.parse(row.data) as StoredMessage;
+          if (parsed?.fileId) await this.wipeAssociatedFile(parsed.fileId);
+        } catch {
+          // Ignore malformed JSON
+        }
       }
     }
-    if (active.length !== stored.length) {
-      await this.saveMessages(active);
+
+    const rows = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM messages ORDER BY seq ASC")
+      .toArray();
+    const active: StoredMessage[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.data) as StoredMessage;
+        if (parsed && parsed.expiresAt > now) active.push(parsed);
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+    if (expiredRows.length > 0) {
+      await this.refreshNextAlarm();
     }
     return active;
   }
 
-  private async saveMessages(messages: StoredMessage[]): Promise<void> {
-    if (messages.length === 0) {
-      await this.ctx.storage.delete("messages");
-    } else {
-      await this.ctx.storage.put("messages", messages);
+  private async appendMessage(msg: StoredMessage): Promise<void> {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO messages (id, expires_at, data) VALUES (?, ?, ?)",
+      msg.id,
+      msg.expiresAt,
+      JSON.stringify(msg)
+    );
+    const countRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM messages")
+      .one();
+    const count = countRow?.cnt ?? 0;
+    if (count > MAX_MESSAGES_PER_ROOM) {
+      const excess = count - MAX_MESSAGES_PER_ROOM;
+      const evicted = this.ctx.storage.sql
+        .exec<{ seq: number; data: string }>(
+          "SELECT seq, data FROM messages ORDER BY seq ASC LIMIT ?",
+          excess
+        )
+        .toArray();
+      for (const row of evicted) {
+        this.ctx.storage.sql.exec("DELETE FROM messages WHERE seq = ?", row.seq);
+        try {
+          const parsed = JSON.parse(row.data) as StoredMessage;
+          if (parsed?.fileId) await this.wipeAssociatedFile(parsed.fileId);
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
     }
-    const dms = (await this.ctx.storage.get<StoredDM[]>("dms")) ?? [];
-    await this.updateAlarmFrom(messages, dms);
+    await this.refreshNextAlarm();
+  }
+
+  private updateMessageRow(msg: StoredMessage): void {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      "UPDATE messages SET data = ?, expires_at = ? WHERE id = ?",
+      JSON.stringify(msg),
+      msg.expiresAt,
+      msg.id
+    );
   }
 
   private async getActiveDMs(): Promise<StoredDM[]> {
+    this.ensureSchema();
     const now = Date.now();
-    const stored = (await this.ctx.storage.get<StoredDM[]>("dms")) ?? [];
-    const active: StoredDM[] = [];
-    for (const dm of stored) {
-      if (dm.expiresAt > now) {
-        active.push(dm);
-      } else if (dm.fileId) {
-        await this.wipeAssociatedFile(dm.fileId);
+    const expiredRows = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM dms WHERE expires_at <= ?", now)
+      .toArray();
+    if (expiredRows.length > 0) {
+      this.ctx.storage.sql.exec("DELETE FROM dms WHERE expires_at <= ?", now);
+      for (const row of expiredRows) {
+        try {
+          const parsed = JSON.parse(row.data) as StoredDM;
+          if (parsed?.fileId) await this.wipeAssociatedFile(parsed.fileId);
+        } catch {
+          // Ignore malformed JSON
+        }
       }
     }
-    if (active.length !== stored.length) {
-      await this.saveDMs(active);
+
+    const rows = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM dms ORDER BY seq ASC")
+      .toArray();
+    const active: StoredDM[] = [];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.data) as StoredDM;
+        if (parsed && parsed.expiresAt > now) active.push(parsed);
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+    if (expiredRows.length > 0) {
+      await this.refreshNextAlarm();
     }
     return active;
   }
 
-  private async saveDMs(dms: StoredDM[]): Promise<void> {
-    if (dms.length === 0) {
-      await this.ctx.storage.delete("dms");
-    } else {
-      await this.ctx.storage.put("dms", dms);
+  private async appendDM(dm: StoredDM): Promise<void> {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO dms (id, expires_at, data) VALUES (?, ?, ?)",
+      dm.id,
+      dm.expiresAt,
+      JSON.stringify(dm)
+    );
+    const countRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM dms")
+      .one();
+    const count = countRow?.cnt ?? 0;
+    if (count > MAX_DMS_PER_ROOM) {
+      const excess = count - MAX_DMS_PER_ROOM;
+      const evicted = this.ctx.storage.sql
+        .exec<{ seq: number; data: string }>(
+          "SELECT seq, data FROM dms ORDER BY seq ASC LIMIT ?",
+          excess
+        )
+        .toArray();
+      for (const row of evicted) {
+        this.ctx.storage.sql.exec("DELETE FROM dms WHERE seq = ?", row.seq);
+        try {
+          const parsed = JSON.parse(row.data) as StoredDM;
+          if (parsed?.fileId) await this.wipeAssociatedFile(parsed.fileId);
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
     }
-    const messages = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
-    await this.updateAlarmFrom(messages, dms);
+    await this.refreshNextAlarm();
+  }
+
+  private updateDMRow(dm: StoredDM): void {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      "UPDATE dms SET data = ?, expires_at = ? WHERE id = ?",
+      JSON.stringify(dm),
+      dm.expiresAt,
+      dm.id
+    );
   }
 
   private toClientMessage(msg: StoredMessage) {
@@ -331,13 +506,28 @@ export class ClipboardRoom extends DurableObject<Env> {
   }
 
   async wipeRoom(reason: "deleted" | "expired" = "deleted", idleTtlMs?: number): Promise<void> {
-    const stored = (await this.ctx.storage.get<StoredMessage[]>("messages")) ?? [];
-    for (const msg of stored) {
-      if (msg.fileId) await this.wipeAssociatedFile(msg.fileId);
+    this.ensureSchema();
+    const msgRows = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM messages")
+      .toArray();
+    for (const row of msgRows) {
+      try {
+        const msg = JSON.parse(row.data) as StoredMessage;
+        if (msg?.fileId) await this.wipeAssociatedFile(msg.fileId);
+      } catch {
+        // Ignore malformed JSON
+      }
     }
-    const storedDMs = (await this.ctx.storage.get<StoredDM[]>("dms")) ?? [];
-    for (const dm of storedDMs) {
-      if (dm.fileId) await this.wipeAssociatedFile(dm.fileId);
+    const dmRows = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM dms")
+      .toArray();
+    for (const row of dmRows) {
+      try {
+        const dm = JSON.parse(row.data) as StoredDM;
+        if (dm?.fileId) await this.wipeAssociatedFile(dm.fileId);
+      } catch {
+        // Ignore malformed JSON
+      }
     }
 
     const encoded = JSON.stringify({
@@ -356,6 +546,8 @@ export class ClipboardRoom extends DurableObject<Env> {
 
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
+    this.schemaReady = false;
+    this.ensureSchema();
   }
 
   private broadcast(message: unknown, exclude?: WebSocket | Set<WebSocket>): void {
@@ -547,9 +739,44 @@ export class ClipboardRoom extends DurableObject<Env> {
       return new Response("Expected WebSocket", { status: 426 });
     }
 
+    this.ensureSchema();
     const url = new URL(request.url);
     const rawViewer = (url.searchParams.get("viewerId") || "").trim();
+    const rawViewerToken = (url.searchParams.get("viewerToken") || "").trim();
     const viewerId = /^[a-z0-9-]{8,64}$/i.test(rawViewer) ? rawViewer : crypto.randomUUID();
+
+    const existingTokenRow = this.ctx.storage.sql
+      .exec<{ token_hash: string }>(
+        "SELECT token_hash FROM viewer_tokens WHERE viewer_id = ?",
+        viewerId
+      )
+      .toArray()[0];
+
+    if (rawViewerToken) {
+      if (rawViewerToken.length < 16 || rawViewerToken.length > 128) {
+        return new Response("Invalid viewer authentication token.", { status: 400 });
+      }
+      const candidateHash = await sha256Hex(`vt:${rawViewerToken}`);
+      if (existingTokenRow) {
+        if (!constantTimeEqual(existingTokenRow.token_hash, candidateHash)) {
+          return new Response("Session identity mismatch.", { status: 403 });
+        }
+        this.ctx.storage.sql.exec(
+          "UPDATE viewer_tokens SET updated_at = ? WHERE viewer_id = ?",
+          Date.now(),
+          viewerId
+        );
+      } else {
+        this.ctx.storage.sql.exec(
+          "INSERT INTO viewer_tokens (viewer_id, token_hash, updated_at) VALUES (?, ?, ?)",
+          viewerId,
+          candidateHash,
+          Date.now()
+        );
+      }
+    } else if (existingTokenRow) {
+      return new Response("Authentication token required for this identity.", { status: 403 });
+    }
 
     const privateRoomId = request.headers.get("X-Private-Room-Id");
     if (privateRoomId) {
@@ -570,6 +797,7 @@ export class ClipboardRoom extends DurableObject<Env> {
       avatar: "",
       pubKeyJwk: null,
       msgTimestamps: [],
+      presenceTimestamps: [],
     };
     server.serializeAttachment(attachment);
 
@@ -590,7 +818,8 @@ export class ClipboardRoom extends DurableObject<Env> {
       devices,
     });
 
-    await this.broadcastPresence(server);
+    this.broadcast({ type: "presence", devices, members }, server);
+    await this.syncDirectoryCount(devices);
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -633,6 +862,16 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
 
     if (data.type === "presence_update") {
+      attachment.presenceTimestamps = (attachment.presenceTimestamps || []).filter(
+        (ts) => now - ts < RATE_LIMIT_WINDOW_MS
+      );
+      if (attachment.presenceTimestamps.length >= PRESENCE_RATE_LIMIT_MAX) {
+        this.safeSend(ws, { type: "error", message: "Too many profile updates—slow down." });
+        return;
+      }
+      attachment.presenceTimestamps.push(now);
+      ws.serializeAttachment(attachment);
+
       const requestedName =
         typeof data.name === "string" ? data.name.trim().slice(0, 28) : attachment.name;
       const requestedAvatar =
@@ -683,37 +922,37 @@ export class ClipboardRoom extends DurableObject<Env> {
       const nextName = isPlaceholderMemberName(attachment.name) ? "" : attachment.name;
       const nextAvatar = attachment.avatar;
       if (nextName || nextAvatar) {
-        let msgChanged = false;
         for (const msg of messages) {
           if (msg.encrypted || msg.senderId !== attachment.viewerId) continue;
+          let thisChanged = false;
           if (nextName && msg.senderName !== nextName) {
             msg.senderName = nextName;
-            msgChanged = true;
+            thisChanged = true;
           }
           if (nextAvatar && msg.senderAvatar !== nextAvatar) {
             msg.senderAvatar = nextAvatar;
-            msgChanged = true;
+            thisChanged = true;
           }
-        }
-        if (msgChanged) {
-          await this.saveMessages(messages);
+          if (thisChanged) {
+            this.updateMessageRow(msg);
+          }
         }
 
         const dms = await this.getActiveDMs();
-        let dmChanged = false;
         for (const dm of dms) {
           if (dm.senderId !== attachment.viewerId) continue;
+          let thisChanged = false;
           if (nextName && dm.senderName !== nextName) {
             dm.senderName = nextName;
-            dmChanged = true;
+            thisChanged = true;
           }
           if (nextAvatar && dm.senderAvatar !== nextAvatar) {
             dm.senderAvatar = nextAvatar;
-            dmChanged = true;
+            thisChanged = true;
           }
-        }
-        if (dmChanged) {
-          await this.saveDMs(dms);
+          if (thisChanged) {
+            this.updateDMRow(dm);
+          }
         }
       }
 
@@ -879,15 +1118,7 @@ export class ClipboardRoom extends DurableObject<Env> {
         };
       }
 
-      const messages = await this.getActiveMessages();
-      messages.push(msg);
-      if (messages.length > MAX_MESSAGES_PER_ROOM) {
-        const evicted = messages.splice(0, messages.length - MAX_MESSAGES_PER_ROOM);
-        for (const old of evicted) {
-          if (old.fileId) await this.wipeAssociatedFile(old.fileId);
-        }
-      }
-      await this.saveMessages(messages);
+      await this.appendMessage(msg);
       await this.touchDirectoryActivity();
 
       this.broadcast({ type: "message", message: this.toClientMessage(msg) });
@@ -940,15 +1171,7 @@ export class ClipboardRoom extends DurableObject<Env> {
         expiresAt: now + CLIP_TTL_MS,
       };
 
-      const dms = await this.getActiveDMs();
-      dms.push(dm);
-      if (dms.length > MAX_DMS_PER_ROOM) {
-        const evicted = dms.splice(0, dms.length - MAX_DMS_PER_ROOM);
-        for (const old of evicted) {
-          if (old.fileId) await this.wipeAssociatedFile(old.fileId);
-        }
-      }
-      await this.saveDMs(dms);
+      await this.appendDM(dm);
       await this.touchDirectoryActivity();
 
       this.sendToViewers([dm.senderId, dm.recipientId], {
@@ -986,7 +1209,7 @@ export class ClipboardRoom extends DurableObject<Env> {
       target.replyTo = undefined;
       target.deleted = true;
       target.deletedAt = now;
-      await this.saveMessages(messages);
+      this.updateMessageRow(target);
 
       this.broadcast({
         type: "unsent",
@@ -1022,7 +1245,7 @@ export class ClipboardRoom extends DurableObject<Env> {
       target.fileId = undefined;
       target.deleted = true;
       target.deletedAt = now;
-      await this.saveDMs(dms);
+      this.updateDMRow(target);
 
       this.sendToViewers([target.senderId, target.recipientId], {
         type: "dm_unsent",

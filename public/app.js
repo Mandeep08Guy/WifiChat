@@ -30,6 +30,33 @@ const SAFE_DATA_IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+
 const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
 const CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks
 
+function sanitizeFileMeta(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const fileId = typeof raw.fileId === "string" ? raw.fileId.trim() : "";
+  const totalChunks = Number(raw.totalChunks);
+  const fileSize = Number(raw.fileSize);
+  if (
+    !/^[a-f0-9-]{36}$/i.test(fileId) ||
+    !Number.isInteger(totalChunks) ||
+    totalChunks < 1 ||
+    totalChunks > 256 ||
+    !Number.isFinite(fileSize) ||
+    fileSize <= 0 ||
+    fileSize > MAX_FILE_BYTES
+  ) {
+    return null;
+  }
+  const rawName = typeof raw.fileName === "string" ? raw.fileName : "file";
+  const fileName =
+    rawName.replace(/[\u0000-\u001f/\\]/g, "_").trim().slice(0, 180) || "file";
+  const rawMime = typeof raw.mimeType === "string" ? raw.mimeType.trim() : "";
+  const mimeType =
+    /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(rawMime) && rawMime.length <= 120
+      ? rawMime
+      : "application/octet-stream";
+  return { fileId, fileName, mimeType, fileSize, totalChunks };
+}
+
 function getOrCreateSessionHex(storageKey) {
   let val = sessionStorage.getItem(storageKey);
   if (!val) {
@@ -146,6 +173,7 @@ const initialClientId = getOrCreateClientId();
 
 const state = {
   clientId: initialClientId,
+  viewerToken: getOrCreateSessionHex("wifidrop_viewer_token"),
   senderToken: getOrCreateSessionHex("wifidrop_sender_token"),
   creatorToken: getOrCreateLocalHex("wifidrop_creator_token"),
   createdRooms: loadCreatedRoomIds(),
@@ -1168,6 +1196,7 @@ async function resolveStoredDm(stored) {
         : stored.senderAvatar || "preset:owl",
       false
     );
+    const safeFile = sanitizeFileMeta(dec.fileMeta);
     return {
       ...stored,
       isMine,
@@ -1177,13 +1206,13 @@ async function resolveStoredDm(stored) {
       displayKind:
         dec.kind === "image" && safeImage
           ? "image"
-          : dec.kind === "file" && dec.fileMeta
+          : dec.kind === "file" && safeFile
           ? "file"
           : "text",
       displayText: typeof dec.text === "string" ? dec.text : "",
       displayImage: safeImage,
-      displayFile: dec.fileMeta || null,
-      displayMentions: Array.isArray(dec.mentions) ? dec.mentions : [],
+      displayFile: safeFile,
+      displayMentions: Array.isArray(dec.mentions) ? dec.mentions.slice(0, 12) : [],
       displayReplyTo: normalizeReplyRef(dec.replyTo),
       displaySender: id.name,
       displayAvatar: id.avatar,
@@ -2235,7 +2264,9 @@ function connectSocket() {
   updateRoomHeader();
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const viewerParam = `&viewerId=${encodeURIComponent(state.clientId)}`;
+  const viewerParam = `&viewerId=${encodeURIComponent(
+    state.clientId
+  )}&viewerToken=${encodeURIComponent(state.viewerToken)}`;
   let wsUrl;
   if (state.mode === "public") {
     wsUrl = `${proto}//${location.host}/api/ws?mode=public${viewerParam}`;
@@ -2549,15 +2580,21 @@ async function resolveStoredMessage(stored) {
       stored.senderAvatar || "preset:fox",
       false
     );
+    const safeFile = sanitizeFileMeta(stored.fileMeta);
     return {
       ...stored,
       isMine,
       deleted: false,
-      displayKind: stored.kind || "text",
+      displayKind:
+        stored.kind === "image" && stored.imageData
+          ? "image"
+          : stored.kind === "file" && safeFile
+          ? "file"
+          : "text",
       displayText: stored.payload || "",
       displayImage: stored.imageData || "",
-      displayFile: stored.fileMeta || null,
-      displayMentions: Array.isArray(stored.mentions) ? stored.mentions : [],
+      displayFile: safeFile,
+      displayMentions: Array.isArray(stored.mentions) ? stored.mentions.slice(0, 12) : [],
       displayReplyTo: normalizeReplyRef(stored.replyTo),
       displaySender: id.name,
       displayAvatar: id.avatar,
@@ -2591,6 +2628,7 @@ async function resolveStoredMessage(stored) {
       typeof dec.senderAvatar === "string" ? dec.senderAvatar : "preset:owl",
       false
     );
+    const safeFile = sanitizeFileMeta(dec.fileMeta);
     return {
       ...stored,
       isMine,
@@ -2598,13 +2636,13 @@ async function resolveStoredMessage(stored) {
       displayKind:
         dec.kind === "image" && safeImage
           ? "image"
-          : dec.kind === "file" && dec.fileMeta
+          : dec.kind === "file" && safeFile
           ? "file"
           : "text",
       displayText: typeof dec.text === "string" ? dec.text : "",
       displayImage: safeImage,
-      displayFile: dec.fileMeta || null,
-      displayMentions: Array.isArray(dec.mentions) ? dec.mentions : [],
+      displayFile: safeFile,
+      displayMentions: Array.isArray(dec.mentions) ? dec.mentions.slice(0, 12) : [],
       displayReplyTo: normalizeReplyRef(dec.replyTo),
       displaySender: id.name,
       displayAvatar: id.avatar,
@@ -2832,14 +2870,20 @@ function buildActionButtons(msg, copyActionHandler, copyTitle, isDm = false) {
 }
 
 async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
+  const safeMeta = sanitizeFileMeta(fileMeta);
+  if (!safeMeta) {
+    showToast("Invalid or unsafe file attachment metadata.");
+    return null;
+  }
+
   const isPrivate = state.mode === "private" && state.activePrivateRoom;
   const origText = buttonEl.textContent;
   buttonEl.disabled = true;
 
   try {
     const chunks = [];
-    for (let i = 0; i < fileMeta.totalChunks; i++) {
-      buttonEl.textContent = `${Math.round(((i + 1) / fileMeta.totalChunks) * 100)}%`;
+    for (let i = 0; i < safeMeta.totalChunks; i++) {
+      buttonEl.textContent = `${Math.round(((i + 1) / safeMeta.totalChunks) * 100)}%`;
       const headers = {
         "X-Mode": isPrivate ? "private" : "public",
       };
@@ -2851,7 +2895,7 @@ async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
         headers["X-DM-Pair"] = dmContext.dmPair;
       }
 
-      const res = await fetch(`/api/files/${fileMeta.fileId}/chunk/${i}`, { headers });
+      const res = await fetch(`/api/files/${safeMeta.fileId}/chunk/${i}`, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || "File is no longer available.");
@@ -2866,7 +2910,7 @@ async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
       chunks.push(buf);
     }
 
-    return new Blob(chunks, { type: fileMeta.mimeType || "application/octet-stream" });
+    return new Blob(chunks, { type: safeMeta.mimeType });
   } catch (err) {
     showToast(err instanceof Error ? err.message : "Download failed.");
     return null;

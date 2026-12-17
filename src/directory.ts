@@ -19,6 +19,7 @@ export interface PublicRoomSummary {
 interface StoredRoomRecord extends PublicRoomSummary {
   authHash: string;
   creatorHash: string;
+  creatorIpHash?: string;
   networkHash?: string;
   listed: boolean;
   lastActiveAt: number;
@@ -31,13 +32,33 @@ interface AttemptTracker {
   lastAttemptAt: number;
 }
 
+interface RateWindow {
+  count: number;
+  resetAt: number;
+}
+
 export const INACTIVE_ROOM_TTL_MS = 15 * 60 * 1000; // Default 15 minutes inactive auto-delete
 export const MIN_ROOM_IDLE_TTL_MS = 60 * 1000; // 1 minute minimum custom duration
 export const MAX_ROOM_IDLE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours maximum duration
 const ABANDONED_TAB_TTL_MS = 60 * 60 * 1000; // 1 hour minimum when open tabs sit idle
 const MAX_ACTIVE_ROOMS = 80;
+const MAX_CONCURRENT_ROOMS_PER_IP = 12;
+const ROOM_CREATE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_ROOMS_PER_IP_WINDOW = 30;
+const UPLOAD_RATE_WINDOW_MS = 10 * 60 * 1000;
+const MAX_UPLOADS_PER_IP_WINDOW = 60;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
+const SAFE_PRESET_AVATAR = /^preset:[a-z0-9_-]{1,24}$/i;
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i;
+const ROOM_KEY_PREFIX = "room:";
+
+function sanitizeRoomAvatar(raw: string): string {
+  const trimmed = raw.trim();
+  if (SAFE_PRESET_AVATAR.test(trimmed)) return trimmed.slice(0, 32);
+  if (trimmed.length <= 65_536 && SAFE_DATA_IMAGE.test(trimmed)) return trimmed;
+  return "preset:fox";
+}
 
 async function sha256Hex(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
@@ -57,6 +78,8 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 export class RoomDirectory extends DurableObject<Env> {
+  private lastAuxiliaryPruneAt = 0;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
   }
@@ -124,24 +147,120 @@ export class RoomDirectory extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(nextExpiry);
   }
 
-  private async getRoomsMap(): Promise<Record<string, StoredRoomRecord>> {
+  private async consumeRateLimit(
+    key: string,
+    limit: number,
+    windowMs: number
+  ): Promise<{ ok: boolean; remaining: number }> {
     const now = Date.now();
-    const map = (await this.ctx.storage.get<Record<string, StoredRoomRecord>>("rooms")) ?? {};
+    const existing = await this.ctx.storage.get<RateWindow>(key);
+    if (!existing || now >= existing.resetAt) {
+      await this.ctx.storage.put(key, { count: 1, resetAt: now + windowMs });
+      return { ok: true, remaining: Math.max(0, limit - 1) };
+    }
+    if (existing.count >= limit) {
+      return { ok: false, remaining: 0 };
+    }
+    await this.ctx.storage.put(key, { count: existing.count + 1, resetAt: existing.resetAt });
+    return { ok: true, remaining: Math.max(0, limit - existing.count - 1) };
+  }
+
+  private async pruneAuxiliaryKeys(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.lastAuxiliaryPruneAt < 60_000) {
+      return;
+    }
+    this.lastAuxiliaryPruneAt = now;
+
+    const attEntries = await this.ctx.storage.list<AttemptTracker>({ prefix: "att:" });
+    const expiredKeys: string[] = [];
+    for (const [key, tracker] of attEntries) {
+      const expiresAt = Math.max(tracker.lockedUntil || 0, (tracker.lastAttemptAt || 0) + LOCKOUT_MS);
+      if (now >= expiresAt) {
+        expiredKeys.push(key);
+      }
+    }
+
+    const rateEntries = await this.ctx.storage.list<RateWindow>({ prefix: "rate:" });
+    for (const [key, win] of rateEntries) {
+      if (!win || now >= (win.resetAt || 0)) {
+        expiredKeys.push(key);
+      }
+    }
+
+    for (let i = 0; i < expiredKeys.length; i += 128) {
+      await this.ctx.storage.delete(expiredKeys.slice(i, i + 128));
+    }
+  }
+
+  private async getRoomsMap(pruneAux = false): Promise<Record<string, StoredRoomRecord>> {
+    const now = Date.now();
+    const map: Record<string, StoredRoomRecord> = {};
     let changed = false;
 
-    for (const [id, room] of Object.entries(map)) {
-      if (now >= this.getRoomExpiry(room)) {
-        delete map[id];
+    const legacyMap = await this.ctx.storage.get<Record<string, StoredRoomRecord>>("rooms");
+    if (legacyMap && typeof legacyMap === "object") {
+      const toPersist: Record<string, StoredRoomRecord> = {};
+      for (const [id, room] of Object.entries(legacyMap)) {
+        if (!room || typeof room !== "object") continue;
+        if (now >= this.getRoomExpiry(room)) {
+          await this.wipeRoomInstance(id, "expired", this.getStoredRoomTtlMs(room));
+          changed = true;
+        } else {
+          toPersist[`${ROOM_KEY_PREFIX}${id}`] = room;
+        }
+      }
+      const entries = Object.entries(toPersist);
+      for (let i = 0; i < entries.length; i += 128) {
+        await this.ctx.storage.put(Object.fromEntries(entries.slice(i, i + 128)));
+      }
+      await this.ctx.storage.delete("rooms");
+      changed = true;
+    }
+
+    const stored = await this.ctx.storage.list<StoredRoomRecord>({ prefix: ROOM_KEY_PREFIX });
+    const expiredStorageKeys: string[] = [];
+    for (const [key, room] of stored) {
+      const roomId = room?.id || key.slice(ROOM_KEY_PREFIX.length);
+      if (!room || now >= this.getRoomExpiry(room)) {
+        expiredStorageKeys.push(key);
         changed = true;
-        await this.wipeRoomInstance(id, "expired", this.getStoredRoomTtlMs(room));
+        await this.wipeRoomInstance(roomId, "expired", this.getStoredRoomTtlMs(room || {}));
+      } else {
+        map[roomId] = room;
+      }
+    }
+
+    if (expiredStorageKeys.length > 0) {
+      for (let i = 0; i < expiredStorageKeys.length; i += 128) {
+        await this.ctx.storage.delete(expiredStorageKeys.slice(i, i + 128));
       }
     }
 
     if (changed) {
-      await this.ctx.storage.put("rooms", map);
       await this.scheduleNextAlarm(map);
     }
+    if (pruneAux || changed) {
+      await this.pruneAuxiliaryKeys(pruneAux);
+    }
     return map;
+  }
+
+  async checkFileUploadRate(ipHash: string): Promise<{ ok: boolean; error?: string }> {
+    const clean = ipHash.trim().toLowerCase();
+    if (!clean) return { ok: true };
+    const rate = await this.consumeRateLimit(
+      `rate:upload:${clean}`,
+      MAX_UPLOADS_PER_IP_WINDOW,
+      UPLOAD_RATE_WINDOW_MS
+    );
+    if (!rate.ok) {
+      return {
+        ok: false,
+        error: "Rate limit reached for file uploads. Please wait a few minutes.",
+      };
+    }
+    return { ok: true };
   }
 
   async listRooms(viewerNetworkHash = ""): Promise<PublicRoomSummary[]> {
@@ -164,6 +283,7 @@ export class RoomDirectory extends DurableObject<Env> {
     roomSalt: string;
     authVerifier: string;
     creatorToken: string;
+    creatorIpHash?: string;
     keyMode?: "pin4" | "passphrase";
     accessScope?: RoomAccessScope;
     idleTtlMs?: number;
@@ -202,14 +322,34 @@ export class RoomDirectory extends DurableObject<Env> {
 
     const map = await this.getRoomsMap();
     const entries = Object.values(map);
-    if (entries.length >= MAX_ACTIVE_ROOMS) {
-      const oldest = entries.sort(
-        (a, b) => a.activeCount - b.activeCount || a.lastActiveAt - b.lastActiveAt
-      )[0];
-      if (oldest) {
-        delete map[oldest.id];
-        await this.wipeRoomInstance(oldest.id, "expired", this.getStoredRoomTtlMs(oldest));
+    const creatorIpHash =
+      typeof input.creatorIpHash === "string" ? input.creatorIpHash.trim().toLowerCase() : "";
+    if (creatorIpHash) {
+      const concurrent = entries.filter((r) => r.creatorIpHash === creatorIpHash).length;
+      if (concurrent >= MAX_CONCURRENT_ROOMS_PER_IP) {
+        throw new Error("Too many active rooms created from your network. Delete an old room first.");
       }
+      const rate = await this.consumeRateLimit(
+        `rate:create:${creatorIpHash}`,
+        MAX_ROOMS_PER_IP_WINDOW,
+        ROOM_CREATE_WINDOW_MS
+      );
+      if (!rate.ok) {
+        throw new Error("Rate limit reached for creating rooms. Please wait a few minutes.");
+      }
+    }
+
+    if (entries.length >= MAX_ACTIVE_ROOMS) {
+      const idleRooms = entries
+        .filter((r) => r.activeCount === 0)
+        .sort((a, b) => a.lastActiveAt - b.lastActiveAt);
+      const oldest = idleRooms[0];
+      if (!oldest) {
+        throw new Error("Too many active rooms right now. Please try again shortly.");
+      }
+      await this.ctx.storage.delete(`${ROOM_KEY_PREFIX}${oldest.id}`);
+      delete map[oldest.id];
+      await this.wipeRoomInstance(oldest.id, "expired", this.getStoredRoomTtlMs(oldest));
     }
 
     const now = Date.now();
@@ -222,7 +362,7 @@ export class RoomDirectory extends DurableObject<Env> {
     const record: StoredRoomRecord = {
       id,
       name,
-      avatar: input.avatar.slice(0, 65_536),
+      avatar: sanitizeRoomAvatar(input.avatar),
       roomSalt: input.roomSalt.toLowerCase(),
       keyMode,
       accessScope,
@@ -230,6 +370,7 @@ export class RoomDirectory extends DurableObject<Env> {
       networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,
+      creatorIpHash: creatorIpHash || undefined,
       listed: input.listed !== false,
       activeCount: 0,
       createdAt: now,
@@ -238,7 +379,7 @@ export class RoomDirectory extends DurableObject<Env> {
     };
 
     map[id] = record;
-    await this.ctx.storage.put("rooms", map);
+    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${id}`, record);
     await this.scheduleNextAlarm(map);
 
     return this.toPublicSummary(record);
@@ -278,7 +419,12 @@ export class RoomDirectory extends DurableObject<Env> {
 
     const map = await this.getRoomsMap();
     delete map[roomId];
-    await this.ctx.storage.put("rooms", map);
+    await this.ctx.storage.delete(`${ROOM_KEY_PREFIX}${roomId}`);
+    const roomAttempts = await this.ctx.storage.list({ prefix: `att:${roomId}:` });
+    const attKeys = [...roomAttempts.keys()];
+    for (let i = 0; i < attKeys.length; i += 128) {
+      await this.ctx.storage.delete(attKeys.slice(i, i + 128));
+    }
     await this.scheduleNextAlarm(map);
     await this.wipeRoomInstance(roomId, "deleted");
     return { ok: true, status: 200 };
@@ -460,7 +606,7 @@ export class RoomDirectory extends DurableObject<Env> {
       room.emptySince = now;
     }
 
-    await this.ctx.storage.put("rooms", map);
+    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, room);
     await this.scheduleNextAlarm(map);
   }
 
@@ -469,11 +615,11 @@ export class RoomDirectory extends DurableObject<Env> {
     const room = map[roomId];
     if (!room) return;
     room.lastActiveAt = Date.now();
-    await this.ctx.storage.put("rooms", map);
+    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, room);
     await this.scheduleNextAlarm(map);
   }
 
   async alarm(): Promise<void> {
-    await this.getRoomsMap();
+    await this.getRoomsMap(true);
   }
 }

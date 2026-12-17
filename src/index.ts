@@ -25,6 +25,7 @@ const SECURITY_HEADERS: Record<string, string> = {
     "img-src 'self' data: blob:",
     "media-src 'self' data: blob:",
     "connect-src 'self' ws: wss:",
+    "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -123,9 +124,31 @@ async function resolveScope(
   return { ok: false, status: 400, error: "Invalid mode." };
 }
 
+function isAllowedOrigin(request: Request, url: URL): boolean {
+  const originHeader = request.headers.get("Origin");
+  if (originHeader === null) return true;
+  const trimmed = originHeader.trim();
+  if (!trimmed || trimmed === "null") return false;
+  try {
+    return new URL(trimmed).origin === url.origin;
+  } catch {
+    return false;
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (
+      url.pathname.startsWith("/api/") &&
+      ["POST", "PUT", "DELETE", "PATCH"].includes(request.method) &&
+      !isAllowedOrigin(request, url)
+    ) {
+      return withSecurityHeaders(
+        Response.json({ error: "Cross-origin request forbidden." }, { status: 403 })
+      );
+    }
 
     if (url.pathname === "/api/status") {
       return withSecurityHeaders(
@@ -152,6 +175,9 @@ export default {
       }
 
       try {
+        const ip = getClientIP(request);
+        const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+        const creatorIpHash = await sha256Hex(`${salt}:create:${ip}`);
         const networkHash = await getWifiNetworkHash(env, request);
         const directory = getDirectoryStub(env);
         const room = await directory.createRoom({
@@ -169,12 +195,14 @@ export default {
                 : NaN
               : undefined,
           networkHash,
+          creatorIpHash,
           listed: true,
         });
         return withSecurityHeaders(Response.json({ room }, { status: 201 }));
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unable to create room.";
-        return withSecurityHeaders(Response.json({ error: message }, { status: 400 }));
+        const status = /rate limit|too many/i.test(message) ? 429 : 400;
+        return withSecurityHeaders(Response.json({ error: message }, { status }));
       }
     }
 
@@ -310,13 +338,22 @@ export default {
         return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
       }
 
+      const ip = getClientIP(request);
+      const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
+      const directory = getDirectoryStub(env);
+      const uploadIpHash = await sha256Hex(`${salt}:upload:${ip}`);
+      const uploadRate = await directory.checkFileUploadRate(uploadIpHash);
+      if (!uploadRate.ok) {
+        return withSecurityHeaders(
+          Response.json({ error: uploadRate.error || "Too many uploads." }, { status: 429 })
+        );
+      }
+
       const networkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
       let requiredFileNetworkHash: string | undefined;
       if (mode === "private") {
-        const ip = getClientIP(request);
-        const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
         const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
-        const check = await getDirectoryStub(env).verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
+        const check = await directory.verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
         if (!check.ok) {
           return withSecurityHeaders(Response.json({ error: check.message || "Unauthorized" }, { status: check.status }));
         }
@@ -423,8 +460,11 @@ export default {
     }
 
     if (url.pathname === "/api/ws") {
+      if (!isAllowedOrigin(request, url)) {
+        return withSecurityHeaders(new Response("Cross-origin WebSocket forbidden", { status: 403 }));
+      }
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-        return new Response("Expected WebSocket upgrade", { status: 426 });
+        return withSecurityHeaders(new Response("Expected WebSocket upgrade", { status: 426 }));
       }
 
       const mode = url.searchParams.get("mode");
@@ -435,7 +475,10 @@ export default {
         const ipHash = await sha256Hex(`${salt}:public:${ip}`);
         const roomKey = `pub:${ipHash}`;
         const id = env.CLIPBOARD_ROOM.idFromName(roomKey);
-        return env.CLIPBOARD_ROOM.get(id).fetch(request);
+        const headers = new Headers(request.headers);
+        headers.delete("X-Private-Room-Id");
+        const forwarded = new Request(request.url, { headers, method: request.method });
+        return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
       }
 
       if (mode === "private") {
@@ -443,7 +486,7 @@ export default {
         const authVerifier = (url.searchParams.get("auth") || "").trim();
 
         if (!/^[a-f0-9-]{36}$/i.test(roomId) || !/^[a-f0-9]{64}$/i.test(authVerifier)) {
-          return new Response("Invalid private room credentials", { status: 400 });
+          return withSecurityHeaders(new Response("Invalid private room credentials", { status: 400 }));
         }
 
         const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
@@ -452,7 +495,7 @@ export default {
         const result = await directory.verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
 
         if (!result.ok) {
-          return new Response(result.message || "Unauthorized", { status: result.status });
+          return withSecurityHeaders(new Response(result.message || "Unauthorized", { status: result.status }));
         }
 
         const roomKey = `priv:${roomId}`;
@@ -463,7 +506,7 @@ export default {
         return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
       }
 
-      return new Response("Invalid mode", { status: 400 });
+      return withSecurityHeaders(new Response("Invalid mode", { status: 400 }));
     }
 
     const assetResponse = await env.ASSETS.fetch(request);

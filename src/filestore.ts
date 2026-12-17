@@ -117,6 +117,17 @@ export class FileStore extends DurableObject<Env> {
       return { ok: false, status: 400, error: "Invalid chunk size." };
     }
 
+    const row = this.ctx.storage.sql
+      .exec<{ otherBytes: number }>(
+        "SELECT COALESCE(SUM(CASE WHEN idx != ? THEN LENGTH(data) ELSE 0 END), 0) AS otherBytes FROM chunks",
+        index
+      )
+      .one();
+    const maxAllowedBytes = Math.min(MAX_FILE_BYTES, meta.totalBytes) + meta.totalChunks * 64;
+    if ((row?.otherBytes ?? 0) + bytes.byteLength > maxAllowedBytes) {
+      return { ok: false, status: 413, error: "File exceeds declared upload size limit." };
+    }
+
     this.ctx.storage.sql.exec(
       "INSERT OR REPLACE INTO chunks (idx, data) VALUES (?, ?)",
       index,
