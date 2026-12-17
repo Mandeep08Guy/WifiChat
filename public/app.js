@@ -156,7 +156,6 @@ const state = {
   activeRooms: [],
   roomSearchQuery: "",
   kickedMembers: [],
-  kickedMembersLoading: false,
   unlockedRooms: new Map(),
   pendingJoinRoom: null,
   createKeyMode: "pin4",
@@ -1521,34 +1520,18 @@ function isCurrentRoomCreator() {
 
 function renderKickedMembersSection() {
   if (!els.kickedMembersSection || !els.kickedMembersList) return;
-  const showAdminSection = isCurrentRoomCreator();
+  const kicked = Array.isArray(state.kickedMembers) ? state.kickedMembers : [];
+  const showAdminSection = isCurrentRoomCreator() && kicked.length > 0;
   els.kickedMembersSection.classList.toggle("hidden", !showAdminSection);
   if (!showAdminSection) {
     els.kickedMembersList.innerHTML = "";
     return;
   }
 
-  const kicked = Array.isArray(state.kickedMembers) ? state.kickedMembers : [];
   if (els.kickedCountBadge) {
     els.kickedCountBadge.textContent = String(kicked.length);
   }
   els.kickedMembersList.innerHTML = "";
-
-  if (state.kickedMembersLoading && kicked.length === 0) {
-    const loading = document.createElement("div");
-    loading.className = "empty-list-note compact";
-    loading.textContent = "Loading kicked members...";
-    els.kickedMembersList.appendChild(loading);
-    return;
-  }
-
-  if (kicked.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty-list-note compact";
-    empty.textContent = "No kicked members";
-    els.kickedMembersList.appendChild(empty);
-    return;
-  }
 
   for (const member of kicked) {
     const row = document.createElement("div");
@@ -1604,13 +1587,7 @@ async function fetchKickedMembers(roomIdOverride = null) {
     !state.creatorToken
   ) {
     state.kickedMembers = [];
-    state.kickedMembersLoading = false;
     return;
-  }
-
-  state.kickedMembersLoading = true;
-  if (!els.membersModal.classList.contains("hidden")) {
-    renderKickedMembersSection();
   }
 
   try {
@@ -1627,12 +1604,13 @@ async function fetchKickedMembers(roomIdOverride = null) {
   } catch {
     // Keep prior kicked list on transient error
   } finally {
-    if (state.mode === "private" && state.activePrivateRoom?.id === roomId) {
-      state.kickedMembersLoading = false;
-      if (!els.membersModal.classList.contains("hidden")) {
-        renderKickedMembersSection();
-        repositionActivePopover();
-      }
+    if (
+      state.mode === "private" &&
+      state.activePrivateRoom?.id === roomId &&
+      !els.membersModal.classList.contains("hidden")
+    ) {
+      renderKickedMembersSection();
+      repositionActivePopover();
     }
   }
 }
@@ -4258,7 +4236,6 @@ function enterPrivateRoom(room) {
   state.mode = "private";
   state.activePrivateRoom = room;
   state.kickedMembers = [];
-  state.kickedMembersLoading = false;
   state.dmPeer = null;
   state.dms = [];
   state.messages = [];
@@ -4279,7 +4256,6 @@ function returnToPublicChat() {
   state.mode = "public";
   state.activePrivateRoom = null;
   state.kickedMembers = [];
-  state.kickedMembersLoading = false;
   state.dmPeer = null;
   state.dms = [];
   state.messages = [];

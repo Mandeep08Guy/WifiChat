@@ -1795,6 +1795,14 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-family: var(--font-journal);
   font-size: 0.98rem;
   outline: none;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.custom-ttl-input::-webkit-inner-spin-button,
+.custom-ttl-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .custom-ttl-unit {
@@ -1802,6 +1810,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--text-muted);
+  user-select: none;
 }
 
 .custom-ttl-hint {
@@ -1883,23 +1892,21 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   gap: 8px;
 }
 
-.rooms-subhead {
+.rooms-toolbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 14px;
-  font-family: var(--font-hand);
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--text-muted);
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
-.rooms-ttl-note {
-  font-family: var(--font-journal);
-  font-size: 0.82rem;
-  font-weight: 400;
-  color: var(--text-dim);
-  margin-top: 2px;
+.rooms-toolbar .room-search-wrap {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.rooms-toolbar .pill-chip-btn {
+  flex-shrink: 0;
 }
 
 .room-search-wrap {
@@ -2709,11 +2716,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   font-size: 1.05rem;
   color: var(--text-dim);
   padding: 20px 10px;
-}
-
-.empty-list-note.compact {
-  padding: 10px 8px;
-  font-size: 0.95rem;
 }
 
 .kicked-members-section {

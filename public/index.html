@@ -263,40 +263,35 @@
         </div>
       </div>
 
-      <div class="rooms-subhead">
-        <div>
-          <span>Currently Active</span>
-          <p class="rooms-ttl-note">Auto-deletes after idle timer (up to 5h)</p>
+      <div class="rooms-toolbar">
+        <div class="room-search-wrap">
+          <svg class="room-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            id="roomSearchInput"
+            class="room-search-input"
+            type="text"
+            inputmode="search"
+            maxlength="40"
+            placeholder="Search rooms..."
+            aria-label="Search private rooms"
+            autocomplete="off"
+          />
+          <button
+            id="clearRoomSearchBtn"
+            class="room-search-clear hidden"
+            type="button"
+            aria-label="Clear room search"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
         </div>
         <button id="refreshRoomsBtn" class="pill-chip-btn subtle" type="button">Refresh</button>
-      </div>
-
-      <div class="room-search-wrap">
-        <svg class="room-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="7"/>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-        </svg>
-        <input
-          id="roomSearchInput"
-          class="room-search-input"
-          type="text"
-          inputmode="search"
-          maxlength="40"
-          placeholder="Search rooms..."
-          aria-label="Search private rooms"
-          autocomplete="off"
-        />
-        <button
-          id="clearRoomSearchBtn"
-          class="room-search-clear hidden"
-          type="button"
-          aria-label="Clear room search"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
       </div>
 
       <div id="activeRoomsGrid" class="active-rooms-grid"></div>
