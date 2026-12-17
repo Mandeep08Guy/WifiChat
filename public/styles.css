@@ -2820,6 +2820,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   max-width: calc(100vw - 28px);
   text-align: center;
   z-index: 300;
+  pointer-events: none;
 }
 
 /* ==================== Reply Bar & Quoted Messages ==================== */

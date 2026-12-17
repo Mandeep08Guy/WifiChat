@@ -286,17 +286,23 @@ export class ClipboardRoom extends DurableObject<Env> {
     return Array.from(byViewer.values());
   }
 
+  private safeSend(ws: WebSocket, message: unknown): void {
+    try {
+      if (ws.readyState <= WebSocket.OPEN) {
+        ws.send(typeof message === "string" ? message : JSON.stringify(message));
+      }
+    } catch {
+      // Ignore closed or closing sockets
+    }
+  }
+
   private sendToViewers(viewerIds: string[], message: unknown): void {
     const encoded = JSON.stringify(message);
     const targetSet = new Set(viewerIds);
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (!att?.viewerId || !targetSet.has(att.viewerId)) continue;
-      try {
-        ws.send(encoded);
-      } catch {
-        // Ignore broken sockets
-      }
+      this.safeSend(ws, encoded);
     }
   }
 
@@ -340,8 +346,8 @@ export class ClipboardRoom extends DurableObject<Env> {
       idleTtlMs: typeof idleTtlMs === "number" ? idleTtlMs : undefined,
     });
     for (const ws of this.ctx.getWebSockets()) {
+      this.safeSend(ws, encoded);
       try {
-        ws.send(encoded);
         ws.close(4000, reason === "deleted" ? "Room deleted by creator" : "Room expired");
       } catch {
         // Ignore already-closed sockets
@@ -356,11 +362,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     const encoded = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
       if (exclude && (exclude instanceof Set ? exclude.has(ws) : ws === exclude)) continue;
-      try {
-        ws.send(encoded);
-      } catch {
-        // Ignore broken sockets
-      }
+      this.safeSend(ws, encoded);
     }
   }
 
@@ -458,8 +460,8 @@ export class ClipboardRoom extends DurableObject<Env> {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (att?.viewerId !== targetViewerId) continue;
       closed.add(ws);
+      this.safeSend(ws, encoded);
       try {
-        ws.send(encoded);
         ws.close(4001, "Removed by room host");
       } catch {
         // Ignore already-closed sockets
@@ -528,7 +530,14 @@ export class ClipboardRoom extends DurableObject<Env> {
 
   private async broadcastPresence(exclude?: WebSocket | Set<WebSocket>): Promise<void> {
     const members = this.getOnlineMembers(exclude);
-    const devices = members.length || Math.max(0, this.ctx.getWebSockets().length - (exclude ? (exclude instanceof Set ? exclude.size : 1) : 0));
+    const openCount = this.ctx
+      .getWebSockets()
+      .filter(
+        (w) =>
+          w.readyState <= WebSocket.OPEN &&
+          !(exclude && (exclude instanceof Set ? exclude.has(w) : w === exclude))
+      ).length;
+    const devices = members.length || openCount;
     this.broadcast({ type: "presence", devices, members }, exclude);
     await this.syncDirectoryCount(devices);
   }
@@ -573,15 +582,13 @@ export class ClipboardRoom extends DurableObject<Env> {
     const members = this.getOnlineMembers();
     const devices = members.length || this.ctx.getWebSockets().length;
 
-    server.send(
-      JSON.stringify({
-        type: "init",
-        messages: messages.map((m) => this.toClientMessage(m)),
-        dms: myDMs,
-        members,
-        devices,
-      })
-    );
+    this.safeSend(server, {
+      type: "init",
+      messages: messages.map((m) => this.toClientMessage(m)),
+      dms: myDMs,
+      members,
+      devices,
+    });
 
     await this.broadcastPresence(server);
 
@@ -590,12 +597,12 @@ export class ClipboardRoom extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, rawMessage: string | ArrayBuffer): Promise<void> {
     if (typeof rawMessage !== "string") {
-      ws.send(JSON.stringify({ type: "error", message: "Binary messages are not supported." }));
+      this.safeSend(ws, { type: "error", message: "Binary messages are not supported." });
       return;
     }
 
     if (rawMessage.length > MAX_WS_CHARS) {
-      ws.send(JSON.stringify({ type: "error", message: "Message payload too large." }));
+      this.safeSend(ws, { type: "error", message: "Message payload too large." });
       return;
     }
 
@@ -616,12 +623,12 @@ export class ClipboardRoom extends DurableObject<Env> {
     try {
       data = JSON.parse(rawMessage) as Record<string, unknown>;
     } catch {
-      ws.send(JSON.stringify({ type: "error", message: "Invalid JSON payload." }));
+      this.safeSend(ws, { type: "error", message: "Invalid JSON payload." });
       return;
     }
 
     if (data.type === "ping") {
-      ws.send(JSON.stringify({ type: "pong" }));
+      this.safeSend(ws, { type: "pong" });
       return;
     }
 
@@ -641,23 +648,19 @@ export class ClipboardRoom extends DurableObject<Env> {
         const taken = this.getTakenNames(attachment.viewerId, messages);
         if (taken.has(requestedName.toLowerCase())) {
           if (isExplicit) {
-            ws.send(
-              JSON.stringify({
-                type: "name_conflict",
-                requestedName,
-                message: `"${requestedName}" is already used in this room — pick another name.`,
-              })
-            );
+            this.safeSend(ws, {
+              type: "name_conflict",
+              requestedName,
+              message: `"${requestedName}" is already used in this room — pick another name.`,
+            });
             return;
           }
           finalName = this.resolveUniqueMemberName(requestedName, taken);
-          ws.send(
-            JSON.stringify({
-              type: "name_adjusted",
-              previousName: requestedName,
-              name: finalName,
-            })
-          );
+          this.safeSend(ws, {
+            type: "name_adjusted",
+            previousName: requestedName,
+            name: finalName,
+          });
         }
       }
 
@@ -719,12 +722,10 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
 
     if (attachment.msgTimestamps.length >= RATE_LIMIT_MAX_MSGS) {
-      ws.send(
-        JSON.stringify({
-          type: "error",
-          message: "Slow down a moment—rate limit reached.",
-        })
-      );
+      this.safeSend(ws, {
+        type: "error",
+        message: "Slow down a moment—rate limit reached.",
+      });
       return;
     }
     attachment.msgTimestamps.push(now);
@@ -748,7 +749,7 @@ export class ClipboardRoom extends DurableObject<Env> {
       if (encrypted) {
         const payload = typeof data.payload === "string" ? data.payload : "";
         if (!payload || payload.length > MAX_WS_CHARS - 2048) {
-          ws.send(JSON.stringify({ type: "error", message: "Encrypted message too large." }));
+          this.safeSend(ws, { type: "error", message: "Encrypted message too large." });
           return;
         }
         msg = {
@@ -774,12 +775,10 @@ export class ClipboardRoom extends DurableObject<Env> {
 
         if (kind === "image") {
           if (!imageData || imageData.length > MAX_PUBLIC_IMAGE_CHARS || !SAFE_IMAGE_DATA_URL.test(imageData)) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                message: "Unsupported or oversized inline image.",
-              })
-            );
+            this.safeSend(ws, {
+              type: "error",
+              message: "Unsupported or oversized inline image.",
+            });
             return;
           }
         } else if (kind === "file") {
@@ -801,7 +800,7 @@ export class ClipboardRoom extends DurableObject<Env> {
             fmChunks < 1 ||
             fmChunks > 256
           ) {
-            ws.send(JSON.stringify({ type: "error", message: "Invalid file metadata." }));
+            this.safeSend(ws, { type: "error", message: "Invalid file metadata." });
             return;
           }
           fileMeta = {
@@ -812,7 +811,7 @@ export class ClipboardRoom extends DurableObject<Env> {
             totalChunks: fmChunks,
           };
         } else if (!textPayload.trim()) {
-          ws.send(JSON.stringify({ type: "error", message: "Message cannot be empty." }));
+          this.safeSend(ws, { type: "error", message: "Message cannot be empty." });
           return;
         }
 
@@ -900,11 +899,11 @@ export class ClipboardRoom extends DurableObject<Env> {
       const recipientId = typeof data.recipientId === "string" ? data.recipientId.trim() : "";
       const payload = typeof data.payload === "string" ? data.payload : "";
       if (!/^[a-z0-9-]{8,64}$/i.test(recipientId) || recipientId === attachment.viewerId) {
-        ws.send(JSON.stringify({ type: "error", message: "Invalid DM recipient." }));
+        this.safeSend(ws, { type: "error", message: "Invalid DM recipient." });
         return;
       }
       if (!payload || payload.length > MAX_WS_CHARS - 2048) {
-        ws.send(JSON.stringify({ type: "error", message: "DM message is empty or too large." }));
+        this.safeSend(ws, { type: "error", message: "DM message is empty or too large." });
         return;
       }
 
@@ -971,7 +970,7 @@ export class ClipboardRoom extends DurableObject<Env> {
 
       const candidateHash = await sha256Hex(senderToken);
       if (!constantTimeEqual(candidateHash, target.ownerHash)) {
-        ws.send(JSON.stringify({ type: "error", message: "Only the sender can unsend this message." }));
+        this.safeSend(ws, { type: "error", message: "Only the sender can unsend this message." });
         return;
       }
 
@@ -1011,7 +1010,7 @@ export class ClipboardRoom extends DurableObject<Env> {
 
       const candidateHash = await sha256Hex(senderToken);
       if (!constantTimeEqual(candidateHash, target.ownerHash)) {
-        ws.send(JSON.stringify({ type: "error", message: "Only the sender can unsend this message." }));
+        this.safeSend(ws, { type: "error", message: "Only the sender can unsend this message." });
         return;
       }
 

@@ -196,6 +196,7 @@ const state = {
   activePopover: null,
   openingPopoverTick: false,
   isUploading: false,
+  isVerifyingRoom: false,
   uploadCtrl: null,
   replyTo: null,
 };
@@ -461,13 +462,15 @@ function loadSavedProfile() {
   renderHeaderProfile();
 }
 
-function saveProfile(profile, explicit = false) {
+function saveProfile(profile, explicit = false, broadcast = true) {
   state.profile = profile;
   state.draftAvatar = profile.avatar;
   localStorage.setItem("wifidrop_profile", JSON.stringify(profile));
   renderHeaderProfile();
   syncLoadedMessagesWithPeers();
-  sendPresenceUpdate(explicit);
+  if (broadcast) {
+    sendPresenceUpdate(explicit);
+  }
 }
 
 function renderHeaderProfile() {
@@ -1751,6 +1754,12 @@ async function kickRoomMember(member, btnEl) {
       return;
     }
     state.members = state.members.filter((m) => m.viewerId !== member.viewerId);
+    const hasHistory =
+      state.messages.some((m) => m.senderId === member.viewerId) ||
+      state.dms.some((d) => d.senderId === member.viewerId || d.recipientId === member.viewerId);
+    if (!hasHistory) {
+      state.knownPeers.delete(member.viewerId);
+    }
     state.devices = Math.max(0, state.members.length);
     if (Array.isArray(data.kicked)) {
       state.kickedMembers = data.kicked;
@@ -2248,7 +2257,6 @@ function connectSocket() {
     opened = true;
     state.reconnectAttempts = 0;
     updateRoomHeader();
-    sendPresenceUpdate();
     state.pingTimer = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "ping" }));
@@ -2256,10 +2264,20 @@ function connectSocket() {
     }, 25_000);
   };
 
-  ws.onmessage = async (event) => {
+  let msgQueue = Promise.resolve();
+  ws.onmessage = (event) => {
+    msgQueue = msgQueue
+      .then(() => handleSocketMessage(ws, event.data))
+      .catch((err) => {
+        console.error("WebSocket message handler failed:", err);
+      });
+  };
+
+  async function handleSocketMessage(activeWs, rawData) {
+    if (state.ws !== activeWs) return;
     let msg;
     try {
-      msg = JSON.parse(event.data);
+      msg = JSON.parse(rawData);
     } catch {
       return;
     }
@@ -2268,14 +2286,20 @@ function connectSocket() {
       state.devices = msg.devices || 1;
       rememberMembers(msg.members || []);
       updateRoomHeader();
-      state.messages = await Promise.all((msg.messages || []).map(resolveStoredMessage));
-      state.dms = await Promise.all((msg.dms || []).map(resolveStoredDm));
+      const resolvedMsgs = await Promise.all((msg.messages || []).map(resolveStoredMessage));
+      if (state.ws !== activeWs) return;
+      const resolvedDms = await Promise.all((msg.dms || []).map(resolveStoredDm));
+      if (state.ws !== activeWs) return;
+      state.messages = resolvedMsgs;
+      state.dms = resolvedDms;
       if (state.profile && isNameTakenInRoom(state.profile.name)) {
         const previousName = state.profile.name;
         const adjusted = makeUniqueLocalName(previousName);
-        saveProfile({ ...state.profile, name: adjusted }, false);
+        saveProfile({ ...state.profile, name: adjusted }, false, false);
         showToast(`"${previousName}" is already used here — joined as "${adjusted}"`);
       }
+      await sendPresenceUpdate(false);
+      if (state.ws !== activeWs) return;
       updateBellBadge();
       renderFeed();
       scrollToBottom();
@@ -2295,6 +2319,7 @@ function connectSocket() {
       }
     } else if (msg.type === "message") {
       const resolved = await resolveStoredMessage(msg.message);
+      if (state.ws !== activeWs) return;
       state.messages.push(resolved);
       if (!resolved.isMine && isMessageMentioningMe(resolved)) {
         const roomLabel =
@@ -2315,6 +2340,7 @@ function connectSocket() {
       }
     } else if (msg.type === "dm") {
       const resolved = await resolveStoredDm(msg.message);
+      if (state.ws !== activeWs) return;
       state.dms.push(resolved);
       const viewingThisPeer = state.dmPeer && state.dmPeer.viewerId === resolved.peerId;
       if (viewingThisPeer) {
@@ -2441,7 +2467,7 @@ function connectSocket() {
     } else if (msg.type === "error") {
       showToast(msg.message || "Error");
     }
-  };
+  }
 
   ws.onclose = async (event) => {
     clearInterval(state.pingTimer);
@@ -3980,7 +4006,7 @@ function closeEnterKeyModal() {
 
 async function verifyAndJoinPendingRoom(pinValue) {
   const room = state.pendingJoinRoom;
-  if (!room) return;
+  if (!room || state.isVerifyingRoom) return;
   const isPassphrase = room.keyMode === "passphrase";
   const key = isPassphrase
     ? els.joinPassphraseInput.value.trim()
@@ -3994,6 +4020,7 @@ async function verifyAndJoinPendingRoom(pinValue) {
     return;
   }
 
+  state.isVerifyingRoom = true;
   els.enterKeyError.classList.add("hidden");
   els.submitEnterKeyBtn.disabled = true;
   try {
@@ -4023,6 +4050,7 @@ async function verifyAndJoinPendingRoom(pinValue) {
     els.enterKeyError.textContent = "Connection error while verifying key.";
     els.enterKeyError.classList.remove("hidden");
   } finally {
+    state.isVerifyingRoom = false;
     els.submitEnterKeyBtn.disabled = false;
   }
 }
@@ -4230,12 +4258,17 @@ async function handleCreateRoom() {
 function enterPrivateRoom(room) {
   cancelActiveUpload();
   hideMentionMenu();
+  closeAllPopovers();
   clearReplyBar();
   exitSelectMode(false);
   state.draftMentions.clear();
   state.mode = "private";
   state.activePrivateRoom = room;
   state.kickedMembers = [];
+  state.members = [];
+  state.knownPeers.clear();
+  state.sharedDmKeys.clear();
+  state.devices = 1;
   state.dmPeer = null;
   state.dms = [];
   state.messages = [];
@@ -4250,12 +4283,17 @@ function enterPrivateRoom(room) {
 function returnToPublicChat() {
   cancelActiveUpload();
   hideMentionMenu();
+  closeAllPopovers();
   clearReplyBar();
   exitSelectMode(false);
   state.draftMentions.clear();
   state.mode = "public";
   state.activePrivateRoom = null;
   state.kickedMembers = [];
+  state.members = [];
+  state.knownPeers.clear();
+  state.sharedDmKeys.clear();
+  state.devices = 1;
   state.dmPeer = null;
   state.dms = [];
   state.messages = [];
