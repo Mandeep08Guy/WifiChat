@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
+import type { KickedMemberSummary } from "./room";
 
 export type RoomAccessScope = "wifi" | "anyone";
 
@@ -212,9 +213,10 @@ export class RoomDirectory extends DurableObject<Env> {
     };
   }
 
-  async deleteRoom(
+  private async authorizeCreator(
     roomId: string,
-    creatorToken: string
+    creatorToken: string,
+    notCreatorMessage: string
   ): Promise<{ ok: boolean; status: number; error?: string }> {
     const map = await this.getRoomsMap();
     const room = map[roomId];
@@ -222,14 +224,28 @@ export class RoomDirectory extends DurableObject<Env> {
       return { ok: false, status: 404, error: "Room not found or already expired." };
     }
     if (!creatorToken || !room.creatorHash) {
-      return { ok: false, status: 403, error: "Only the room creator can delete this room." };
+      return { ok: false, status: 403, error: notCreatorMessage };
     }
 
     const candidateHash = await sha256Hex(creatorToken.trim());
     if (!constantTimeEqual(candidateHash, room.creatorHash)) {
-      return { ok: false, status: 403, error: "Only the room creator can delete this room." };
+      return { ok: false, status: 403, error: notCreatorMessage };
     }
+    return { ok: true, status: 200 };
+  }
 
+  async deleteRoom(
+    roomId: string,
+    creatorToken: string
+  ): Promise<{ ok: boolean; status: number; error?: string }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room creator can delete this room."
+    );
+    if (!auth.ok) return auth;
+
+    const map = await this.getRoomsMap();
     delete map[roomId];
     await this.ctx.storage.put("rooms", map);
     await this.scheduleNextAlarm(map);
@@ -240,21 +256,22 @@ export class RoomDirectory extends DurableObject<Env> {
   async kickMember(
     roomId: string,
     creatorToken: string,
-    targetViewerId: string
-  ): Promise<{ ok: boolean; status: number; error?: string; kickedCount?: number }> {
-    const map = await this.getRoomsMap();
-    const room = map[roomId];
-    if (!room) {
-      return { ok: false, status: 404, error: "Room not found or already expired." };
-    }
-    if (!creatorToken || !room.creatorHash) {
-      return { ok: false, status: 403, error: "Only the room host can remove members." };
-    }
-
-    const candidateHash = await sha256Hex(creatorToken.trim());
-    if (!constantTimeEqual(candidateHash, room.creatorHash)) {
-      return { ok: false, status: 403, error: "Only the room host can remove members." };
-    }
+    targetViewerId: string,
+    targetName = "",
+    targetAvatar = ""
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    error?: string;
+    kickedCount?: number;
+    kicked?: KickedMemberSummary[];
+  }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room host can remove members."
+    );
+    if (!auth.ok) return auth;
 
     const cleanTarget = targetViewerId.trim();
     if (!/^[a-z0-9-]{8,64}$/i.test(cleanTarget)) {
@@ -262,8 +279,66 @@ export class RoomDirectory extends DurableObject<Env> {
     }
 
     const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
-    const result = await this.env.CLIPBOARD_ROOM.get(id).kickViewer(cleanTarget);
-    return { ok: true, status: 200, kickedCount: result.kickedCount };
+    const result = await this.env.CLIPBOARD_ROOM.get(id).kickViewer(
+      cleanTarget,
+      targetName,
+      targetAvatar
+    );
+    return {
+      ok: true,
+      status: 200,
+      kickedCount: result.kickedCount,
+      kicked: result.kicked,
+    };
+  }
+
+  async listKickedMembers(
+    roomId: string,
+    creatorToken: string
+  ): Promise<{ ok: boolean; status: number; error?: string; kicked?: KickedMemberSummary[] }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room host can view kicked members."
+    );
+    if (!auth.ok) return auth;
+
+    const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
+    const kicked = await this.env.CLIPBOARD_ROOM.get(id).listKickedMembers();
+    return { ok: true, status: 200, kicked };
+  }
+
+  async unkickMember(
+    roomId: string,
+    creatorToken: string,
+    targetViewerId: string
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    error?: string;
+    unKicked?: boolean;
+    kicked?: KickedMemberSummary[];
+  }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room host can unkick members."
+    );
+    if (!auth.ok) return auth;
+
+    const cleanTarget = targetViewerId.trim();
+    if (!/^[a-z0-9-]{8,64}$/i.test(cleanTarget)) {
+      return { ok: false, status: 400, error: "Invalid member ID." };
+    }
+
+    const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
+    const result = await this.env.CLIPBOARD_ROOM.get(id).unkickViewer(cleanTarget);
+    return {
+      ok: true,
+      status: 200,
+      unKicked: result.unKicked,
+      kicked: result.kicked,
+    };
   }
 
   async verifyRoomAccess(

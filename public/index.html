@@ -271,6 +271,34 @@
         <button id="refreshRoomsBtn" class="pill-chip-btn subtle" type="button">Refresh</button>
       </div>
 
+      <div class="room-search-wrap">
+        <svg class="room-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input
+          id="roomSearchInput"
+          class="room-search-input"
+          type="text"
+          inputmode="search"
+          maxlength="40"
+          placeholder="Search rooms..."
+          aria-label="Search private rooms"
+          autocomplete="off"
+        />
+        <button
+          id="clearRoomSearchBtn"
+          class="room-search-clear hidden"
+          type="button"
+          aria-label="Clear room search"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
       <div id="activeRoomsGrid" class="active-rooms-grid"></div>
     </div>
 
@@ -450,6 +478,13 @@
     <button id="closeMembersModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
     <h2 id="membersModalTitle" class="hand-title">Active Members</h2>
     <div id="membersList" class="members-list"></div>
+    <div id="kickedMembersSection" class="kicked-members-section hidden">
+      <div class="kicked-section-head">
+        <span class="kicked-section-title">Kicked Members</span>
+        <span id="kickedCountBadge" class="kicked-count-badge">0</span>
+      </div>
+      <div id="kickedMembersList" class="members-list kicked-list"></div>
+    </div>
   </aside>
 
   <!-- POPOVER 9: Bell Notifications (Direct Messages & @Mentions Inbox) -->
@@ -483,7 +518,7 @@
 
         <section class="info-guide-card">
           <h3>Private Rooms (End-to-End Encrypted)</h3>
-          <p>Open <strong>Private chats</strong> to create a room for <strong>Same Wi-Fi</strong> (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally via PBKDF2 and never leave your device. Idle rooms auto-delete after 15 minutes, hosts can remove members, and 5 wrong attempts lock entry for 15 minutes.</p>
+          <p>Open <strong>Private chats</strong> to search active rooms or create one for <strong>Same Wi-Fi</strong> (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally via PBKDF2 and never leave your device. Idle rooms auto-delete after 15 minutes, hosts can kick or unkick members, and 5 wrong attempts lock entry for 15 minutes.</p>
         </section>
 
         <section class="info-guide-card">

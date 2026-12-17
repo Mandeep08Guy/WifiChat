@@ -70,6 +70,31 @@ function getDirectoryStub(env: Env) {
   return env.ROOM_DIRECTORY.get(env.ROOM_DIRECTORY.idFromName("global"));
 }
 
+async function parseRoomMemberAction(request: Request): Promise<
+  | { ok: true; creatorToken: string; viewerId: string; name: string; avatar: string }
+  | { ok: false; response: Response }
+> {
+  let creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
+  let viewerId = "";
+  let name = "";
+  let avatar = "";
+  try {
+    const body = (await request.json()) as Record<string, unknown>;
+    if (!creatorToken && typeof body.creatorToken === "string") {
+      creatorToken = body.creatorToken.trim();
+    }
+    viewerId = typeof body.viewerId === "string" ? body.viewerId.trim() : "";
+    name = typeof body.name === "string" ? body.name.trim() : "";
+    avatar = typeof body.avatar === "string" ? body.avatar.trim() : "";
+  } catch {
+    return {
+      ok: false,
+      response: withSecurityHeaders(Response.json({ error: "Invalid JSON" }, { status: 400 })),
+    };
+  }
+  return { ok: true, creatorToken, viewerId, name, avatar };
+}
+
 async function resolveScope(
   env: Env,
   request: Request,
@@ -170,25 +195,49 @@ export default {
 
     const kickMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/kick$/i);
     if (kickMatch && request.method === "POST") {
-      const roomId = kickMatch[1];
-      let creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
-      let targetViewerId = "";
-      try {
-        const body = (await request.json()) as Record<string, unknown>;
-        if (!creatorToken && typeof body.creatorToken === "string") {
-          creatorToken = body.creatorToken.trim();
-        }
-        targetViewerId = typeof body.viewerId === "string" ? body.viewerId.trim() : "";
-      } catch {
-        return withSecurityHeaders(Response.json({ error: "Invalid JSON" }, { status: 400 }));
-      }
+      const parsed = await parseRoomMemberAction(request);
+      if (!parsed.ok) return parsed.response;
 
       const directory = getDirectoryStub(env);
-      const res = await directory.kickMember(roomId, creatorToken, targetViewerId);
+      const res = await directory.kickMember(
+        kickMatch[1],
+        parsed.creatorToken,
+        parsed.viewerId,
+        parsed.name,
+        parsed.avatar
+      );
       if (!res.ok) {
         return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
       }
-      return withSecurityHeaders(Response.json({ ok: true, kickedCount: res.kickedCount || 0 }));
+      return withSecurityHeaders(
+        Response.json({ ok: true, kickedCount: res.kickedCount || 0, kicked: res.kicked || [] })
+      );
+    }
+
+    const kickedListMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/kicked$/i);
+    if (kickedListMatch && request.method === "GET") {
+      const creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
+      const directory = getDirectoryStub(env);
+      const res = await directory.listKickedMembers(kickedListMatch[1], creatorToken);
+      if (!res.ok) {
+        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+      }
+      return withSecurityHeaders(Response.json({ ok: true, kicked: res.kicked || [] }));
+    }
+
+    const unkickMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/unkick$/i);
+    if (unkickMatch && request.method === "POST") {
+      const parsed = await parseRoomMemberAction(request);
+      if (!parsed.ok) return parsed.response;
+
+      const directory = getDirectoryStub(env);
+      const res = await directory.unkickMember(unkickMatch[1], parsed.creatorToken, parsed.viewerId);
+      if (!res.ok) {
+        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+      }
+      return withSecurityHeaders(
+        Response.json({ ok: true, unKicked: Boolean(res.unKicked), kicked: res.kicked || [] })
+      );
     }
 
     if (url.pathname === "/api/rooms/verify" && request.method === "POST") {

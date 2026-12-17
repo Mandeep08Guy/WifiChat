@@ -1842,6 +1842,66 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   margin-top: 2px;
 }
 
+.room-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--neu-inset);
+  border: 1px solid transparent;
+  box-shadow: var(--neu-pressed-sm);
+  transition: border-color 0.14s ease;
+}
+
+.room-search-wrap:focus-within {
+  border-color: var(--border-focus);
+}
+
+.room-search-icon {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.room-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-title);
+  font-family: var(--font-journal);
+  font-size: 0.96rem;
+  outline: none;
+}
+
+.room-search-input::placeholder {
+  color: var(--text-dim);
+}
+
+.room-search-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.room-search-clear:hover {
+  color: var(--text-title);
+}
+
+.room-search-clear:active {
+  box-shadow: var(--neu-pressed-sm);
+}
+
 .room-card-actions {
   display: flex;
   align-items: center;
@@ -2591,6 +2651,71 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   padding: 20px 10px;
 }
 
+.empty-list-note.compact {
+  padding: 10px 8px;
+  font-size: 0.95rem;
+}
+
+.kicked-members-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.kicked-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 4px;
+}
+
+.kicked-section-title {
+  font-family: var(--font-hand);
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.kicked-count-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.members-popover .members-list {
+  max-height: none;
+  overflow: visible;
+}
+
+.kicked-list {
+  margin-top: 4px;
+  gap: 10px;
+}
+
+.member-row.kicked-member-row {
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+}
+
+.kicked-member-row .pill-chip-btn {
+  color: var(--emerald-500);
+  font-weight: 700;
+}
+
+[data-mode="dark"] .kicked-member-row .pill-chip-btn {
+  color: var(--emerald-400);
+}
+
 @media (max-width: 640px) {
   .top-right {
     gap: 6px;
@@ -3075,7 +3200,8 @@ html[data-mode="dark"] .pill-chip-btn.danger {
     height: 52px;
     font-size: 1.5rem;
   }
-  .hand-input {
+  .hand-input,
+  .room-search-input {
     font-size: 16px;
   }
   #editorCanvas {

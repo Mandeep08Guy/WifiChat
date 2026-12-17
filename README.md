@@ -28,13 +28,13 @@ Both URLs connect to the same Durable Objects backend and share live rooms, mess
 - Smart floating **Scroll to bottom** button (`#scrollBottomBtn`) tracks unread messages arriving while scrolled up.
 
 ### 2. Scoped & E2EE Private Rooms
-- Create rooms from the **Private chats** popover with two independent controls:
+- Create or search rooms from the **Private chats** popover (`#roomSearchInput` filters active rooms live) with two independent controls:
   - **Who can access** dropdown (`Same Wi-Fi` default vs `Everyone with code`):
     - **`Same Wi-Fi`**: Server-enforced visibility and access restricted to devices sharing the creator's hashed network IP across `/api/rooms`, `/api/rooms/verify`, `/api/ws`, and `FileStore` chunk transfers.
     - **`Everyone with code`**: Listed in **Private Chats / Rooms** and joinable from any network with the room's key or passphrase.
   - **Room protection**: **4-Character Key** (default) or **Passphrase (6+)** (`keyMode: "pin4" | "passphrase"`).
 - Raw keys never leave the browser: **PBKDF2** (`SHA-256`, 100,000 iterations) derives both an `authVerifier` and a 256-bit **AES-GCM** encryption key.
-- Brute-force lockout (`5` wrong attempts lock verification per IP hash for **15 minutes**), automatic **15-minute** idle room deletion, host **Delete Room**, and host **Kick** controls in **Active Members** (`4001` immediate disconnect and rejoin block for kicked `viewerId`s).
+- Brute-force lockout (`5` wrong attempts lock verification per IP hash for **15 minutes**), automatic **15-minute** idle room deletion, host **Delete Room**, and host **Kick** / **Unkick** controls in **Active Members** (`4001` immediate disconnect, rejoin block, and an admin-only kicked list below active members).
 
 ### 3. Replies, Long-Message Collapse, Live Renames & Name Uniqueness
 - **Reply to Specific Messages:** Tap **Reply** on any text bubble, image, or file card (across Public chat, Private rooms, and 1-on-1 DMs) to quote it cleanly above the composer; encrypted `replyTo` references stay inside the AES-GCM envelope for Private rooms and DMs. Tapping a quote box scrolls to and highlights text bubbles, image cards, file cards, or tombstones, and updates dynamically to `"Message unsent"` if the quoted message is removed.
@@ -42,7 +42,7 @@ Both URLs connect to the same Durable Objects backend and share live rooms, mess
 - **Unique Names & Live Rename Propagation:** Updating your profile name/avatar syncs across prior messages, DMs, and reply quotes. Case-insensitive name uniqueness is enforced per room across both currently online participants and active 1-hour message history (while allowing the same device to keep its name and auto-adjusting collisions on join).
 
 ### 4. Active Members, 1-on-1 Encrypted DMs, `@Mentions` & Bell Inbox
-- Tap **`X online`** at the top-left to inspect active room members, start a **1-on-1 DM**, or (for Private Room hosts) **Kick** a member.
+- Tap **`X online`** at the top-left to inspect active room members, start a **1-on-1 DM**, or (for Private Room hosts) **Kick** an active member and **Unkick** anyone from the admin-only **Kicked Members** list below.
 - Direct messages use ephemeral **P-256 ECDH** + **AES-GCM-256** (`getOrCreateEcdhIdentity`, `deriveSharedDmKey` in [`public/crypto.js`](public/crypto.js)), delivered solely to the sender/recipient sockets and isolated inside `FileStore` via `X-DM-Pair`.
 - Type **`@`** in any composer to pick online members (`ArrowUp`/`ArrowDown`/`Enter`/`Tab` or tap).
 - **Notifications (Bell)** popover collects unread `@mentions` and DM threads with **View** / **Open**, **Mark read**, per-item clear (`×`), **Clear all** (clearing DM notifications without deleting DM conversation history), and an opt-in **Push alerts** prompt using the browser `Notification` API for background mentions and DMs.

@@ -153,6 +153,10 @@ const state = {
   draftAvatar: PRESET_AVATARS[0].id,
   mode: "public",
   activePrivateRoom: null,
+  activeRooms: [],
+  roomSearchQuery: "",
+  kickedMembers: [],
+  kickedMembersLoading: false,
   unlockedRooms: new Map(),
   pendingJoinRoom: null,
   createKeyMode: "pin4",
@@ -263,6 +267,8 @@ const els = {
   openCreateRoomBtn: document.getElementById("openCreateRoomBtn"),
   closeRoomsModalBtn: document.getElementById("closeRoomsModalBtn"),
   refreshRoomsBtn: document.getElementById("refreshRoomsBtn"),
+  roomSearchInput: document.getElementById("roomSearchInput"),
+  clearRoomSearchBtn: document.getElementById("clearRoomSearchBtn"),
   activeRoomsGrid: document.getElementById("activeRoomsGrid"),
 
   // Enter Key Sub-View
@@ -292,6 +298,9 @@ const els = {
   membersModal: document.getElementById("membersModal"),
   closeMembersModalBtn: document.getElementById("closeMembersModalBtn"),
   membersList: document.getElementById("membersList"),
+  kickedMembersSection: document.getElementById("kickedMembersSection"),
+  kickedCountBadge: document.getElementById("kickedCountBadge"),
+  kickedMembersList: document.getElementById("kickedMembersList"),
   notificationsModal: document.getElementById("notificationsModal"),
   markAllReadBtn: document.getElementById("markAllReadBtn"),
   clearAllNotifsBtn: document.getElementById("clearAllNotifsBtn"),
@@ -1495,6 +1504,132 @@ function closeDmChat() {
   scrollToBottom();
 }
 
+function isCurrentRoomCreator() {
+  return Boolean(
+    state.mode === "private" &&
+    state.activePrivateRoom &&
+    state.createdRooms.has(state.activePrivateRoom.id)
+  );
+}
+
+function renderKickedMembersSection() {
+  if (!els.kickedMembersSection || !els.kickedMembersList) return;
+  const showAdminSection = isCurrentRoomCreator();
+  els.kickedMembersSection.classList.toggle("hidden", !showAdminSection);
+  if (!showAdminSection) {
+    els.kickedMembersList.innerHTML = "";
+    return;
+  }
+
+  const kicked = Array.isArray(state.kickedMembers) ? state.kickedMembers : [];
+  if (els.kickedCountBadge) {
+    els.kickedCountBadge.textContent = String(kicked.length);
+  }
+  els.kickedMembersList.innerHTML = "";
+
+  if (state.kickedMembersLoading && kicked.length === 0) {
+    const loading = document.createElement("div");
+    loading.className = "empty-list-note compact";
+    loading.textContent = "Loading kicked members...";
+    els.kickedMembersList.appendChild(loading);
+    return;
+  }
+
+  if (kicked.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-list-note compact";
+    empty.textContent = "No kicked members";
+    els.kickedMembersList.appendChild(empty);
+    return;
+  }
+
+  for (const member of kicked) {
+    const row = document.createElement("div");
+    row.className = "member-row kicked-member-row";
+
+    const left = document.createElement("div");
+    left.className = "member-left";
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar-circle sm";
+    renderAvatarInto(avatar, member.avatar || PRESET_AVATARS[0].id);
+
+    const meta = document.createElement("div");
+    meta.className = "member-meta";
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "member-name";
+    nameEl.textContent = member.name || "Guest";
+
+    const subEl = document.createElement("div");
+    subEl.className = "member-sub";
+    subEl.textContent = member.kickedAt
+      ? `Removed · ${formatSentTime(member.kickedAt)}`
+      : "Removed from room";
+
+    meta.appendChild(nameEl);
+    meta.appendChild(subEl);
+    left.appendChild(avatar);
+    left.appendChild(meta);
+    row.appendChild(left);
+
+    const actions = document.createElement("div");
+    actions.className = "member-actions";
+    const unkickBtn = document.createElement("button");
+    unkickBtn.type = "button";
+    unkickBtn.className = "pill-chip-btn";
+    unkickBtn.textContent = "Unkick";
+    unkickBtn.addEventListener("click", () => unkickRoomMember(member, unkickBtn));
+    actions.appendChild(unkickBtn);
+
+    row.appendChild(actions);
+    els.kickedMembersList.appendChild(row);
+  }
+}
+
+async function fetchKickedMembers(roomIdOverride = null) {
+  const roomId = roomIdOverride || state.activePrivateRoom?.id;
+  if (
+    !roomId ||
+    state.mode !== "private" ||
+    state.activePrivateRoom?.id !== roomId ||
+    !state.createdRooms.has(roomId) ||
+    !state.creatorToken
+  ) {
+    state.kickedMembers = [];
+    state.kickedMembersLoading = false;
+    return;
+  }
+
+  state.kickedMembersLoading = true;
+  if (!els.membersModal.classList.contains("hidden")) {
+    renderKickedMembersSection();
+  }
+
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/kicked`, {
+      headers: { "X-Creator-Token": state.creatorToken },
+    });
+    if (state.mode !== "private" || state.activePrivateRoom?.id !== roomId) return;
+    if (!res.ok) {
+      state.kickedMembers = [];
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    state.kickedMembers = Array.isArray(data.kicked) ? data.kicked : [];
+  } catch {
+    // Keep prior kicked list on transient error
+  } finally {
+    if (state.mode === "private" && state.activePrivateRoom?.id === roomId) {
+      state.kickedMembersLoading = false;
+      if (!els.membersModal.classList.contains("hidden")) {
+        renderKickedMembersSection();
+        repositionActivePopover();
+      }
+    }
+  }
+}
+
 function renderMembersModal() {
   els.membersList.innerHTML = "";
   const sorted = [...state.members].sort((a, b) => {
@@ -1508,6 +1643,7 @@ function renderMembersModal() {
     empty.className = "empty-list-note";
     empty.textContent = "Connecting to active members...";
     els.membersList.appendChild(empty);
+    renderKickedMembersSection();
     return;
   }
 
@@ -1555,11 +1691,7 @@ function renderMembersModal() {
       chatBtn.addEventListener("click", () => openDmChat(member));
       actions.appendChild(chatBtn);
 
-      if (
-        state.mode === "private" &&
-        state.activePrivateRoom &&
-        state.createdRooms.has(state.activePrivateRoom.id)
-      ) {
+      if (isCurrentRoomCreator()) {
         const kickBtn = document.createElement("button");
         kickBtn.type = "button";
         kickBtn.className = "pill-chip-btn danger";
@@ -1578,6 +1710,8 @@ function renderMembersModal() {
     note.textContent = "No one else online";
     els.membersList.appendChild(note);
   }
+
+  renderKickedMembersSection();
 }
 
 function openMembersModal() {
@@ -1586,6 +1720,9 @@ function openMembersModal() {
     direction: "down",
     align: "left",
   });
+  if (isCurrentRoomCreator()) {
+    fetchKickedMembers();
+  }
 }
 
 function closeMembersModal() {
@@ -1618,6 +1755,8 @@ async function kickRoomMember(member, btnEl) {
       body: JSON.stringify({
         creatorToken: state.creatorToken,
         viewerId: member.viewerId,
+        name: member.name,
+        avatar: member.avatar,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1628,14 +1767,52 @@ async function kickRoomMember(member, btnEl) {
     }
     state.members = state.members.filter((m) => m.viewerId !== member.viewerId);
     state.devices = Math.max(0, state.members.length);
+    if (Array.isArray(data.kicked)) {
+      state.kickedMembers = data.kicked;
+    }
     if (state.dmPeer?.viewerId === member.viewerId) {
       state.dmPeer = null;
       clearReplyBar();
     }
     updateRoomHeader();
     renderMembersModal();
+    repositionActivePopover();
     renderFeed();
     showToast(`Removed ${member.name}`);
+  } catch {
+    showToast("Could not reach server.");
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function unkickRoomMember(member, btnEl) {
+  if (!state.activePrivateRoom || !member?.viewerId) return;
+  const roomId = state.activePrivateRoom.id;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/unkick`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Creator-Token": state.creatorToken,
+      },
+      body: JSON.stringify({
+        creatorToken: state.creatorToken,
+        viewerId: member.viewerId,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "Could not unkick member.");
+      if (btnEl) btnEl.disabled = false;
+      return;
+    }
+    state.kickedMembers = Array.isArray(data.kicked)
+      ? data.kicked
+      : state.kickedMembers.filter((m) => m.viewerId !== member.viewerId);
+    renderMembersModal();
+    repositionActivePopover();
+    showToast(`Allowed ${member.name || "member"} to rejoin`);
   } catch {
     showToast("Could not reach server.");
     if (btnEl) btnEl.disabled = false;
@@ -3613,28 +3790,54 @@ async function sendFileOrImage(file, skipEditor = false) {
 }
 
 /* ==================== Private Rooms Modal & Key Flow ==================== */
+function setRoomSearchQuery(nextQuery) {
+  state.roomSearchQuery = nextQuery;
+  if (els.roomSearchInput && els.roomSearchInput.value !== nextQuery) {
+    els.roomSearchInput.value = nextQuery;
+  }
+  if (els.clearRoomSearchBtn) {
+    els.clearRoomSearchBtn.classList.toggle("hidden", !nextQuery.trim());
+  }
+}
+
 async function fetchActiveRooms() {
   els.activeRoomsGrid.innerHTML = `<div class="rooms-empty">Loading active rooms…</div>`;
   try {
     const res = await fetch("/api/rooms");
     const data = await res.json();
-    renderActiveRooms(data.rooms || []);
+    state.activeRooms = Array.isArray(data.rooms) ? data.rooms : [];
+    renderActiveRooms(state.activeRooms);
   } catch {
     els.activeRoomsGrid.innerHTML = `<div class="rooms-empty">Could not load rooms. Try Refresh.</div>`;
   }
 }
 
-function renderActiveRooms(rooms) {
+function renderActiveRooms(rooms = state.activeRooms) {
   els.activeRoomsGrid.innerHTML = "";
+  const query = state.roomSearchQuery.trim().toLowerCase();
+  const filtered = query
+    ? rooms.filter((room) => (room.name || "").toLowerCase().includes(query))
+    : rooms;
+
   if (rooms.length === 0) {
     const empty = document.createElement("div");
     empty.className = "rooms-empty";
     empty.textContent = "No active rooms yet";
     els.activeRoomsGrid.appendChild(empty);
+    repositionActivePopover();
     return;
   }
 
-  for (const room of rooms) {
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "rooms-empty";
+    empty.textContent = `No rooms matching "${state.roomSearchQuery.trim()}"`;
+    els.activeRoomsGrid.appendChild(empty);
+    repositionActivePopover();
+    return;
+  }
+
+  for (const room of filtered) {
     const card = document.createElement("div");
     card.className = "room-card";
 
@@ -3693,6 +3896,7 @@ function renderActiveRooms(rooms) {
     card.appendChild(actions);
     els.activeRoomsGrid.appendChild(card);
   }
+  repositionActivePopover();
 }
 
 async function deleteRoomById(roomId, roomName, btnEl) {
@@ -3735,6 +3939,7 @@ function setRoomsView(view) {
 }
 
 function openRoomsModal() {
+  setRoomSearchQuery("");
   setRoomsView("list");
   openAnchoredPopover(els.roomsModal, els.openPrivateChatsBtn, {
     direction: "up",
@@ -3972,12 +4177,17 @@ function enterPrivateRoom(room) {
   state.draftMentions.clear();
   state.mode = "private";
   state.activePrivateRoom = room;
+  state.kickedMembers = [];
+  state.kickedMembersLoading = false;
   state.dmPeer = null;
   state.dms = [];
   state.messages = [];
   updateBellBadge();
   renderFeed();
   connectSocket();
+  if (state.createdRooms.has(room.id)) {
+    fetchKickedMembers(room.id);
+  }
 }
 
 function returnToPublicChat() {
@@ -3988,6 +4198,8 @@ function returnToPublicChat() {
   state.draftMentions.clear();
   state.mode = "public";
   state.activePrivateRoom = null;
+  state.kickedMembers = [];
+  state.kickedMembersLoading = false;
   state.dmPeer = null;
   state.dms = [];
   state.messages = [];
@@ -4534,6 +4746,24 @@ els.openPrivateChatsBtn.addEventListener("click", (e) => {
 els.closeRoomsModalBtn.addEventListener("click", closeRoomsModal);
 els.refreshRoomsBtn.addEventListener("click", fetchActiveRooms);
 els.openCreateRoomBtn.addEventListener("click", openCreateRoomModal);
+els.roomSearchInput?.addEventListener("input", () => {
+  setRoomSearchQuery(els.roomSearchInput.value);
+  renderActiveRooms(state.activeRooms);
+});
+els.roomSearchInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.roomSearchQuery) {
+    e.stopPropagation();
+    e.preventDefault();
+    setRoomSearchQuery("");
+    renderActiveRooms(state.activeRooms);
+  }
+});
+els.clearRoomSearchBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setRoomSearchQuery("");
+  renderActiveRooms(state.activeRooms);
+  els.roomSearchInput?.focus();
+});
 
 // Enter Key Sub-View
 els.closeEnterKeyBtn.addEventListener("click", closeRoomsModal);

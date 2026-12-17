@@ -65,6 +65,13 @@ export interface MemberSummary {
   pubKeyJwk: Record<string, unknown> | null;
 }
 
+export interface KickedMemberSummary {
+  viewerId: string;
+  name: string;
+  avatar: string;
+  kickedAt: number;
+}
+
 interface SocketAttachment {
   clientId: string;
   viewerId: string;
@@ -353,21 +360,88 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
   }
 
-  async isViewerKicked(viewerId: string): Promise<boolean> {
-    if (!viewerId) return false;
-    const kicked = (await this.ctx.storage.get<string[]>("kickedViewers")) ?? [];
-    return kicked.includes(viewerId);
+  private async readKickedMembers(): Promise<KickedMemberSummary[]> {
+    const detailed = (await this.ctx.storage.get<KickedMemberSummary[]>("kickedMembers")) ?? [];
+    const legacyIds = (await this.ctx.storage.get<string[]>("kickedViewers")) ?? [];
+    const byViewer = new Map<string, KickedMemberSummary>();
+    for (const item of detailed) {
+      if (item && typeof item.viewerId === "string" && item.viewerId) {
+        byViewer.set(item.viewerId, {
+          viewerId: item.viewerId,
+          name: typeof item.name === "string" && item.name.trim() ? item.name.trim().slice(0, 28) : "Guest",
+          avatar: sanitizeAvatar(item.avatar),
+          kickedAt: typeof item.kickedAt === "number" ? item.kickedAt : 0,
+        });
+      }
+    }
+    for (const rawId of legacyIds) {
+      if (typeof rawId === "string" && rawId && !byViewer.has(rawId)) {
+        byViewer.set(rawId, {
+          viewerId: rawId,
+          name: "Removed member",
+          avatar: "preset:fox",
+          kickedAt: 0,
+        });
+      }
+    }
+    return Array.from(byViewer.values());
   }
 
-  async kickViewer(targetViewerId: string): Promise<{ kickedCount: number }> {
+  private async writeKickedMembers(list: KickedMemberSummary[]): Promise<KickedMemberSummary[]> {
+    const bounded = list.slice(-200);
+    await this.ctx.storage.put("kickedMembers", bounded);
+    await this.ctx.storage.put(
+      "kickedViewers",
+      bounded.map((item) => item.viewerId)
+    );
+    return [...bounded].sort((a, b) => b.kickedAt - a.kickedAt);
+  }
+
+  async isViewerKicked(viewerId: string): Promise<boolean> {
+    if (!viewerId) return false;
+    const kicked = await this.readKickedMembers();
+    return kicked.some((item) => item.viewerId === viewerId);
+  }
+
+  async listKickedMembers(): Promise<KickedMemberSummary[]> {
+    const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
+    if (!privateRoomId) return [];
+    const kicked = await this.readKickedMembers();
+    return [...kicked].sort((a, b) => b.kickedAt - a.kickedAt);
+  }
+
+  async kickViewer(
+    targetViewerId: string,
+    fallbackName = "",
+    fallbackAvatar = ""
+  ): Promise<{ kickedCount: number; kicked: KickedMemberSummary[] }> {
     const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
     if (!privateRoomId || !targetViewerId) {
-      return { kickedCount: 0 };
+      return { kickedCount: 0, kicked: [] };
     }
 
-    const kicked = new Set((await this.ctx.storage.get<string[]>("kickedViewers")) ?? []);
-    kicked.add(targetViewerId);
-    await this.ctx.storage.put("kickedViewers", Array.from(kicked).slice(-200));
+    let resolvedName = "";
+    let resolvedAvatar = "";
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (att?.viewerId !== targetViewerId) continue;
+      if (!resolvedName && att.name) resolvedName = att.name;
+      if (!resolvedAvatar && att.avatar) resolvedAvatar = att.avatar;
+    }
+
+    const cleanName =
+      (resolvedName || fallbackName || "Guest").trim().slice(0, 28) || "Guest";
+    const cleanAvatar = sanitizeAvatar(resolvedAvatar || fallbackAvatar || "preset:fox");
+    const existing = (await this.readKickedMembers()).filter(
+      (item) => item.viewerId !== targetViewerId
+    );
+    existing.push({
+      viewerId: targetViewerId,
+      name: cleanName,
+      avatar: cleanAvatar,
+      kickedAt: Date.now(),
+    });
+    const kicked = await this.writeKickedMembers(existing);
 
     const closed = new Set<WebSocket>();
     const encoded = JSON.stringify({
@@ -391,7 +465,23 @@ export class ClipboardRoom extends DurableObject<Env> {
     if (closed.size > 0) {
       await this.broadcastPresence(closed);
     }
-    return { kickedCount: closed.size };
+    return { kickedCount: closed.size, kicked };
+  }
+
+  async unkickViewer(
+    targetViewerId: string
+  ): Promise<{ unKicked: boolean; kicked: KickedMemberSummary[] }> {
+    const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
+    if (!privateRoomId || !targetViewerId) {
+      return { unKicked: false, kicked: [] };
+    }
+    const current = await this.readKickedMembers();
+    const filtered = current.filter((item) => item.viewerId !== targetViewerId);
+    const unKicked = filtered.length !== current.length;
+    const kicked = unKicked
+      ? await this.writeKickedMembers(filtered)
+      : [...current].sort((a, b) => b.kickedAt - a.kickedAt);
+    return { unKicked, kicked };
   }
 
   private getTakenNames(
