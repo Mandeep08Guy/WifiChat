@@ -189,6 +189,7 @@ const state = {
   createKeyMode: "pin4",
   createAccessScope: "wifi",
   createIdleTtlChoice: "15",
+  createMessageTtlChoice: "60",
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -322,6 +323,12 @@ const els = {
   idleTtlMenu: document.getElementById("idleTtlMenu"),
   customIdleTtlWrap: document.getElementById("customIdleTtlWrap"),
   customIdleTtlInput: document.getElementById("customIdleTtlInput"),
+  createMsgTtlDropdown: document.getElementById("createMsgTtlDropdown"),
+  msgTtlDropdownBtn: document.getElementById("msgTtlDropdownBtn"),
+  msgTtlLabel: document.getElementById("msgTtlLabel"),
+  msgTtlMenu: document.getElementById("msgTtlMenu"),
+  customMsgTtlWrap: document.getElementById("customMsgTtlWrap"),
+  customMsgTtlInput: document.getElementById("customMsgTtlInput"),
   createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
@@ -3169,7 +3176,11 @@ function renderFeed() {
       ? "Same-Wi-Fi feed"
       : `Everything shared in this room is end-to-end encrypted with your ${
           state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
-        }.`;
+        }. Messages auto-delete after ${formatIdleTtlLabel(
+          state.activePrivateRoom?.messageTtlMs,
+          false,
+          60 * 60 * 1000
+        )}.`;
     hint.appendChild(h3);
     hint.appendChild(p);
     els.chatFeed.appendChild(hint);
@@ -3915,7 +3926,10 @@ function renderActiveRooms(rooms = state.activeRooms) {
 
     const count = document.createElement("div");
     count.className = "room-card-count";
-    count.textContent = `${room.activeCount} online · ${formatIdleTtlLabel(room.idleTtlMs, true)} idle`;
+    count.textContent = `${room.activeCount} online · ${formatIdleTtlLabel(
+      room.idleTtlMs,
+      true
+    )} idle · ${formatIdleTtlLabel(room.messageTtlMs, true, 60 * 60 * 1000)} msgs`;
 
     const isUnlocked = state.unlockedRooms.has(room.id);
     const isCreator = state.createdRooms.has(room.id);
@@ -4099,8 +4113,8 @@ async function verifyAndJoinPendingRoom(pinValue) {
   }
 }
 
-function formatIdleTtlLabel(ttlMs, compact = false) {
-  const totalMins = Math.max(1, Math.round((Number(ttlMs) || 15 * 60 * 1000) / 60000));
+function formatIdleTtlLabel(ttlMs, compact = false, fallbackMs = 15 * 60 * 1000) {
+  const totalMins = Math.max(1, Math.round((Number(ttlMs) || fallbackMs) / 60000));
   if (totalMins < 60) return compact ? `${totalMins}m` : `${totalMins} min`;
   const hrs = Math.floor(totalMins / 60);
   const rem = totalMins % 60;
@@ -4110,7 +4124,39 @@ function formatIdleTtlLabel(ttlMs, compact = false) {
   return rem === 0 ? `${hrs} hr` : `${hrs} hr ${rem} min`;
 }
 
+function getCreateTtlConfigs() {
+  return {
+    idle: {
+      stateKey: "createIdleTtlChoice",
+      defaultChoice: "15",
+      attrSelector: "[data-ttl-choice]",
+      datasetKey: "ttlChoice",
+      container: els.createIdleTtlDropdown,
+      btn: els.idleTtlDropdownBtn,
+      labelEl: els.idleTtlLabel,
+      menu: els.idleTtlMenu,
+      customWrap: els.customIdleTtlWrap,
+      customInput: els.customIdleTtlInput,
+      errorNoun: "idle auto-delete",
+    },
+    message: {
+      stateKey: "createMessageTtlChoice",
+      defaultChoice: "60",
+      attrSelector: "[data-msg-ttl-choice]",
+      datasetKey: "msgTtlChoice",
+      container: els.createMsgTtlDropdown,
+      btn: els.msgTtlDropdownBtn,
+      labelEl: els.msgTtlLabel,
+      menu: els.msgTtlMenu,
+      customWrap: els.customMsgTtlWrap,
+      customInput: els.customMsgTtlInput,
+      errorNoun: "message auto-delete",
+    },
+  };
+}
+
 function getCreateDropdownPairs() {
+  const ttlConfigs = getCreateTtlConfigs();
   return [
     {
       container: els.createAccessScopeDropdown,
@@ -4118,9 +4164,14 @@ function getCreateDropdownPairs() {
       btn: els.accessScopeDropdownBtn,
     },
     {
-      container: els.createIdleTtlDropdown,
-      menu: els.idleTtlMenu,
-      btn: els.idleTtlDropdownBtn,
+      container: ttlConfigs.idle.container,
+      menu: ttlConfigs.idle.menu,
+      btn: ttlConfigs.idle.btn,
+    },
+    {
+      container: ttlConfigs.message.container,
+      menu: ttlConfigs.message.menu,
+      btn: ttlConfigs.message.btn,
     },
   ];
 }
@@ -4163,23 +4214,42 @@ function setCreateAccessScope(scope) {
   els.createRoomError.classList.add("hidden");
 }
 
-function setCreateIdleTtlChoice(choice) {
+function setCreateTtlChoice(kind, choice) {
+  const cfg = getCreateTtlConfigs()[kind];
+  if (!cfg) return;
   const allowed = new Set(["15", "30", "60", "120", "300", "custom"]);
-  const clean = allowed.has(String(choice)) ? String(choice) : "15";
-  state.createIdleTtlChoice = clean;
-  if (els.idleTtlLabel) {
-    els.idleTtlLabel.textContent =
+  const clean = allowed.has(String(choice)) ? String(choice) : cfg.defaultChoice;
+  state[cfg.stateKey] = clean;
+  if (cfg.labelEl) {
+    cfg.labelEl.textContent =
       clean === "custom" ? "Custom (min)" : formatIdleTtlLabel(Number(clean) * 60 * 1000);
   }
-  els.idleTtlMenu?.querySelectorAll("[data-ttl-choice]").forEach((btn) => {
-    const isActive = btn.dataset.ttlChoice === clean;
+  cfg.menu?.querySelectorAll(cfg.attrSelector).forEach((btn) => {
+    const isActive = btn.dataset[cfg.datasetKey] === clean;
     btn.classList.toggle("active", isActive);
     btn.setAttribute("aria-selected", String(isActive));
   });
-  els.customIdleTtlWrap?.classList.toggle("hidden", clean !== "custom");
+  cfg.customWrap?.classList.toggle("hidden", clean !== "custom");
   closeCreateDropdowns();
   els.createRoomError.classList.add("hidden");
   repositionActivePopover();
+}
+
+function resolveCreateTtlMinutes(kind) {
+  const cfg = getCreateTtlConfigs()[kind];
+  const choice = state[cfg.stateKey];
+  if (choice !== "custom") {
+    return Number(choice);
+  }
+  const rawCustom = (cfg.customInput?.value || "").trim();
+  const parsed = Number(rawCustom);
+  if (!rawCustom || !Number.isInteger(parsed) || parsed < 1 || parsed > 300) {
+    els.createRoomError.textContent = `Custom ${cfg.errorNoun} must be 1 to 300 minutes (max 5 hr).`;
+    els.createRoomError.classList.remove("hidden");
+    cfg.customInput?.focus();
+    return null;
+  }
+  return parsed;
 }
 
 function setCreateKeyMode(mode) {
@@ -4205,11 +4275,13 @@ function openCreateRoomModal() {
   els.newRoomNameInput.value = suggested;
   els.createPassphraseInput.value = "";
   if (els.customIdleTtlInput) els.customIdleTtlInput.value = "";
+  if (els.customMsgTtlInput) els.customMsgTtlInput.value = "";
   els.createRoomError.classList.add("hidden");
   els.createRoomError.textContent = "";
   clearPinBoxes(els.createPinRow, false);
   setCreateAccessScope("wifi");
-  setCreateIdleTtlChoice("15");
+  setCreateTtlChoice("idle", "15");
+  setCreateTtlChoice("message", "60");
   setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
@@ -4232,19 +4304,11 @@ async function handleCreateRoom() {
     return;
   }
 
-  let idleTtlMinutes = Number(state.createIdleTtlChoice);
-  if (state.createIdleTtlChoice === "custom") {
-    const rawCustom = (els.customIdleTtlInput?.value || "").trim();
-    const parsed = Number(rawCustom);
-    if (!rawCustom || !Number.isInteger(parsed) || parsed < 1 || parsed > 300) {
-      els.createRoomError.textContent =
-        "Custom auto-delete must be 1 to 300 minutes (max 5 hr).";
-      els.createRoomError.classList.remove("hidden");
-      els.customIdleTtlInput?.focus();
-      return;
-    }
-    idleTtlMinutes = parsed;
-  }
+  const idleTtlMinutes = resolveCreateTtlMinutes("idle");
+  if (idleTtlMinutes === null) return;
+
+  const messageTtlMinutes = resolveCreateTtlMinutes("message");
+  if (messageTtlMinutes === null) return;
 
   if (isPassphrase ? key.length < 6 : key.length !== 4) {
     els.createRoomError.textContent = isPassphrase
@@ -4274,6 +4338,7 @@ async function handleCreateRoom() {
         keyMode: state.createKeyMode,
         accessScope: state.createAccessScope,
         idleTtlMs: idleTtlMinutes * 60 * 1000,
+        messageTtlMs: messageTtlMinutes * 60 * 1000,
       }),
     });
     const data = await res.json();
@@ -4931,28 +4996,30 @@ els.accessScopeMenu?.querySelectorAll("[data-access-scope]").forEach((btn) => {
     els.accessScopeDropdownBtn?.focus();
   });
 });
-els.idleTtlDropdownBtn?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  toggleCreateDropdown(els.idleTtlMenu, els.idleTtlDropdownBtn);
-});
-els.idleTtlMenu?.querySelectorAll("[data-ttl-choice]").forEach((btn) => {
-  btn.addEventListener("click", (e) => {
+for (const [kind, cfg] of Object.entries(getCreateTtlConfigs())) {
+  cfg.btn?.addEventListener("click", (e) => {
     e.stopPropagation();
-    const choice = btn.dataset.ttlChoice;
-    setCreateIdleTtlChoice(choice);
-    if (choice === "custom") {
-      setTimeout(() => els.customIdleTtlInput?.focus(), 30);
-    } else {
-      els.idleTtlDropdownBtn?.focus();
-    }
+    toggleCreateDropdown(cfg.menu, cfg.btn);
   });
-});
-els.customIdleTtlInput?.addEventListener("input", () => {
-  els.createRoomError.classList.add("hidden");
-});
-els.customIdleTtlInput?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") handleCreateRoom();
-});
+  cfg.menu?.querySelectorAll(cfg.attrSelector).forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const choice = btn.dataset[cfg.datasetKey];
+      setCreateTtlChoice(kind, choice);
+      if (choice === "custom") {
+        setTimeout(() => cfg.customInput?.focus(), 30);
+      } else {
+        cfg.btn?.focus();
+      }
+    });
+  });
+  cfg.customInput?.addEventListener("input", () => {
+    els.createRoomError.classList.add("hidden");
+  });
+  cfg.customInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") handleCreateRoom();
+  });
+}
 els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     setCreateKeyMode(btn.dataset.keyMode);

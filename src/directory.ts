@@ -12,6 +12,7 @@ export interface PublicRoomSummary {
   keyMode?: "pin4" | "passphrase";
   accessScope: RoomAccessScope;
   idleTtlMs: number;
+  messageTtlMs: number;
   activeCount: number;
   createdAt: number;
 }
@@ -40,6 +41,9 @@ interface RateWindow {
 export const INACTIVE_ROOM_TTL_MS = 15 * 60 * 1000; // Default 15 minutes inactive auto-delete
 export const MIN_ROOM_IDLE_TTL_MS = 60 * 1000; // 1 minute minimum custom duration
 export const MAX_ROOM_IDLE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours maximum duration
+export const DEFAULT_MESSAGE_TTL_MS = 60 * 60 * 1000; // Default 1 hour message auto-delete
+export const MIN_MESSAGE_TTL_MS = 60 * 1000; // 1 minute minimum message auto-delete
+export const MAX_MESSAGE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours maximum message auto-delete
 const ABANDONED_TAB_TTL_MS = 60 * 60 * 1000; // 1 hour minimum when open tabs sit idle
 const MAX_ACTIVE_ROOMS = 80;
 const MAX_CONCURRENT_ROOMS_PER_IP = 12;
@@ -90,16 +94,39 @@ export class RoomDirectory extends DurableObject<Env> {
     return room.networkHash ? "wifi" : "anyone";
   }
 
-  private getStoredRoomTtlMs(room: Partial<StoredRoomRecord>): number {
+  private getStoredTtlMs(
+    rawValue: unknown,
+    defaultMs: number,
+    minMs: number,
+    maxMs: number
+  ): number {
     if (
-      typeof room.idleTtlMs === "number" &&
-      Number.isFinite(room.idleTtlMs) &&
-      room.idleTtlMs >= MIN_ROOM_IDLE_TTL_MS &&
-      room.idleTtlMs <= MAX_ROOM_IDLE_TTL_MS
+      typeof rawValue === "number" &&
+      Number.isFinite(rawValue) &&
+      rawValue >= minMs &&
+      rawValue <= maxMs
     ) {
-      return Math.round(room.idleTtlMs);
+      return Math.round(rawValue);
     }
-    return INACTIVE_ROOM_TTL_MS;
+    return defaultMs;
+  }
+
+  private getStoredRoomTtlMs(room: Partial<StoredRoomRecord>): number {
+    return this.getStoredTtlMs(
+      room.idleTtlMs,
+      INACTIVE_ROOM_TTL_MS,
+      MIN_ROOM_IDLE_TTL_MS,
+      MAX_ROOM_IDLE_TTL_MS
+    );
+  }
+
+  private getStoredMessageTtlMs(room: Partial<StoredRoomRecord>): number {
+    return this.getStoredTtlMs(
+      room.messageTtlMs,
+      DEFAULT_MESSAGE_TTL_MS,
+      MIN_MESSAGE_TTL_MS,
+      MAX_MESSAGE_TTL_MS
+    );
   }
 
   private getRoomExpiry(room: StoredRoomRecord): number {
@@ -119,6 +146,7 @@ export class RoomDirectory extends DurableObject<Env> {
       keyMode: room.keyMode === "passphrase" ? "passphrase" : "pin4",
       accessScope: this.resolveAccessScope(room),
       idleTtlMs: this.getStoredRoomTtlMs(room),
+      messageTtlMs: this.getStoredMessageTtlMs(room),
       activeCount: room.activeCount,
       createdAt: room.createdAt,
     };
@@ -287,6 +315,7 @@ export class RoomDirectory extends DurableObject<Env> {
     keyMode?: "pin4" | "passphrase";
     accessScope?: RoomAccessScope;
     idleTtlMs?: number;
+    messageTtlMs?: number;
     networkHash?: string;
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
@@ -312,6 +341,19 @@ export class RoomDirectory extends DurableObject<Env> {
         throw new Error("Auto-delete timer must be between 1 minute and 5 hours.");
       }
       idleTtlMs = Math.round(input.idleTtlMs);
+    }
+
+    let messageTtlMs = DEFAULT_MESSAGE_TTL_MS;
+    if (input.messageTtlMs !== undefined) {
+      if (
+        typeof input.messageTtlMs !== "number" ||
+        !Number.isFinite(input.messageTtlMs) ||
+        input.messageTtlMs < MIN_MESSAGE_TTL_MS ||
+        input.messageTtlMs > MAX_MESSAGE_TTL_MS
+      ) {
+        throw new Error("Message auto-delete timer must be between 1 minute and 5 hours.");
+      }
+      messageTtlMs = Math.round(input.messageTtlMs);
     }
 
     const accessScope: RoomAccessScope = input.accessScope === "anyone" ? "anyone" : "wifi";
@@ -367,6 +409,7 @@ export class RoomDirectory extends DurableObject<Env> {
       keyMode,
       accessScope,
       idleTtlMs,
+      messageTtlMs,
       networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,

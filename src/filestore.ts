@@ -8,6 +8,7 @@ export interface FileInitParams {
   networkHash?: string; // sha256(salt:wifi:ip) when private room is Wi-Fi-only
   totalChunks: number;
   totalBytes: number;
+  ttlMs?: number;
 }
 
 interface FileMeta {
@@ -20,7 +21,9 @@ interface FileMeta {
   expiresAt: number;
 }
 
-const FILE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const FILE_TTL_MS = 60 * 60 * 1000; // 1 hour default
+const MIN_FILE_TTL_MS = 60 * 1000; // 1 minute min
+const MAX_FILE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours max
 const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
 const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB safety ceiling per chunk
 
@@ -54,6 +57,14 @@ export class FileStore extends DurableObject<Env> {
       return { ok: false, error: "Invalid chunk count." };
     }
 
+    const ttlMs =
+      typeof params.ttlMs === "number" &&
+      Number.isFinite(params.ttlMs) &&
+      params.ttlMs >= MIN_FILE_TTL_MS &&
+      params.ttlMs <= MAX_FILE_TTL_MS
+        ? Math.round(params.ttlMs)
+        : FILE_TTL_MS;
+
     const meta: FileMeta = {
       scopeKey: params.scopeKey,
       authHash: params.authHash,
@@ -61,7 +72,7 @@ export class FileStore extends DurableObject<Env> {
       networkHash: params.networkHash ? params.networkHash.trim().toLowerCase() : undefined,
       totalChunks: params.totalChunks,
       totalBytes: params.totalBytes,
-      expiresAt: Date.now() + FILE_TTL_MS,
+      expiresAt: Date.now() + ttlMs,
     };
 
     await this.ctx.storage.put("meta", meta);

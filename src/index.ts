@@ -194,6 +194,12 @@ export default {
                 ? body.idleTtlMs
                 : NaN
               : undefined,
+          messageTtlMs:
+            body.messageTtlMs !== undefined
+              ? typeof body.messageTtlMs === "number"
+                ? body.messageTtlMs
+                : NaN
+              : undefined,
           networkHash,
           creatorIpHash,
           listed: true,
@@ -351,6 +357,7 @@ export default {
 
       const networkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
       let requiredFileNetworkHash: string | undefined;
+      let fileTtlMs: number | undefined;
       if (mode === "private") {
         const ipHash = await sha256Hex(`${salt}:auth:${ip}`);
         const check = await directory.verifyRoomAccess(roomId, authVerifier, ipHash, networkHash);
@@ -359,6 +366,9 @@ export default {
         }
         if (check.room?.accessScope === "wifi") {
           requiredFileNetworkHash = networkHash;
+        }
+        if (typeof check.room?.messageTtlMs === "number") {
+          fileTtlMs = check.room.messageTtlMs;
         }
       }
 
@@ -372,6 +382,7 @@ export default {
         networkHash: requiredFileNetworkHash,
         totalChunks,
         totalBytes,
+        ttlMs: fileTtlMs,
       });
 
       if (!initResult.ok) {
@@ -477,6 +488,7 @@ export default {
         const id = env.CLIPBOARD_ROOM.idFromName(roomKey);
         const headers = new Headers(request.headers);
         headers.delete("X-Private-Room-Id");
+        headers.delete("X-Private-Message-Ttl-Ms");
         const forwarded = new Request(request.url, { headers, method: request.method });
         return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
       }
@@ -502,6 +514,9 @@ export default {
         const id = env.CLIPBOARD_ROOM.idFromName(roomKey);
         const headers = new Headers(request.headers);
         headers.set("X-Private-Room-Id", roomId);
+        if (typeof result.room?.messageTtlMs === "number") {
+          headers.set("X-Private-Message-Ttl-Ms", String(result.room.messageTtlMs));
+        }
         const forwarded = new Request(request.url, { headers, method: request.method });
         return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
       }

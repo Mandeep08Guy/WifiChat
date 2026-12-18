@@ -82,7 +82,9 @@ interface SocketAttachment {
   presenceTimestamps?: number[];
 }
 
-const CLIP_TTL_MS = 60 * 60 * 1000; // 1 hour
+const CLIP_TTL_MS = 60 * 60 * 1000; // 1 hour default (and fixed for Public Wi-Fi)
+const MIN_CLIP_TTL_MS = 60 * 1000; // 1 minute min for private rooms
+const MAX_CLIP_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours max for private rooms
 const MAX_MESSAGES_PER_ROOM = 80;
 const MAX_DMS_PER_ROOM = 120;
 const MAX_WS_CHARS = 850_000;
@@ -493,6 +495,21 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
   }
 
+  private async getRoomMessageTtlMs(): Promise<number> {
+    const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
+    if (!privateRoomId) return CLIP_TTL_MS;
+    const stored = await this.ctx.storage.get<number>("messageTtlMs");
+    if (
+      typeof stored === "number" &&
+      Number.isFinite(stored) &&
+      stored >= MIN_CLIP_TTL_MS &&
+      stored <= MAX_CLIP_TTL_MS
+    ) {
+      return Math.round(stored);
+    }
+    return CLIP_TTL_MS;
+  }
+
   private async touchDirectoryActivity(): Promise<void> {
     const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
     if (!privateRoomId) return;
@@ -781,6 +798,14 @@ export class ClipboardRoom extends DurableObject<Env> {
     const privateRoomId = request.headers.get("X-Private-Room-Id");
     if (privateRoomId) {
       await this.ctx.storage.put("privateRoomId", privateRoomId);
+      const rawMsgTtl = Number(request.headers.get("X-Private-Message-Ttl-Ms") || "");
+      if (
+        Number.isFinite(rawMsgTtl) &&
+        rawMsgTtl >= MIN_CLIP_TTL_MS &&
+        rawMsgTtl <= MAX_CLIP_TTL_MS
+      ) {
+        await this.ctx.storage.put("messageTtlMs", Math.round(rawMsgTtl));
+      }
       if (await this.isViewerKicked(viewerId)) {
         return new Response("You were removed from this room by the host.", { status: 403 });
       }
@@ -983,6 +1008,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           ? data.fileId
           : undefined;
 
+      const msgTtlMs = await this.getRoomMessageTtlMs();
       let msg: StoredMessage;
 
       if (encrypted) {
@@ -1003,7 +1029,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           ownerHash,
           deleted: false,
           createdAt: now,
-          expiresAt: now + CLIP_TTL_MS,
+          expiresAt: now + msgTtlMs,
         };
       } else {
         const kind = data.kind === "image" ? "image" : data.kind === "file" ? "file" : "text";
@@ -1114,7 +1140,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           ownerHash,
           deleted: false,
           createdAt: now,
-          expiresAt: now + CLIP_TTL_MS,
+          expiresAt: now + msgTtlMs,
         };
       }
 
@@ -1155,6 +1181,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           ? data.senderName.trim().slice(0, 28)
           : attachment.name || "Member";
 
+      const msgTtlMs = await this.getRoomMessageTtlMs();
       const dm: StoredDM = {
         id: crypto.randomUUID(),
         senderId: attachment.viewerId,
@@ -1168,7 +1195,7 @@ export class ClipboardRoom extends DurableObject<Env> {
         ownerHash,
         deleted: false,
         createdAt: now,
-        expiresAt: now + CLIP_TTL_MS,
+        expiresAt: now + msgTtlMs,
       };
 
       await this.appendDM(dm);

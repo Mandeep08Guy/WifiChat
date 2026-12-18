@@ -1760,6 +1760,41 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   padding: 7px 9px;
 }
 
+.ttl-fields-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ttl-fields-row .field-group {
+  margin-bottom: 0;
+}
+
+.ttl-fields-row .hand-dropdown-menu.ttl-grid-menu {
+  min-width: min(260px, 84vw);
+  right: auto;
+}
+
+.ttl-fields-row .field-group:last-child .hand-dropdown-menu.ttl-grid-menu {
+  left: auto;
+  right: 0;
+}
+
+@media (max-width: 560px) {
+  .ttl-fields-row {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .ttl-fields-row .hand-dropdown-menu.ttl-grid-menu,
+  .ttl-fields-row .field-group:last-child .hand-dropdown-menu.ttl-grid-menu {
+    left: 0;
+    right: 0;
+    min-width: 0;
+  }
+}
+
 .custom-ttl-wrap {
   margin-top: 8px;
   display: flex;
@@ -1770,7 +1805,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .custom-ttl-input-box {
   flex: 1;
-  min-width: 150px;
+  min-width: 110px;
   display: flex;
   align-items: center;
   gap: 8px;
