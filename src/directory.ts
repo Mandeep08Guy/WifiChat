@@ -121,12 +121,13 @@ export class RoomDirectory extends DurableObject<Env> {
   }
 
   private getStoredMessageTtlMs(room: Partial<StoredRoomRecord>): number {
-    return this.getStoredTtlMs(
+    const rawMsgTtl = this.getStoredTtlMs(
       room.messageTtlMs,
       DEFAULT_MESSAGE_TTL_MS,
       MIN_MESSAGE_TTL_MS,
       MAX_MESSAGE_TTL_MS
     );
+    return Math.min(rawMsgTtl, this.getStoredRoomTtlMs(room));
   }
 
   private getRoomExpiry(room: StoredRoomRecord): number {
@@ -343,7 +344,7 @@ export class RoomDirectory extends DurableObject<Env> {
       idleTtlMs = Math.round(input.idleTtlMs);
     }
 
-    let messageTtlMs = DEFAULT_MESSAGE_TTL_MS;
+    let messageTtlMs = Math.min(DEFAULT_MESSAGE_TTL_MS, idleTtlMs);
     if (input.messageTtlMs !== undefined) {
       if (
         typeof input.messageTtlMs !== "number" ||
@@ -354,6 +355,9 @@ export class RoomDirectory extends DurableObject<Env> {
         throw new Error("Message auto-delete timer must be between 1 minute and 5 hours.");
       }
       messageTtlMs = Math.round(input.messageTtlMs);
+      if (messageTtlMs > idleTtlMs) {
+        throw new Error("Message auto-delete timer cannot exceed the room idle timer.");
+      }
     }
 
     const accessScope: RoomAccessScope = input.accessScope === "anyone" ? "anyone" : "wifi";

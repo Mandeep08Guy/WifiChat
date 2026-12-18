@@ -189,7 +189,7 @@ const state = {
   createKeyMode: "pin4",
   createAccessScope: "wifi",
   createIdleTtlChoice: "15",
-  createMessageTtlChoice: "60",
+  createMessageTtlChoice: "15",
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -329,6 +329,8 @@ const els = {
   msgTtlMenu: document.getElementById("msgTtlMenu"),
   customMsgTtlWrap: document.getElementById("customMsgTtlWrap"),
   customMsgTtlInput: document.getElementById("customMsgTtlInput"),
+  customMsgTtlOptionSub: document.getElementById("customMsgTtlOptionSub"),
+  customMsgTtlHint: document.getElementById("customMsgTtlHint"),
   createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
@@ -4141,7 +4143,7 @@ function getCreateTtlConfigs() {
     },
     message: {
       stateKey: "createMessageTtlChoice",
-      defaultChoice: "60",
+      defaultChoice: "15",
       attrSelector: "[data-msg-ttl-choice]",
       datasetKey: "msgTtlChoice",
       container: els.createMsgTtlDropdown,
@@ -4214,11 +4216,78 @@ function setCreateAccessScope(scope) {
   els.createRoomError.classList.add("hidden");
 }
 
+function getMaxAllowedMessageMinutes() {
+  if (state.createIdleTtlChoice !== "custom") {
+    const mins = Number(state.createIdleTtlChoice);
+    return Number.isInteger(mins) && mins >= 1 ? mins : 15;
+  }
+  const raw = (els.customIdleTtlInput?.value || "").trim();
+  const parsed = Number(raw);
+  if (raw && Number.isInteger(parsed) && parsed >= 1 && parsed <= 300) {
+    return parsed;
+  }
+  return 300;
+}
+
+function syncMessageTtlBounds(clampSelection = true) {
+  const maxMins = getMaxAllowedMessageMinutes();
+  els.msgTtlMenu?.querySelectorAll("[data-msg-ttl-choice]").forEach((btn) => {
+    const val = btn.dataset.msgTtlChoice;
+    if (val === "custom") return;
+    const mins = Number(val);
+    const allowed = Number.isFinite(mins) && mins <= maxMins;
+    btn.classList.toggle("hidden", !allowed);
+    btn.disabled = !allowed;
+  });
+
+  if (els.customMsgTtlOptionSub) {
+    els.customMsgTtlOptionSub.textContent = `1 to ${maxMins} min`;
+  }
+  if (els.customMsgTtlInput) {
+    els.customMsgTtlInput.max = String(maxMins);
+    els.customMsgTtlInput.placeholder = `Minutes (1–${maxMins})`;
+  }
+  if (els.customMsgTtlHint) {
+    els.customMsgTtlHint.textContent = `1 to ${maxMins} min (${formatIdleTtlLabel(
+      maxMins * 60000
+    )} max)`;
+  }
+
+  if (!clampSelection) return;
+
+  if (state.createMessageTtlChoice === "custom") {
+    const rawCustom = (els.customMsgTtlInput?.value || "").trim();
+    const parsed = Number(rawCustom);
+    if (rawCustom && Number.isFinite(parsed) && parsed > maxMins && els.customMsgTtlInput) {
+      els.customMsgTtlInput.value = String(maxMins);
+    }
+    return;
+  }
+
+  const curMins = Number(state.createMessageTtlChoice);
+  if (!Number.isFinite(curMins) || curMins > maxMins) {
+    const bestPreset = [300, 120, 60, 30, 15].find((m) => m <= maxMins);
+    if (bestPreset !== undefined) {
+      setCreateTtlChoice("message", String(bestPreset));
+    } else {
+      if (els.customMsgTtlInput) {
+        els.customMsgTtlInput.value = String(maxMins);
+      }
+      setCreateTtlChoice("message", "custom");
+    }
+  }
+}
+
 function setCreateTtlChoice(kind, choice) {
   const cfg = getCreateTtlConfigs()[kind];
   if (!cfg) return;
+  const maxAllowed = kind === "message" ? getMaxAllowedMessageMinutes() : 300;
   const allowed = new Set(["15", "30", "60", "120", "300", "custom"]);
-  const clean = allowed.has(String(choice)) ? String(choice) : cfg.defaultChoice;
+  let clean = allowed.has(String(choice)) ? String(choice) : cfg.defaultChoice;
+  if (kind === "message" && clean !== "custom" && Number(clean) > maxAllowed) {
+    const fallbackPreset = [300, 120, 60, 30, 15].find((m) => m <= maxAllowed);
+    clean = fallbackPreset !== undefined ? String(fallbackPreset) : "custom";
+  }
   state[cfg.stateKey] = clean;
   if (cfg.labelEl) {
     cfg.labelEl.textContent =
@@ -4230,12 +4299,15 @@ function setCreateTtlChoice(kind, choice) {
     btn.setAttribute("aria-selected", String(isActive));
   });
   cfg.customWrap?.classList.toggle("hidden", clean !== "custom");
+  if (kind === "idle") {
+    syncMessageTtlBounds(clean !== "custom");
+  }
   closeCreateDropdowns();
   els.createRoomError.classList.add("hidden");
   repositionActivePopover();
 }
 
-function resolveCreateTtlMinutes(kind) {
+function resolveCreateTtlMinutes(kind, maxMinutes = 300) {
   const cfg = getCreateTtlConfigs()[kind];
   const choice = state[cfg.stateKey];
   if (choice !== "custom") {
@@ -4243,8 +4315,11 @@ function resolveCreateTtlMinutes(kind) {
   }
   const rawCustom = (cfg.customInput?.value || "").trim();
   const parsed = Number(rawCustom);
-  if (!rawCustom || !Number.isInteger(parsed) || parsed < 1 || parsed > 300) {
-    els.createRoomError.textContent = `Custom ${cfg.errorNoun} must be 1 to 300 minutes (max 5 hr).`;
+  if (!rawCustom || !Number.isInteger(parsed) || parsed < 1 || parsed > maxMinutes) {
+    els.createRoomError.textContent =
+      maxMinutes < 300 && kind === "message"
+        ? `Message auto-delete must be 1 to ${maxMinutes} minutes (cannot exceed room timer).`
+        : `Custom ${cfg.errorNoun} must be 1 to ${maxMinutes} minutes (max 5 hr).`;
     els.createRoomError.classList.remove("hidden");
     cfg.customInput?.focus();
     return null;
@@ -4281,7 +4356,7 @@ function openCreateRoomModal() {
   clearPinBoxes(els.createPinRow, false);
   setCreateAccessScope("wifi");
   setCreateTtlChoice("idle", "15");
-  setCreateTtlChoice("message", "60");
+  setCreateTtlChoice("message", "15");
   setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
@@ -4307,8 +4382,15 @@ async function handleCreateRoom() {
   const idleTtlMinutes = resolveCreateTtlMinutes("idle");
   if (idleTtlMinutes === null) return;
 
-  const messageTtlMinutes = resolveCreateTtlMinutes("message");
+  const messageTtlMinutes = resolveCreateTtlMinutes("message", idleTtlMinutes);
   if (messageTtlMinutes === null) return;
+  if (messageTtlMinutes > idleTtlMinutes) {
+    els.createRoomError.textContent = `Message auto-delete cannot exceed room idle timer (${formatIdleTtlLabel(
+      idleTtlMinutes * 60000
+    )}).`;
+    els.createRoomError.classList.remove("hidden");
+    return;
+  }
 
   if (isPassphrase ? key.length < 6 : key.length !== 4) {
     els.createRoomError.textContent = isPassphrase
@@ -5015,9 +5097,20 @@ for (const [kind, cfg] of Object.entries(getCreateTtlConfigs())) {
   });
   cfg.customInput?.addEventListener("input", () => {
     els.createRoomError.classList.add("hidden");
+    if (kind === "idle") {
+      syncMessageTtlBounds(false);
+    }
   });
+  if (kind === "idle") {
+    cfg.customInput?.addEventListener("blur", () => {
+      syncMessageTtlBounds(true);
+    });
+  }
   cfg.customInput?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") handleCreateRoom();
+    if (e.key === "Enter") {
+      if (kind === "idle") syncMessageTtlBounds(true);
+      handleCreateRoom();
+    }
   });
 }
 els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
