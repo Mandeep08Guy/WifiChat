@@ -13,6 +13,7 @@ export interface PublicRoomSummary {
   accessScope: RoomAccessScope;
   idleTtlMs: number;
   messageTtlMs: number;
+  showTimers?: boolean;
   activeCount: number;
   createdAt: number;
 }
@@ -148,6 +149,7 @@ export class RoomDirectory extends DurableObject<Env> {
       accessScope: this.resolveAccessScope(room),
       idleTtlMs: this.getStoredRoomTtlMs(room),
       messageTtlMs: this.getStoredMessageTtlMs(room),
+      showTimers: Boolean(room.showTimers),
       activeCount: room.activeCount,
       createdAt: room.createdAt,
     };
@@ -317,6 +319,7 @@ export class RoomDirectory extends DurableObject<Env> {
     accessScope?: RoomAccessScope;
     idleTtlMs?: number;
     messageTtlMs?: number;
+    showTimers?: boolean;
     networkHash?: string;
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
@@ -414,6 +417,7 @@ export class RoomDirectory extends DurableObject<Env> {
       accessScope,
       idleTtlMs,
       messageTtlMs,
+      showTimers: Boolean(input.showTimers),
       networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,
@@ -436,7 +440,7 @@ export class RoomDirectory extends DurableObject<Env> {
     roomId: string,
     creatorToken: string,
     notCreatorMessage: string
-  ): Promise<{ ok: boolean; status: number; error?: string }> {
+  ): Promise<{ ok: boolean; status: number; error?: string; room?: StoredRoomRecord }> {
     const map = await this.getRoomsMap();
     const room = map[roomId];
     if (!room) {
@@ -450,7 +454,24 @@ export class RoomDirectory extends DurableObject<Env> {
     if (!constantTimeEqual(candidateHash, room.creatorHash)) {
       return { ok: false, status: 403, error: notCreatorMessage };
     }
-    return { ok: true, status: 200 };
+    return { ok: true, status: 200, room };
+  }
+
+  async setTimersVisibility(
+    roomId: string,
+    creatorToken: string,
+    showTimers: boolean
+  ): Promise<{ ok: boolean; status: number; error?: string; room?: PublicRoomSummary }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room creator can change timer visibility."
+    );
+    if (!auth.ok || !auth.room) return auth;
+
+    auth.room.showTimers = Boolean(showTimers);
+    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
+    return { ok: true, status: 200, room: this.toPublicSummary(auth.room) };
   }
 
   async deleteRoom(

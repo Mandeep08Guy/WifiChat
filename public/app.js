@@ -190,6 +190,7 @@ const state = {
   createAccessScope: "wifi",
   createIdleTtlChoice: "15",
   createMessageTtlChoice: "15",
+  createShowTimers: false,
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -331,6 +332,7 @@ const els = {
   customMsgTtlInput: document.getElementById("customMsgTtlInput"),
   customMsgTtlOptionSub: document.getElementById("customMsgTtlOptionSub"),
   customMsgTtlHint: document.getElementById("customMsgTtlHint"),
+  createShowTimersRow: document.getElementById("createShowTimersRow"),
   createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
@@ -3177,17 +3179,25 @@ function renderFeed() {
       ? "Public"
       : state.activePrivateRoom?.name || "Private Room";
     const p = document.createElement("p");
+    const canSeePrivateTimers = Boolean(
+      state.activePrivateRoom &&
+        (state.createdRooms.has(state.activePrivateRoom.id) || state.activePrivateRoom.showTimers)
+    );
     p.textContent = isDmView
       ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
       : state.mode === "public"
       ? "Same-Wi-Fi feed"
       : `Everything shared in this room is end-to-end encrypted with your ${
           state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
-        }. Messages auto-delete after ${formatIdleTtlLabel(
-          state.activePrivateRoom?.messageTtlMs,
-          false,
-          60 * 60 * 1000
-        )}.`;
+        }.${
+          canSeePrivateTimers
+            ? ` Messages auto-delete after ${formatIdleTtlLabel(
+                state.activePrivateRoom?.messageTtlMs,
+                false,
+                60 * 60 * 1000
+              )}.`
+            : ""
+        }`;
     hint.appendChild(h3);
     hint.appendChild(p);
     els.chatFeed.appendChild(hint);
@@ -3937,6 +3947,33 @@ function renderActiveRooms(rooms = state.activeRooms) {
 
     const isUnlocked = state.unlockedRooms.has(room.id);
     const isCreator = state.createdRooms.has(room.id);
+    const canViewTimers = isCreator || Boolean(room.showTimers);
+    let timersWrap = null;
+    if (canViewTimers) {
+      timersWrap = document.createElement("div");
+      timersWrap.className = "room-card-timers-wrap";
+      const timersText = document.createElement("div");
+      timersText.className = "room-card-timers";
+      timersText.textContent = `${formatIdleTtlLabel(room.idleTtlMs, true)} idle · ${formatIdleTtlLabel(
+        room.messageTtlMs,
+        true,
+        60 * 60 * 1000
+      )} msgs`;
+      timersWrap.appendChild(timersText);
+
+      if (isCreator) {
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = `room-timers-toggle-btn${room.showTimers ? " is-public" : ""}`;
+        toggleBtn.textContent = room.showTimers ? "Shown to all" : "Admin only";
+        toggleBtn.title = "Toggle whether other members can see auto-delete timers";
+        toggleBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await toggleRoomTimersVisibility(room, toggleBtn);
+        });
+        timersWrap.appendChild(toggleBtn);
+      }
+    }
 
     const actions = document.createElement("div");
     actions.className = "room-card-actions";
@@ -3970,10 +4007,44 @@ function renderActiveRooms(rooms = state.activeRooms) {
     card.appendChild(avatar);
     card.appendChild(scopeBadge);
     card.appendChild(count);
+    if (timersWrap) card.appendChild(timersWrap);
     card.appendChild(actions);
     els.activeRoomsGrid.appendChild(card);
   }
   repositionActivePopover();
+}
+
+async function toggleRoomTimersVisibility(room, btnEl) {
+  const nextVal = !room.showTimers;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Creator-Token": state.creatorToken,
+      },
+      body: JSON.stringify({ showTimers: nextVal }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "Could not update timer visibility.");
+      return;
+    }
+    const updatedShow = Boolean(data.room?.showTimers);
+    room.showTimers = updatedShow;
+    const unlocked = state.unlockedRooms.get(room.id);
+    if (unlocked) unlocked.showTimers = updatedShow;
+    if (state.activePrivateRoom?.id === room.id) {
+      state.activePrivateRoom.showTimers = updatedShow;
+    }
+    renderRoomsList(state.activeRooms);
+    showToast(updatedShow ? "Timers shown to everyone" : "Timers visible to admin only");
+  } catch {
+    showToast("Network error while updating timer visibility.");
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
 }
 
 async function deleteRoomById(roomId, roomName, btnEl) {
@@ -4329,6 +4400,15 @@ function resolveCreateTtlMinutes(kind, maxMinutes = 300) {
   return parsed;
 }
 
+function setCreateShowTimers(show) {
+  const clean = Boolean(show);
+  state.createShowTimers = clean;
+  els.createShowTimersRow?.querySelectorAll("[data-show-timers]").forEach((btn) => {
+    btn.classList.toggle("active", (btn.dataset.showTimers === "true") === clean);
+  });
+  els.createRoomError.classList.add("hidden");
+}
+
 function setCreateKeyMode(mode) {
   const cleanMode = mode === "passphrase" ? "passphrase" : "pin4";
   state.createKeyMode = cleanMode;
@@ -4359,6 +4439,7 @@ function openCreateRoomModal() {
   setCreateAccessScope("wifi");
   setCreateTtlChoice("idle", "15");
   setCreateTtlChoice("message", "15");
+  setCreateShowTimers(false);
   setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
@@ -4423,6 +4504,7 @@ async function handleCreateRoom() {
         accessScope: state.createAccessScope,
         idleTtlMs: idleTtlMinutes * 60 * 1000,
         messageTtlMs: messageTtlMinutes * 60 * 1000,
+        showTimers: state.createShowTimers,
       }),
     });
     const data = await res.json();
@@ -5115,6 +5197,11 @@ for (const [kind, cfg] of Object.entries(getCreateTtlConfigs())) {
     }
   });
 }
+els.createShowTimersRow?.querySelectorAll("[data-show-timers]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setCreateShowTimers(btn.dataset.showTimers === "true");
+  });
+});
 els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     setCreateKeyMode(btn.dataset.keyMode);

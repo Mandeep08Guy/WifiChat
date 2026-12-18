@@ -2051,6 +2051,50 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   color: var(--text-muted);
 }
 
+.room-card-timers-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.room-card-timers {
+  font-family: var(--font-journal);
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+
+.room-timers-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  border: var(--neu-border);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-pressed-sm);
+  color: var(--text-muted);
+  font-family: var(--font-journal);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.room-timers-toggle-btn:hover {
+  color: var(--text-title);
+}
+
+.room-timers-toggle-btn.is-public {
+  color: var(--emerald-500);
+  border-color: color-mix(in srgb, var(--emerald-500) 32%, transparent);
+}
+
+[data-mode="dark"] .room-timers-toggle-btn.is-public {
+  color: var(--emerald-400);
+}
+
 .room-scope-badge {
   display: inline-flex;
   align-items: center;

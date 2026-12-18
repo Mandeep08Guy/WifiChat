@@ -200,6 +200,7 @@ export default {
                 ? body.messageTtlMs
                 : NaN
               : undefined,
+          showTimers: Boolean(body.showTimers),
           networkHash,
           creatorIpHash,
           listed: true,
@@ -212,25 +213,37 @@ export default {
       }
     }
 
-    const deleteRoomMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})$/i);
-    if (deleteRoomMatch && request.method === "DELETE") {
-      const roomId = deleteRoomMatch[1];
+    const roomActionMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})$/i);
+    if (roomActionMatch && (request.method === "DELETE" || request.method === "PATCH")) {
+      const roomId = roomActionMatch[1];
       let creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
-      if (!creatorToken) {
-        try {
-          const body = (await request.json()) as Record<string, unknown>;
-          creatorToken = typeof body.creatorToken === "string" ? body.creatorToken.trim() : "";
-        } catch {
-          // Empty body is fine if header was omitted
+      let parsedBody: Record<string, unknown> = {};
+      try {
+        parsedBody = (await request.json()) as Record<string, unknown>;
+        if (!creatorToken && typeof parsedBody.creatorToken === "string") {
+          creatorToken = parsedBody.creatorToken.trim();
         }
+      } catch {
+        // Empty body is fine on DELETE if header was provided
       }
 
       const directory = getDirectoryStub(env);
-      const res = await directory.deleteRoom(roomId, creatorToken);
+      if (request.method === "DELETE") {
+        const res = await directory.deleteRoom(roomId, creatorToken);
+        if (!res.ok) {
+          return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+        }
+        return withSecurityHeaders(Response.json({ ok: true }));
+      }
+
+      if (typeof parsedBody.showTimers !== "boolean") {
+        return withSecurityHeaders(Response.json({ error: "Expected boolean showTimers." }, { status: 400 }));
+      }
+      const res = await directory.setTimersVisibility(roomId, creatorToken, parsedBody.showTimers);
       if (!res.ok) {
         return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
       }
-      return withSecurityHeaders(Response.json({ ok: true }));
+      return withSecurityHeaders(Response.json({ ok: true, room: res.room }));
     }
 
     const kickMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/kick$/i);
