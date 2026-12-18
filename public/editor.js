@@ -40,7 +40,7 @@ export class MediaEditor {
     // Preview zoom & pan state (1..6, center normalized [0..1])
     this.zoom = MIN_ZOOM;
     this.pan = { x: 0.5, y: 0.5 };
-    this.lastDisplayBox = { w: 480, h: 320 };
+    this.lastMediaBox = { pad: 10, w: 480, h: 320, totalW: 500, totalH: 340 };
     this.pointers = new Map();
     this.pinchState = null;
     this.panDrag = null;
@@ -112,14 +112,17 @@ export class MediaEditor {
     toolCropBtn.addEventListener("click", () => {
       this.tool = "crop";
       this.syncToolbar();
+      this.drawFrame();
     });
     toolPanBtn?.addEventListener("click", () => {
       this.tool = "pan";
       this.syncToolbar();
+      this.drawFrame();
     });
     toolDrawBtn.addEventListener("click", () => {
       this.tool = "draw";
       this.syncToolbar();
+      this.drawFrame();
     });
 
     zoomOutBtn?.addEventListener("click", () => this.setZoomCentered(this.zoom / 1.35));
@@ -321,7 +324,7 @@ export class MediaEditor {
       d.classList.toggle("active", d.dataset.color === this.penColor);
     });
 
-    aspectRow.classList.toggle("hidden", this.mode === "avatar");
+    aspectRow.classList.toggle("hidden", this.mode === "avatar" || this.tool !== "crop");
     aspectBtns.forEach((b) => b.classList.toggle("active", b.dataset.aspect === this.aspect));
     videoTrimBar.classList.toggle("hidden", this.mode !== "video");
     skipBtn.classList.toggle("hidden", this.mode === "avatar");
@@ -373,6 +376,19 @@ export class MediaEditor {
     if (redraw && this.isOpen) this.drawFrame();
   }
 
+  getMediaClientFraction(clientX, clientY) {
+    const rect = this.dom.canvas.getBoundingClientRect();
+    const { pad, w, h, totalW, totalH } = this.lastMediaBox;
+    if (rect.width <= 0 || rect.height <= 0 || w <= 0 || h <= 0) {
+      return { fx: 0.5, fy: 0.5 };
+    }
+    const scaleX = rect.width / Math.max(1, totalW);
+    const scaleY = rect.height / Math.max(1, totalH);
+    const fx = clamp((clientX - rect.left - pad * scaleX) / (w * scaleX), 0, 1);
+    const fy = clamp((clientY - rect.top - pad * scaleY) / (h * scaleY), 0, 1);
+    return { fx, fy };
+  }
+
   setZoomCentered(nextZoom, anchorClientX = null, anchorClientY = null) {
     const clampedZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
     if (Math.abs(clampedZoom - this.zoom) < 0.001) return;
@@ -381,11 +397,7 @@ export class MediaEditor {
     let fx = 0.5;
     let fy = 0.5;
     if (anchorClientX !== null && anchorClientY !== null) {
-      const rect = this.dom.canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        fx = clamp((anchorClientX - rect.left) / rect.width, 0, 1);
-        fy = clamp((anchorClientY - rect.top) / rect.height, 0, 1);
-      }
+      ({ fx, fy } = this.getMediaClientFraction(anchorClientX, anchorClientY));
     }
 
     const anchorImgX = oldVp.vx + fx * oldVp.vw;
@@ -569,49 +581,63 @@ export class MediaEditor {
   drawFrame() {
     const canvas = this.dom.canvas;
     const { tw, th } = this.getTransformedSize();
+    const pad = 10;
     const stageWidth = this.dom.stageEl?.clientWidth ? this.dom.stageEl.clientWidth - 20 : 0;
-    const maxW = Math.max(220, Math.min(660, stageWidth || 640));
-    const maxH = Math.max(220, Math.min(460, Math.round(window.innerHeight * 0.46)));
+    const maxW = Math.max(200, Math.min(640, (stageWidth || 640) - pad * 2));
+    const maxH = Math.max(200, Math.min(440, Math.round(window.innerHeight * 0.45) - pad * 2));
     const fitScale = Math.min(maxW / tw, maxH / th, 2);
-    const cssW = Math.max(120, Math.round(tw * fitScale));
-    const cssH = Math.max(120, Math.round(th * fitScale));
+    const mediaW = Math.max(120, Math.round(tw * fitScale));
+    const mediaH = Math.max(120, Math.round(th * fitScale));
+    const totalW = mediaW + pad * 2;
+    const totalH = mediaH + pad * 2;
     const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
-    const backingW = Math.round(cssW * dpr);
-    const backingH = Math.round(cssH * dpr);
+    const backingW = Math.round(totalW * dpr);
+    const backingH = Math.round(totalH * dpr);
 
     if (canvas.width !== backingW || canvas.height !== backingH) {
       canvas.width = backingW;
       canvas.height = backingH;
     }
-    if (canvas.style.width !== `${cssW}px` || canvas.style.height !== `${cssH}px`) {
-      canvas.style.width = `${cssW}px`;
-      canvas.style.height = `${cssH}px`;
+    if (canvas.style.width !== `${totalW}px` || canvas.style.height !== `${totalH}px`) {
+      canvas.style.width = `${totalW}px`;
+      canvas.style.height = `${totalH}px`;
     }
-    this.lastDisplayBox = { w: cssW, h: cssH };
+    this.lastMediaBox = { pad, w: mediaW, h: mediaH, totalW, totalH };
 
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.clearRect(0, 0, totalW, totalH);
 
     const { vx, vy, vw, vh } = this.getViewportRect();
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad, pad, mediaW, mediaH);
+    ctx.clip();
+    ctx.translate(pad, pad);
     ctx.scale(this.zoom, this.zoom);
-    ctx.translate(-vx * cssW, -vy * cssH);
-    this.drawMediaAndStrokes(ctx, cssW, cssH);
+    ctx.translate(-vx * mediaW, -vy * mediaH);
+    this.drawMediaAndStrokes(ctx, mediaW, mediaH);
     ctx.restore();
 
-    // Draw crop overlay mapped through zoom/pan viewport
-    const cx = ((this.crop.x - vx) / vw) * cssW;
-    const cy = ((this.crop.y - vy) / vh) * cssH;
-    const crw = (this.crop.w / vw) * cssW;
-    const crh = (this.crop.h / vh) * cssH;
+    if (this.tool !== "crop") {
+      return;
+    }
+
+    // Draw crop overlay & handles only while Crop tool is active
+    const cx = pad + ((this.crop.x - vx) / vw) * mediaW;
+    const cy = pad + ((this.crop.y - vy) / vh) * mediaH;
+    const crw = (this.crop.w / vw) * mediaW;
+    const crh = (this.crop.h / vh) * mediaH;
 
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad, pad, mediaW, mediaH);
+    ctx.clip();
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.beginPath();
-    ctx.rect(0, 0, cssW, cssH);
+    ctx.rect(pad, pad, mediaW, mediaH);
     if (this.mode === "avatar") {
       ctx.ellipse(cx + crw / 2, cy + crh / 2, crw / 2, crh / 2, 0, 0, Math.PI * 2, true);
     } else {
@@ -619,7 +645,25 @@ export class MediaEditor {
     }
     ctx.fill("evenodd");
 
-    // Crop outline
+    // Subtle rule-of-thirds guides
+    if (this.mode !== "avatar" && crw >= 48 && crh >= 48) {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.lineWidth = 1;
+      for (const frac of [1 / 3, 2 / 3]) {
+        const gx = cx + crw * frac;
+        const gy = cy + crh * frac;
+        ctx.beginPath();
+        ctx.moveTo(gx, cy);
+        ctx.lineTo(gx, cy + crh);
+        ctx.moveTo(cx, gy);
+        ctx.lineTo(cx + crw, gy);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Crop outline & unclipped handles (corners + side edges)
+    ctx.save();
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
     if (this.mode === "avatar") {
@@ -629,29 +673,45 @@ export class MediaEditor {
     }
     ctx.strokeRect(cx, cy, crw, crh);
 
-    if (this.tool === "crop") {
-      const hs = 11;
+    const drawHandle = (hx, hy, rw, rh) => {
       ctx.fillStyle = "#10b981";
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.5;
-      const corners = [
-        [cx, cy],
-        [cx + crw, cy],
-        [cx, cy + crh],
-        [cx + crw, cy + crh],
-      ];
-      for (const [hx, hy] of corners) {
-        ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
-        ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(hx - rw / 2, hy - rh / 2, rw, rh, 3);
+      } else {
+        ctx.rect(hx - rw / 2, hy - rh / 2, rw, rh);
       }
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    // 4 Corner handles
+    const cs = 11;
+    for (const [hx, hy] of [
+      [cx, cy],
+      [cx + crw, cy],
+      [cx, cy + crh],
+      [cx + crw, cy + crh],
+    ]) {
+      drawHandle(hx, hy, cs, cs);
+    }
+
+    // 4 Edge midpoint pills (skip on tiny boxes so corners don't overlap)
+    if (crw >= 54) {
+      drawHandle(cx + crw / 2, cy, 18, 7);
+      drawHandle(cx + crw / 2, cy + crh, 18, 7);
+    }
+    if (crh >= 54) {
+      drawHandle(cx, cy + crh / 2, 7, 18);
+      drawHandle(cx + crw, cy + crh / 2, 7, 18);
     }
     ctx.restore();
   }
 
   getCanvasNormalizedPoint(e) {
-    const rect = this.dom.canvas.getBoundingClientRect();
-    const fx = rect.width > 0 ? clamp((e.clientX - rect.left) / rect.width, 0, 1) : 0.5;
-    const fy = rect.height > 0 ? clamp((e.clientY - rect.top) / rect.height, 0, 1) : 0.5;
+    const { fx, fy } = this.getMediaClientFraction(e.clientX, e.clientY);
     const { vx, vy, vw, vh } = this.getViewportRect();
     return {
       nx: clamp(vx + fx * vw, 0, 1),
@@ -661,20 +721,26 @@ export class MediaEditor {
 
   hitTestCropHandle(nx, ny) {
     const { vw, vh } = this.getViewportRect();
-    const wPx = Math.max(1, this.lastDisplayBox.w || this.dom.canvas.clientWidth);
-    const hPx = Math.max(1, this.lastDisplayBox.h || this.dom.canvas.clientHeight);
-    const tolX = (20 / wPx) * vw;
-    const tolY = (20 / hPx) * vh;
+    const wPx = Math.max(1, this.lastMediaBox.w || this.dom.canvas.clientWidth);
+    const hPx = Math.max(1, this.lastMediaBox.h || this.dom.canvas.clientHeight);
+    const tolX = (22 / wPx) * vw;
+    const tolY = (22 / hPx) * vh;
     const { x, y, w, h } = this.crop;
     const nearL = Math.abs(nx - x) < tolX;
     const nearR = Math.abs(nx - (x + w)) < tolX;
     const nearT = Math.abs(ny - y) < tolY;
     const nearB = Math.abs(ny - (y + h)) < tolY;
+    const inX = nx >= x - tolX && nx <= x + w + tolX;
+    const inY = ny >= y - tolY && ny <= y + h + tolY;
 
     if (nearL && nearT) return "nw";
     if (nearR && nearT) return "ne";
     if (nearL && nearB) return "sw";
     if (nearR && nearB) return "se";
+    if (nearT && inX) return "n";
+    if (nearB && inX) return "s";
+    if (nearL && inY) return "w";
+    if (nearR && inY) return "e";
     if (nx >= x && nx <= x + w && ny >= y && ny <= y + h) return "move";
     return null;
   }
@@ -686,9 +752,7 @@ export class MediaEditor {
     const dy = pts[1].y - pts[0].y;
     const midX = (pts[0].x + pts[1].x) / 2;
     const midY = (pts[0].y + pts[1].y) / 2;
-    const rect = this.dom.canvas.getBoundingClientRect();
-    const fx = rect.width > 0 ? clamp((midX - rect.left) / rect.width, 0, 1) : 0.5;
-    const fy = rect.height > 0 ? clamp((midY - rect.top) / rect.height, 0, 1) : 0.5;
+    const { fx, fy } = this.getMediaClientFraction(midX, midY);
     const vp = this.getViewportRect();
 
     this.activeStroke = null;
@@ -765,9 +829,7 @@ export class MediaEditor {
       const midY = (pts[0].y + pts[1].y) / 2;
       const targetZoom = clamp(this.pinchState.zoom * (dist / this.pinchState.dist), MIN_ZOOM, MAX_ZOOM);
 
-      const rect = this.dom.canvas.getBoundingClientRect();
-      const fx = rect.width > 0 ? clamp((midX - rect.left) / rect.width, 0, 1) : 0.5;
-      const fy = rect.height > 0 ? clamp((midY - rect.top) / rect.height, 0, 1) : 0.5;
+      const { fx, fy } = this.getMediaClientFraction(midX, midY);
 
       this.zoom = targetZoom;
       if (this.zoom <= 1.01) {
@@ -787,9 +849,14 @@ export class MediaEditor {
 
     if (this.panDrag) {
       const rect = this.dom.canvas.getBoundingClientRect();
+      const { w, h, totalW, totalH } = this.lastMediaBox;
+      const scaleX = totalW > 0 ? rect.width / totalW : 1;
+      const scaleY = totalH > 0 ? rect.height / totalH : 1;
+      const mediaClientW = Math.max(1, w * scaleX);
+      const mediaClientH = Math.max(1, h * scaleY);
       const { vw, vh } = this.getViewportRect();
-      const dx = rect.width > 0 ? ((e.clientX - this.panDrag.startX) / rect.width) * vw : 0;
-      const dy = rect.height > 0 ? ((e.clientY - this.panDrag.startY) / rect.height) * vh : 0;
+      const dx = ((e.clientX - this.panDrag.startX) / mediaClientW) * vw;
+      const dy = ((e.clientY - this.panDrag.startY) / mediaClientH) * vh;
       this.pan = {
         x: this.panDrag.panStart.x - dx,
         y: this.panDrag.panStart.y - dy,
@@ -845,13 +912,24 @@ export class MediaEditor {
       const [rw, rh] = lockRatio.split(":").map(Number);
       const { tw, th } = this.getTransformedSize();
       const targetRatio = rw / rh;
-      const desiredH = (w * tw) / targetRatio / th;
-      if (y + desiredH <= 1 && desiredH >= minSize) {
-        h = desiredH;
+      if (this.dragMode === "n" || this.dragMode === "s") {
+        const desiredW = (h * th * targetRatio) / tw;
+        if (x + desiredW <= 1 && desiredW >= minSize) {
+          w = desiredW;
+        } else {
+          w = Math.min(w, 1 - x);
+          h = clamp((w * tw) / targetRatio / th, minSize, 1 - y);
+          w = (h * th * targetRatio) / tw;
+        }
       } else {
-        h = Math.min(h, 1 - y);
-        w = clamp((h * th * targetRatio) / tw, minSize, 1 - x);
-        h = (w * tw) / targetRatio / th;
+        const desiredH = (w * tw) / targetRatio / th;
+        if (y + desiredH <= 1 && desiredH >= minSize) {
+          h = desiredH;
+        } else {
+          h = Math.min(h, 1 - y);
+          w = clamp((h * th * targetRatio) / tw, minSize, 1 - x);
+          h = (w * tw) / targetRatio / th;
+        }
       }
     }
 
