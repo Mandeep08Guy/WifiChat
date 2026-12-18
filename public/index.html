@@ -554,11 +554,18 @@
       <div class="editor-toolbar">
         <div class="editor-tool-group">
           <button id="editorToolCropBtn" class="pill-chip-btn active" type="button">Crop</button>
+          <button id="editorToolPanBtn" class="pill-chip-btn" type="button" title="Drag to pan when zoomed">Pan</button>
           <button id="editorToolDrawBtn" class="pill-chip-btn" type="button">Markup</button>
           <button id="editorRotateBtn" class="pill-chip-btn" type="button" title="Rotate 90 degrees">Rotate</button>
           <button id="editorFlipBtn" class="pill-chip-btn" type="button" title="Flip horizontally">Flip</button>
           <button id="editorUndoBtn" class="pill-chip-btn" type="button" title="Undo last stroke">Undo</button>
           <button id="editorResetBtn" class="pill-chip-btn subtle" type="button">Reset</button>
+        </div>
+
+        <div class="editor-tool-group editor-zoom-group">
+          <button id="editorZoomOutBtn" class="pill-chip-btn" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+          <button id="editorZoomResetBtn" class="pill-chip-btn subtle editor-zoom-readout" type="button" title="Reset zoom (1x)">100%</button>
+          <button id="editorZoomInBtn" class="pill-chip-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
         </div>
 
         <div id="editorAspectRow" class="editor-tool-group">

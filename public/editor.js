@@ -1,4 +1,6 @@
 const MARKUP_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#ffffff"];
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 6;
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -27,13 +29,21 @@ export class MediaEditor {
     // Transform & edit state
     this.rotation = 0; // 0, 90, 180, 270
     this.flipH = false;
-    this.tool = "crop"; // "crop" | "draw"
+    this.tool = "crop"; // "crop" | "pan" | "draw"
     this.aspect = "free"; // "free" | "1:1" | "4:3" | "16:9"
     this.crop = { x: 0, y: 0, w: 1, h: 1 }; // normalized to rotated preview canvas [0..1]
     this.strokes = []; // { color, widthNorm, points: [{ u, v }] } in source [0..1] coords
     this.activeStroke = null;
     this.penColor = MARKUP_COLORS[0];
     this.penWidth = 0.008;
+
+    // Preview zoom & pan state (1..6, center normalized [0..1])
+    this.zoom = MIN_ZOOM;
+    this.pan = { x: 0.5, y: 0.5 };
+    this.lastDisplayBox = { w: 480, h: 320 };
+    this.pointers = new Map();
+    this.pinchState = null;
+    this.panDrag = null;
 
     // Video trim state
     this.videoDuration = 0;
@@ -78,11 +88,15 @@ export class MediaEditor {
       skipBtn,
       applyBtn,
       toolCropBtn,
+      toolPanBtn,
       toolDrawBtn,
       rotateBtn,
       flipBtn,
       undoBtn,
       resetBtn,
+      zoomOutBtn,
+      zoomResetBtn,
+      zoomInBtn,
       aspectBtns,
       sizeSelect,
       playPauseBtn,
@@ -99,14 +113,23 @@ export class MediaEditor {
       this.tool = "crop";
       this.syncToolbar();
     });
+    toolPanBtn?.addEventListener("click", () => {
+      this.tool = "pan";
+      this.syncToolbar();
+    });
     toolDrawBtn.addEventListener("click", () => {
       this.tool = "draw";
       this.syncToolbar();
     });
 
+    zoomOutBtn?.addEventListener("click", () => this.setZoomCentered(this.zoom / 1.35));
+    zoomInBtn?.addEventListener("click", () => this.setZoomCentered(this.zoom * 1.35));
+    zoomResetBtn?.addEventListener("click", () => this.resetView());
+
     rotateBtn.addEventListener("click", () => {
       this.rotation = (this.rotation + 90) % 360;
       this.resetCropForAspect();
+      this.resetView(false);
       this.drawFrame();
     });
     flipBtn.addEventListener("click", () => {
@@ -123,6 +146,7 @@ export class MediaEditor {
       this.strokes = [];
       this.aspect = this.mode === "avatar" ? "1:1" : "free";
       this.resetCropForAspect();
+      this.resetView(false);
       if (this.mode === "video") {
         this.trimStart = 0;
         this.trimEnd = this.videoDuration;
@@ -164,10 +188,32 @@ export class MediaEditor {
       this.updateTrimLabels();
     });
 
-    // Pointer interactions on preview canvas
+    // Pointer, wheel & pinch zoom interactions on preview canvas
     canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        if (!this.isOpen || this.isExporting) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        this.setZoomCentered(this.zoom * factor, e.clientX, e.clientY);
+      },
+      { passive: false }
+    );
+    canvas.addEventListener("dblclick", (e) => {
+      if (!this.isOpen || this.isExporting || this.tool === "draw") return;
+      if (this.zoom > 1.05) {
+        this.resetView();
+      } else {
+        this.setZoomCentered(2.5, e.clientX, e.clientY);
+      }
+    });
     window.addEventListener("pointermove", (e) => this.onPointerMove(e));
-    window.addEventListener("pointerup", () => this.onPointerUp());
+    window.addEventListener("pointerup", (e) => this.onPointerUp(e));
+    window.addEventListener("pointercancel", (e) => this.onPointerUp(e));
+    window.addEventListener("resize", () => {
+      if (this.isOpen) this.drawFrame();
+    });
   }
 
   getSourceDimensions() {
@@ -252,7 +298,9 @@ export class MediaEditor {
 
   syncToolbar() {
     const {
+      canvas,
       toolCropBtn,
+      toolPanBtn,
       toolDrawBtn,
       drawSubbar,
       aspectRow,
@@ -264,7 +312,9 @@ export class MediaEditor {
     } = this.dom;
 
     toolCropBtn.classList.toggle("active", this.tool === "crop");
+    toolPanBtn?.classList.toggle("active", this.tool === "pan");
     toolDrawBtn.classList.toggle("active", this.tool === "draw");
+    canvas?.classList.toggle("pan-mode", this.tool === "pan");
     drawSubbar.classList.toggle("hidden", this.tool !== "draw");
 
     this.dom.colorRow.querySelectorAll(".editor-color-dot").forEach((d) => {
@@ -275,6 +325,7 @@ export class MediaEditor {
     aspectBtns.forEach((b) => b.classList.toggle("active", b.dataset.aspect === this.aspect));
     videoTrimBar.classList.toggle("hidden", this.mode !== "video");
     skipBtn.classList.toggle("hidden", this.mode === "avatar");
+    this.syncZoomControls();
 
     if (this.mode === "avatar") {
       titleEl.textContent = "Edit Cover Photo";
@@ -286,6 +337,78 @@ export class MediaEditor {
       titleEl.textContent = "Edit Image";
       applyBtn.textContent = "Apply & Send";
     }
+  }
+
+  getViewportRect() {
+    const z = clamp(this.zoom, MIN_ZOOM, MAX_ZOOM);
+    const vw = 1 / z;
+    const vh = 1 / z;
+    const vx = clamp(this.pan.x - vw / 2, 0, Math.max(0, 1 - vw));
+    const vy = clamp(this.pan.y - vh / 2, 0, Math.max(0, 1 - vh));
+    return { vx, vy, vw, vh };
+  }
+
+  clampPan() {
+    const vw = 1 / clamp(this.zoom, MIN_ZOOM, MAX_ZOOM);
+    const vh = vw;
+    this.pan.x = clamp(this.pan.x, vw / 2, Math.max(vw / 2, 1 - vw / 2));
+    this.pan.y = clamp(this.pan.y, vh / 2, Math.max(vh / 2, 1 - vh / 2));
+  }
+
+  syncZoomControls() {
+    const { zoomOutBtn, zoomResetBtn, zoomInBtn } = this.dom;
+    const pct = Math.round(this.zoom * 100);
+    if (zoomResetBtn) {
+      zoomResetBtn.textContent = `${pct}%`;
+      zoomResetBtn.disabled = this.zoom <= 1.01;
+    }
+    if (zoomOutBtn) zoomOutBtn.disabled = this.zoom <= MIN_ZOOM + 0.01;
+    if (zoomInBtn) zoomInBtn.disabled = this.zoom >= MAX_ZOOM - 0.01;
+  }
+
+  resetView(redraw = true) {
+    this.zoom = MIN_ZOOM;
+    this.pan = { x: 0.5, y: 0.5 };
+    this.syncZoomControls();
+    if (redraw && this.isOpen) this.drawFrame();
+  }
+
+  setZoomCentered(nextZoom, anchorClientX = null, anchorClientY = null) {
+    const clampedZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+    if (Math.abs(clampedZoom - this.zoom) < 0.001) return;
+
+    const oldVp = this.getViewportRect();
+    let fx = 0.5;
+    let fy = 0.5;
+    if (anchorClientX !== null && anchorClientY !== null) {
+      const rect = this.dom.canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        fx = clamp((anchorClientX - rect.left) / rect.width, 0, 1);
+        fy = clamp((anchorClientY - rect.top) / rect.height, 0, 1);
+      }
+    }
+
+    const anchorImgX = oldVp.vx + fx * oldVp.vw;
+    const anchorImgY = oldVp.vy + fy * oldVp.vh;
+
+    this.zoom = clampedZoom;
+    if (this.zoom <= 1.01) {
+      this.zoom = MIN_ZOOM;
+      this.pan = { x: 0.5, y: 0.5 };
+      if (this.tool === "pan") {
+        this.tool = "crop";
+        this.syncToolbar();
+      }
+    } else {
+      const nw = 1 / this.zoom;
+      const nh = nw;
+      const vx = anchorImgX - fx * nw;
+      const vy = anchorImgY - fy * nh;
+      this.pan = { x: vx + nw / 2, y: vy + nh / 2 };
+      this.clampPan();
+    }
+    this.syncZoomControls();
+    if (this.isOpen) this.drawFrame();
   }
 
   syncTrimInputs() {
@@ -372,10 +495,17 @@ export class MediaEditor {
     }
 
     this.resetCropForAspect();
+    this.resetView(false);
+    this.pointers.clear();
+    this.pinchState = null;
+    this.panDrag = null;
     this.isOpen = true;
     this.dom.modal.classList.remove("hidden");
     this.syncToolbar();
     this.resizeAndDrawLoop();
+    requestAnimationFrame(() => {
+      if (this.isOpen && this.mode !== "video") this.drawFrame();
+    });
 
     return new Promise((resolve) => {
       this.resolvePromise = resolve;
@@ -439,31 +569,49 @@ export class MediaEditor {
   drawFrame() {
     const canvas = this.dom.canvas;
     const { tw, th } = this.getTransformedSize();
-    const maxW = 560;
-    const maxH = 380;
-    const scale = Math.min(maxW / tw, maxH / th, 1.5);
-    const cw = Math.max(120, Math.round(tw * scale));
-    const ch = Math.max(120, Math.round(th * scale));
+    const stageWidth = this.dom.stageEl?.clientWidth ? this.dom.stageEl.clientWidth - 20 : 0;
+    const maxW = Math.max(220, Math.min(660, stageWidth || 640));
+    const maxH = Math.max(220, Math.min(460, Math.round(window.innerHeight * 0.46)));
+    const fitScale = Math.min(maxW / tw, maxH / th, 2);
+    const cssW = Math.max(120, Math.round(tw * fitScale));
+    const cssH = Math.max(120, Math.round(th * fitScale));
+    const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
+    const backingW = Math.round(cssW * dpr);
+    const backingH = Math.round(cssH * dpr);
 
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
+    if (canvas.width !== backingW || canvas.height !== backingH) {
+      canvas.width = backingW;
+      canvas.height = backingH;
     }
+    if (canvas.style.width !== `${cssW}px` || canvas.style.height !== `${cssH}px`) {
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
+    }
+    this.lastDisplayBox = { w: cssW, h: cssH };
 
     const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, cw, ch);
-    this.drawMediaAndStrokes(ctx, cw, ch);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.clearRect(0, 0, cssW, cssH);
 
-    // Draw crop overlay
-    const cx = this.crop.x * cw;
-    const cy = this.crop.y * ch;
-    const crw = this.crop.w * cw;
-    const crh = this.crop.h * ch;
+    const { vx, vy, vw, vh } = this.getViewportRect();
+    ctx.save();
+    ctx.scale(this.zoom, this.zoom);
+    ctx.translate(-vx * cssW, -vy * cssH);
+    this.drawMediaAndStrokes(ctx, cssW, cssH);
+    ctx.restore();
+
+    // Draw crop overlay mapped through zoom/pan viewport
+    const cx = ((this.crop.x - vx) / vw) * cssW;
+    const cy = ((this.crop.y - vy) / vh) * cssH;
+    const crw = (this.crop.w / vw) * cssW;
+    const crh = (this.crop.h / vh) * cssH;
 
     ctx.save();
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.beginPath();
-    ctx.rect(0, 0, cw, ch);
+    ctx.rect(0, 0, cssW, cssH);
     if (this.mode === "avatar") {
       ctx.ellipse(cx + crw / 2, cy + crh / 2, crw / 2, crh / 2, 0, 0, Math.PI * 2, true);
     } else {
@@ -482,8 +630,7 @@ export class MediaEditor {
     ctx.strokeRect(cx, cy, crw, crh);
 
     if (this.tool === "crop") {
-      // Corner handles
-      const hs = 10;
+      const hs = 11;
       ctx.fillStyle = "#10b981";
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1.5;
@@ -503,14 +650,21 @@ export class MediaEditor {
 
   getCanvasNormalizedPoint(e) {
     const rect = this.dom.canvas.getBoundingClientRect();
-    const nx = clamp((e.clientX - rect.left) / rect.width, 0, 1);
-    const ny = clamp((e.clientY - rect.top) / rect.height, 0, 1);
-    return { nx, ny };
+    const fx = rect.width > 0 ? clamp((e.clientX - rect.left) / rect.width, 0, 1) : 0.5;
+    const fy = rect.height > 0 ? clamp((e.clientY - rect.top) / rect.height, 0, 1) : 0.5;
+    const { vx, vy, vw, vh } = this.getViewportRect();
+    return {
+      nx: clamp(vx + fx * vw, 0, 1),
+      ny: clamp(vy + fy * vh, 0, 1),
+    };
   }
 
   hitTestCropHandle(nx, ny) {
-    const tolX = 18 / Math.max(1, this.dom.canvas.clientWidth);
-    const tolY = 18 / Math.max(1, this.dom.canvas.clientHeight);
+    const { vw, vh } = this.getViewportRect();
+    const wPx = Math.max(1, this.lastDisplayBox.w || this.dom.canvas.clientWidth);
+    const hPx = Math.max(1, this.lastDisplayBox.h || this.dom.canvas.clientHeight);
+    const tolX = (20 / wPx) * vw;
+    const tolY = (20 / hPx) * vh;
     const { x, y, w, h } = this.crop;
     const nearL = Math.abs(nx - x) < tolX;
     const nearR = Math.abs(nx - (x + w)) < tolX;
@@ -525,9 +679,58 @@ export class MediaEditor {
     return null;
   }
 
+  startPinchIfTwoPointers() {
+    if (this.pointers.size < 2) return;
+    const pts = Array.from(this.pointers.values());
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    const midX = (pts[0].x + pts[1].x) / 2;
+    const midY = (pts[0].y + pts[1].y) / 2;
+    const rect = this.dom.canvas.getBoundingClientRect();
+    const fx = rect.width > 0 ? clamp((midX - rect.left) / rect.width, 0, 1) : 0.5;
+    const fy = rect.height > 0 ? clamp((midY - rect.top) / rect.height, 0, 1) : 0.5;
+    const vp = this.getViewportRect();
+
+    this.activeStroke = null;
+    this.dragMode = null;
+    this.panDrag = null;
+    this.pinchState = {
+      dist: Math.max(12, Math.hypot(dx, dy)),
+      zoom: this.zoom,
+      anchorX: vp.vx + fx * vp.vw,
+      anchorY: vp.vy + fy * vp.vh,
+    };
+  }
+
   onPointerDown(e) {
     if (!this.isOpen || this.isExporting) return;
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.pointers.size === 2) {
+      this.startPinchIfTwoPointers();
+      return;
+    }
+
+    if (this.pointers.size > 2) return;
+
     const { nx, ny } = this.getCanvasNormalizedPoint(e);
+    const hit = this.hitTestCropHandle(nx, ny);
+    const fullCrop = this.crop.w >= 0.995 && this.crop.h >= 0.995;
+    const wantsPan =
+      this.tool === "pan" ||
+      e.button === 1 ||
+      (this.tool === "crop" && this.zoom > 1.01 && (!hit || (hit === "move" && fullCrop)));
+
+    if (wantsPan && this.zoom > 1.01) {
+      this.dom.canvas.setPointerCapture?.(e.pointerId);
+      this.dom.canvas.classList.add("is-panning");
+      this.panDrag = {
+        startX: e.clientX,
+        startY: e.clientY,
+        panStart: { ...this.pan },
+      };
+      return;
+    }
 
     if (this.tool === "draw") {
       this.dom.canvas.setPointerCapture?.(e.pointerId);
@@ -541,8 +744,7 @@ export class MediaEditor {
       return;
     }
 
-    const hit = this.hitTestCropHandle(nx, ny);
-    if (hit) {
+    if (this.tool === "crop" && hit) {
       this.dom.canvas.setPointerCapture?.(e.pointerId);
       this.dragMode = hit;
       this.dragStart = { nx, ny };
@@ -552,6 +754,51 @@ export class MediaEditor {
 
   onPointerMove(e) {
     if (!this.isOpen || this.isExporting) return;
+    if (this.pointers.has(e.pointerId)) {
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (this.pointers.size >= 2 && this.pinchState) {
+      const pts = Array.from(this.pointers.values());
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const targetZoom = clamp(this.pinchState.zoom * (dist / this.pinchState.dist), MIN_ZOOM, MAX_ZOOM);
+
+      const rect = this.dom.canvas.getBoundingClientRect();
+      const fx = rect.width > 0 ? clamp((midX - rect.left) / rect.width, 0, 1) : 0.5;
+      const fy = rect.height > 0 ? clamp((midY - rect.top) / rect.height, 0, 1) : 0.5;
+
+      this.zoom = targetZoom;
+      if (this.zoom <= 1.01) {
+        this.zoom = MIN_ZOOM;
+        this.pan = { x: 0.5, y: 0.5 };
+      } else {
+        const vw = 1 / this.zoom;
+        const vx = this.pinchState.anchorX - fx * vw;
+        const vy = this.pinchState.anchorY - fy * vw;
+        this.pan = { x: vx + vw / 2, y: vy + vw / 2 };
+        this.clampPan();
+      }
+      this.syncZoomControls();
+      this.drawFrame();
+      return;
+    }
+
+    if (this.panDrag) {
+      const rect = this.dom.canvas.getBoundingClientRect();
+      const { vw, vh } = this.getViewportRect();
+      const dx = rect.width > 0 ? ((e.clientX - this.panDrag.startX) / rect.width) * vw : 0;
+      const dy = rect.height > 0 ? ((e.clientY - this.panDrag.startY) / rect.height) * vh : 0;
+      this.pan = {
+        x: this.panDrag.panStart.x - dx,
+        y: this.panDrag.panStart.y - dy,
+      };
+      this.clampPan();
+      this.drawFrame();
+      return;
+    }
+
     const { nx, ny } = this.getCanvasNormalizedPoint(e);
 
     if (this.tool === "draw" && this.activeStroke) {
@@ -612,7 +859,15 @@ export class MediaEditor {
     this.drawFrame();
   }
 
-  onPointerUp() {
+  onPointerUp(e) {
+    if (e) {
+      this.pointers.delete(e.pointerId);
+    }
+    if (this.pointers.size < 2) {
+      this.pinchState = null;
+    }
+    this.dom.canvas?.classList.remove("is-panning");
+    this.panDrag = null;
     if (this.activeStroke) {
       this.strokes.push(this.activeStroke);
       this.activeStroke = null;

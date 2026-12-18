@@ -2229,7 +2229,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 /* Media Editor Modal (Crop, Rotate, Flip, Markup, Video Trim) */
 .editor-modal-card {
-  max-width: 640px;
+  max-width: 720px;
 }
 
 .editor-stage {
@@ -2248,10 +2248,23 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 #editorCanvas {
   display: block;
   max-width: 100%;
-  max-height: 380px;
   border-radius: 10px;
   cursor: crosshair;
   touch-action: none;
+}
+
+#editorCanvas.pan-mode {
+  cursor: grab;
+}
+
+#editorCanvas.pan-mode.is-panning {
+  cursor: grabbing;
+}
+
+.editor-zoom-readout {
+  min-width: 54px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .editor-toolbar {
@@ -3302,9 +3315,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   .room-search-input,
   .custom-ttl-input {
     font-size: 16px;
-  }
-  #editorCanvas {
-    max-height: 44dvh;
   }
   .upload-progress-bar {
     padding: 8px 10px;

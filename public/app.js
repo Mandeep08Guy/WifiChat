@@ -371,17 +371,22 @@ const els = {
 const mediaEditor = new MediaEditor({
   modal: document.getElementById("mediaEditorModal"),
   titleEl: document.getElementById("editorModalTitle"),
+  stageEl: document.querySelector("#mediaEditorModal .editor-stage"),
   canvas: document.getElementById("editorCanvas"),
   closeBtn: document.getElementById("editorCloseBtn"),
   cancelBtn: document.getElementById("editorCancelBtn"),
   skipBtn: document.getElementById("editorSkipBtn"),
   applyBtn: document.getElementById("editorApplyBtn"),
   toolCropBtn: document.getElementById("editorToolCropBtn"),
+  toolPanBtn: document.getElementById("editorToolPanBtn"),
   toolDrawBtn: document.getElementById("editorToolDrawBtn"),
   rotateBtn: document.getElementById("editorRotateBtn"),
   flipBtn: document.getElementById("editorFlipBtn"),
   undoBtn: document.getElementById("editorUndoBtn"),
   resetBtn: document.getElementById("editorResetBtn"),
+  zoomOutBtn: document.getElementById("editorZoomOutBtn"),
+  zoomResetBtn: document.getElementById("editorZoomResetBtn"),
+  zoomInBtn: document.getElementById("editorZoomInBtn"),
   aspectRow: document.getElementById("editorAspectRow"),
   aspectBtns: Array.from(document.querySelectorAll(".editor-aspect-btn")),
   drawSubbar: document.getElementById("editorDrawSubbar"),
@@ -3928,10 +3933,7 @@ function renderActiveRooms(rooms = state.activeRooms) {
 
     const count = document.createElement("div");
     count.className = "room-card-count";
-    count.textContent = `${room.activeCount} online · ${formatIdleTtlLabel(
-      room.idleTtlMs,
-      true
-    )} idle · ${formatIdleTtlLabel(room.messageTtlMs, true, 60 * 60 * 1000)} msgs`;
+    count.textContent = `${room.activeCount} online`;
 
     const isUnlocked = state.unlockedRooms.has(room.id);
     const isCreator = state.createdRooms.has(room.id);
