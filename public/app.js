@@ -210,6 +210,8 @@ const state = {
   dismissedMentionIds: loadDismissedIdSet(initialClientId, "wifidrop_mentions_cleared"),
   dismissedDmIds: loadDismissedIdSet(initialClientId, "wifidrop_dms_cleared"),
   hiddenMsgIds: loadDismissedIdSet(initialClientId, "wifidrop_deleted_for_me"),
+  pendingUnsends: new Map(),
+  pendingRoomDeletes: new Map(),
   messages: [],
   mentionState: null,
   mentionCandidates: [],
@@ -306,6 +308,7 @@ const els = {
   closeEnterKeyBtn: document.getElementById("closeEnterKeyBtn"),
   enterKeyRoomLabel: document.getElementById("enterKeyRoomLabel"),
   joinPinRow: document.getElementById("joinPinRow"),
+  joinPassphraseWrap: document.getElementById("joinPassphraseWrap"),
   joinPassphraseInput: document.getElementById("joinPassphraseInput"),
   enterKeyError: document.getElementById("enterKeyError"),
   cancelEnterKeyBtn: document.getElementById("cancelEnterKeyBtn"),
@@ -335,6 +338,7 @@ const els = {
   createShowTimersRow: document.getElementById("createShowTimersRow"),
   createKeyModeRow: document.getElementById("createKeyModeRow"),
   createPinRow: document.getElementById("createPinRow"),
+  createPassphraseWrap: document.getElementById("createPassphraseWrap"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
   createRoomError: document.getElementById("createRoomError"),
   cancelCreateRoomBtn: document.getElementById("cancelCreateRoomBtn"),
@@ -403,11 +407,51 @@ const mediaEditor = new MediaEditor({
 });
 
 let toastTimer = null;
-function showToast(msg) {
-  els.toast.textContent = msg;
+function hideToast() {
+  clearTimeout(toastTimer);
+  els.toast.classList.add("hidden");
+  els.toast.classList.remove("has-action");
+}
+
+function showToast(msg, options = {}) {
+  const { actionLabel = "", onAction = null, duration } = options || {};
+  els.toast.innerHTML = "";
+  const msgEl = document.createElement("span");
+  msgEl.className = "toast-msg";
+  msgEl.textContent = msg;
+  els.toast.appendChild(msgEl);
+
+  const hasAction = Boolean(actionLabel && typeof onAction === "function");
+  els.toast.classList.toggle("has-action", hasAction);
+  if (hasAction) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "toast-undo-btn";
+    btn.textContent = actionLabel;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideToast();
+      onAction();
+    });
+    els.toast.appendChild(btn);
+  } else {
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "toast-close-btn";
+    closeBtn.setAttribute("aria-label", "Dismiss notification");
+    closeBtn.title = "Dismiss";
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideToast();
+    });
+    els.toast.appendChild(closeBtn);
+  }
+
   els.toast.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 2600);
+  const timeoutMs = typeof duration === "number" ? duration : hasAction ? 5500 : 2600;
+  toastTimer = setTimeout(hideToast, timeoutMs);
 }
 
 function formatBytes(bytes) {
@@ -984,25 +1028,59 @@ function markMentionRead(msgId) {
 
 function clearMentionNotification(msgId) {
   if (!msgId) return;
+  const wasRead = state.readMentionIds.has(msgId);
+  const wasDismissed = state.dismissedMentionIds.has(msgId);
   state.readMentionIds.add(msgId);
   state.dismissedMentionIds.add(msgId);
   saveReadMentionIds(state.clientId, state.readMentionIds);
   saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
   updateBellBadge();
   renderNotificationsList();
+  showToast("Notification cleared", {
+    actionLabel: "Undo",
+    onAction: () => {
+      if (!wasRead) state.readMentionIds.delete(msgId);
+      if (!wasDismissed) state.dismissedMentionIds.delete(msgId);
+      saveReadMentionIds(state.clientId, state.readMentionIds);
+      saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
+      updateBellBadge();
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+      showToast("Notification restored");
+    },
+  });
 }
 
 function clearDmNotification(peerId, latestTs = Date.now()) {
   if (!peerId) return;
+  const prevReadTs = state.dmLastRead[peerId];
+  const addedDmIds = [];
   markDmRead(peerId, latestTs);
   for (const m of state.dms) {
-    if (getDmPeerId(m) === peerId && m.id) {
+    if (getDmPeerId(m) === peerId && m.id && !state.dismissedDmIds.has(m.id)) {
       state.dismissedDmIds.add(m.id);
+      addedDmIds.push(m.id);
     }
   }
   saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
   updateBellBadge();
   renderNotificationsList();
+  showToast("Notification cleared", {
+    actionLabel: "Undo",
+    onAction: () => {
+      if (prevReadTs === undefined) delete state.dmLastRead[peerId];
+      else state.dmLastRead[peerId] = prevReadTs;
+      saveDmLastRead(state.clientId, state.dmLastRead);
+      for (const id of addedDmIds) state.dismissedDmIds.delete(id);
+      saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
+      updateBellBadge();
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+      showToast("Notification restored");
+    },
+  });
 }
 
 function markAllNotificationsRead() {
@@ -1029,6 +1107,11 @@ function markAllNotificationsRead() {
 
 function clearAllNotifications() {
   const now = Date.now();
+  const prevDmLastRead = { ...state.dmLastRead };
+  const addedDmIds = [];
+  const addedReadMentionIds = [];
+  const addedDismissedMentionIds = [];
+
   for (const m of state.dms) {
     if (!m.isMine && m.senderId) {
       state.dmLastRead[m.senderId] = Math.max(
@@ -1036,21 +1119,48 @@ function clearAllNotifications() {
         m.createdAt || now
       );
     }
-    if (m.id) state.dismissedDmIds.add(m.id);
+    if (m.id && !state.dismissedDmIds.has(m.id)) {
+      state.dismissedDmIds.add(m.id);
+      addedDmIds.push(m.id);
+    }
   }
   saveDmLastRead(state.clientId, state.dmLastRead);
   saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
 
   for (const m of state.messages) {
     if (!m.isMine && !m.deleted && isMessageMentioningMe(m)) {
-      state.readMentionIds.add(m.id);
-      state.dismissedMentionIds.add(m.id);
+      if (!state.readMentionIds.has(m.id)) {
+        state.readMentionIds.add(m.id);
+        addedReadMentionIds.push(m.id);
+      }
+      if (!state.dismissedMentionIds.has(m.id)) {
+        state.dismissedMentionIds.add(m.id);
+        addedDismissedMentionIds.push(m.id);
+      }
     }
   }
   saveReadMentionIds(state.clientId, state.readMentionIds);
   saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
   updateBellBadge();
   renderNotificationsList();
+  showToast("Cleared all notifications", {
+    actionLabel: "Undo",
+    onAction: () => {
+      state.dmLastRead = prevDmLastRead;
+      saveDmLastRead(state.clientId, state.dmLastRead);
+      for (const id of addedDmIds) state.dismissedDmIds.delete(id);
+      for (const id of addedReadMentionIds) state.readMentionIds.delete(id);
+      for (const id of addedDismissedMentionIds) state.dismissedMentionIds.delete(id);
+      saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
+      saveReadMentionIds(state.clientId, state.readMentionIds);
+      saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
+      updateBellBadge();
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+      showToast("Notifications restored");
+    },
+  });
 }
 
 function countTotalUnreadDms() {
@@ -1856,16 +1966,22 @@ async function kickRoomMember(member, btnEl) {
     renderMembersModal();
     repositionActivePopover();
     renderFeed();
-    showToast(`Removed ${member.name}`);
+    showToast(`Removed ${member.name}`, {
+      actionLabel: "Undo",
+      duration: 6000,
+      onAction: () => {
+        unkickRoomMember(member, null, roomId);
+      },
+    });
   } catch {
     showToast("Could not reach server.");
     if (btnEl) btnEl.disabled = false;
   }
 }
 
-async function unkickRoomMember(member, btnEl) {
-  if (!state.activePrivateRoom || !member?.viewerId) return;
-  const roomId = state.activePrivateRoom.id;
+async function unkickRoomMember(member, btnEl, roomIdOverride = null) {
+  const roomId = roomIdOverride || state.activePrivateRoom?.id;
+  if (!roomId || !member?.viewerId) return;
   if (btnEl) btnEl.disabled = true;
   try {
     const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/unkick`, {
@@ -2807,9 +2923,10 @@ async function copyImageToClipboard(dataUrl) {
   return "downloaded";
 }
 
-function triggerUnsend(msgId, isDm = false) {
-  if (state.ws?.readyState === WebSocket.OPEN) {
-    state.ws.send(
+function sendUnsendPacket(msgId, isDm = false, ws = state.ws) {
+  const targetWs = ws?.readyState === WebSocket.OPEN ? ws : state.ws;
+  if (targetWs?.readyState === WebSocket.OPEN) {
+    targetWs.send(
       JSON.stringify({
         type: isDm ? "dm_unsend" : "unsend",
         id: msgId,
@@ -2817,6 +2934,45 @@ function triggerUnsend(msgId, isDm = false) {
       })
     );
   }
+}
+
+function flushPendingUnsends() {
+  for (const [msgId, entry] of Array.from(state.pendingUnsends.entries())) {
+    clearTimeout(entry.timer);
+    state.pendingUnsends.delete(msgId);
+    sendUnsendPacket(msgId, entry.isDm, entry.ws);
+  }
+}
+
+function triggerUnsend(msgId, isDm = false) {
+  if (!msgId || state.pendingUnsends.has(msgId)) return;
+  const capturedWs = state.ws;
+  const timer = setTimeout(() => {
+    const entry = state.pendingUnsends.get(msgId);
+    if (!entry) return;
+    state.pendingUnsends.delete(msgId);
+    sendUnsendPacket(msgId, entry.isDm, entry.ws);
+  }, 5500);
+
+  state.pendingUnsends.set(msgId, { timer, ws: capturedWs, isDm });
+  if (state.replyTo?.id === msgId) {
+    clearReplyBar();
+  }
+  state.selectedMsgIds.delete(msgId);
+  renderFeedPreservingScroll(isFeedNearBottom(90), false);
+
+  showToast("Message unsent", {
+    actionLabel: "Undo",
+    duration: 5500,
+    onAction: () => {
+      const entry = state.pendingUnsends.get(msgId);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      state.pendingUnsends.delete(msgId);
+      renderFeedPreservingScroll(isFeedNearBottom(90), false);
+      showToast("Unsend canceled");
+    },
+  });
 }
 
 function closeMsgActionMenu() {
@@ -3074,7 +3230,9 @@ function getVisibleFeedItems() {
   const rawList = isDmView
     ? state.dms.filter((m) => getDmPeerId(m) === state.dmPeer.viewerId)
     : state.messages;
-  return rawList.filter((m) => !m.id || !state.hiddenMsgIds.has(m.id));
+  return rawList.filter(
+    (m) => !m.id || (!state.hiddenMsgIds.has(m.id) && !state.pendingUnsends.has(m.id))
+  );
 }
 
 function updateSelectUi() {
@@ -3178,11 +3336,28 @@ function deleteMessagesForMe(rawIds) {
   const ids = Array.from(new Set((rawIds || []).filter((id) => typeof id === "string" && id)));
   if (ids.length === 0) return;
 
+  const addedHidden = [];
+  const addedReadMention = [];
+  const addedDismissedMention = [];
+  const addedDismissedDm = [];
+
   for (const id of ids) {
-    state.hiddenMsgIds.add(id);
-    state.readMentionIds.add(id);
-    state.dismissedMentionIds.add(id);
-    state.dismissedDmIds.add(id);
+    if (!state.hiddenMsgIds.has(id)) {
+      state.hiddenMsgIds.add(id);
+      addedHidden.push(id);
+    }
+    if (!state.readMentionIds.has(id)) {
+      state.readMentionIds.add(id);
+      addedReadMention.push(id);
+    }
+    if (!state.dismissedMentionIds.has(id)) {
+      state.dismissedMentionIds.add(id);
+      addedDismissedMention.push(id);
+    }
+    if (!state.dismissedDmIds.has(id)) {
+      state.dismissedDmIds.add(id);
+      addedDismissedDm.push(id);
+    }
     state.selectedMsgIds.delete(id);
   }
 
@@ -3205,7 +3380,26 @@ function deleteMessagesForMe(rawIds) {
     renderNotificationsList();
   }
   renderFeedPreservingScroll(isFeedNearBottom(90), false);
-  showToast(ids.length === 1 ? "Deleted for you" : `Deleted ${ids.length} messages for you`);
+  showToast(ids.length === 1 ? "Deleted for you" : `Deleted ${ids.length} messages for you`, {
+    actionLabel: "Undo",
+    duration: 6000,
+    onAction: () => {
+      for (const id of addedHidden) state.hiddenMsgIds.delete(id);
+      for (const id of addedReadMention) state.readMentionIds.delete(id);
+      for (const id of addedDismissedMention) state.dismissedMentionIds.delete(id);
+      for (const id of addedDismissedDm) state.dismissedDmIds.delete(id);
+      saveDismissedIdSet(state.clientId, "wifidrop_deleted_for_me", state.hiddenMsgIds);
+      saveReadMentionIds(state.clientId, state.readMentionIds);
+      saveDismissedIdSet(state.clientId, "wifidrop_mentions_cleared", state.dismissedMentionIds);
+      saveDismissedIdSet(state.clientId, "wifidrop_dms_cleared", state.dismissedDmIds);
+      updateBellBadge();
+      if (!els.notificationsModal.classList.contains("hidden")) {
+        renderNotificationsList();
+      }
+      renderFeedPreservingScroll(isFeedNearBottom(90), false);
+      showToast(ids.length === 1 ? "Message restored" : "Messages restored");
+    },
+  });
 }
 
 function renderFeed() {
@@ -3982,9 +4176,10 @@ async function fetchActiveRooms() {
 function renderActiveRooms(rooms = state.activeRooms) {
   els.activeRoomsGrid.innerHTML = "";
   const query = state.roomSearchQuery.trim().toLowerCase();
+  const visibleRooms = rooms.filter((room) => !state.pendingRoomDeletes.has(room.id));
   const filtered = query
-    ? rooms.filter((room) => (room.name || "").toLowerCase().includes(query))
-    : rooms;
+    ? visibleRooms.filter((room) => (room.name || "").toLowerCase().includes(query))
+    : visibleRooms;
 
   if (rooms.length === 0) {
     const empty = document.createElement("div");
@@ -4127,15 +4322,17 @@ async function toggleRoomTimersVisibility(room, btnEl) {
   }
 }
 
-async function deleteRoomById(roomId, roomName, btnEl) {
-  if (btnEl) btnEl.disabled = true;
+async function commitDeleteRoom(roomId, roomName, keepalive = false) {
   try {
     const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
       method: "DELETE",
       headers: { "X-Creator-Token": state.creatorToken },
+      keepalive,
     });
+    if (keepalive) return;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      renderActiveRooms(state.activeRooms);
       showToast(data.error || "Could not delete room.");
       return;
     }
@@ -4144,18 +4341,64 @@ async function deleteRoomById(roomId, roomName, btnEl) {
     state.createdRooms.delete(roomId);
     saveCreatedRoomIds(state.createdRooms);
 
-    if (state.mode === "private" && state.activePrivateRoom?.id === roomId) {
-      returnToPublicChat();
-    }
     if (!els.roomsModal.classList.contains("hidden")) {
       fetchActiveRooms();
     }
-    showToast(`Deleted "${roomName || "room"}"`);
   } catch {
-    showToast("Network error while deleting room.");
-  } finally {
-    if (btnEl) btnEl.disabled = false;
+    if (!keepalive) {
+      renderActiveRooms(state.activeRooms);
+      showToast("Network error while deleting room.");
+    }
   }
+}
+
+function flushPendingRoomDeletes() {
+  for (const [roomId, entry] of Array.from(state.pendingRoomDeletes.entries())) {
+    clearTimeout(entry.timer);
+    state.pendingRoomDeletes.delete(roomId);
+    commitDeleteRoom(roomId, entry.roomName, true);
+  }
+}
+
+async function deleteRoomById(roomId, roomName, btnEl) {
+  if (!roomId || state.pendingRoomDeletes.has(roomId)) return;
+  if (btnEl) btnEl.disabled = true;
+
+  const wasActive = state.mode === "private" && state.activePrivateRoom?.id === roomId;
+  const roomSnapshot = wasActive ? { ...state.activePrivateRoom } : null;
+
+  const timer = setTimeout(() => {
+    const entry = state.pendingRoomDeletes.get(roomId);
+    if (!entry) return;
+    state.pendingRoomDeletes.delete(roomId);
+    commitDeleteRoom(roomId, entry.roomName, false);
+  }, 5500);
+
+  state.pendingRoomDeletes.set(roomId, { timer, roomName, roomSnapshot });
+  if (wasActive) {
+    returnToPublicChat();
+  }
+  if (!els.roomsModal.classList.contains("hidden")) {
+    renderActiveRooms(state.activeRooms);
+  }
+  if (btnEl) btnEl.disabled = false;
+
+  showToast(`Deleted "${roomName || "room"}"`, {
+    actionLabel: "Undo",
+    duration: 5500,
+    onAction: () => {
+      const entry = state.pendingRoomDeletes.get(roomId);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      state.pendingRoomDeletes.delete(roomId);
+      if (entry.roomSnapshot && state.mode === "public") {
+        enterPrivateRoom(entry.roomSnapshot);
+      } else if (!els.roomsModal.classList.contains("hidden")) {
+        renderActiveRooms(state.activeRooms);
+      }
+      showToast(`Restored "${roomName || "room"}"`);
+    },
+  });
 }
 
 function setRoomsView(view) {
@@ -4187,6 +4430,19 @@ function closeRoomsModal() {
   syncPopoverBackdrop();
 }
 
+function setPassphraseVisibility(input, visible) {
+  if (!input) return;
+  input.type = visible ? "text" : "password";
+  const btn = document.querySelector(`[data-toggle-password="${input.id}"]`);
+  if (!btn) return;
+  const label = visible ? "Hide passphrase" : "Show passphrase";
+  btn.setAttribute("aria-pressed", String(visible));
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.querySelector(".eye-open-icon")?.classList.toggle("hidden", visible);
+  btn.querySelector(".eye-closed-icon")?.classList.toggle("hidden", !visible);
+}
+
 function openEnterKeyModal(room) {
   if (els.roomsModal.classList.contains("hidden")) {
     openAnchoredPopover(els.roomsModal, els.openPrivateChatsBtn, {
@@ -4202,8 +4458,9 @@ function openEnterKeyModal(room) {
   els.enterKeyError.classList.add("hidden");
   els.enterKeyError.textContent = "";
   els.joinPinRow.classList.toggle("hidden", isPassphrase);
-  els.joinPassphraseInput.classList.toggle("hidden", !isPassphrase);
+  els.joinPassphraseWrap.classList.toggle("hidden", !isPassphrase);
   els.joinPassphraseInput.value = "";
+  setPassphraseVisibility(els.joinPassphraseInput, false);
   setRoomsView("join");
   if (isPassphrase) {
     setTimeout(() => els.joinPassphraseInput.focus(), 40);
@@ -4496,7 +4753,10 @@ function setCreateKeyMode(mode) {
     btn.classList.toggle("active", btn.dataset.keyMode === cleanMode);
   });
   els.createPinRow.classList.toggle("hidden", cleanMode === "passphrase");
-  els.createPassphraseInput.classList.toggle("hidden", cleanMode !== "passphrase");
+  els.createPassphraseWrap.classList.toggle("hidden", cleanMode !== "passphrase");
+  if (cleanMode !== "passphrase") {
+    setPassphraseVisibility(els.createPassphraseInput, false);
+  }
   els.createRoomError.classList.add("hidden");
   repositionActivePopover();
 }
@@ -4511,6 +4771,7 @@ function openCreateRoomModal() {
   const suggested = state.profile ? `${state.profile.name}'s Room` : "";
   els.newRoomNameInput.value = suggested;
   els.createPassphraseInput.value = "";
+  setPassphraseVisibility(els.createPassphraseInput, false);
   if (els.customIdleTtlInput) els.customIdleTtlInput.value = "";
   if (els.customMsgTtlInput) els.customMsgTtlInput.value = "";
   els.createRoomError.classList.add("hidden");
@@ -4611,6 +4872,7 @@ async function handleCreateRoom() {
 }
 
 function enterPrivateRoom(room) {
+  flushPendingUnsends();
   cancelActiveUpload();
   hideMentionMenu();
   closeAllPopovers();
@@ -4636,6 +4898,7 @@ function enterPrivateRoom(room) {
 }
 
 function returnToPublicChat() {
+  flushPendingUnsends();
   cancelActiveUpload();
   hideMentionMenu();
   closeAllPopovers();
@@ -5293,6 +5556,17 @@ els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
 els.createPassphraseInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleCreateRoom();
 });
+document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
+  btn.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+  });
+  btn.addEventListener("click", () => {
+    const input = document.getElementById(btn.dataset.togglePassword);
+    if (!input) return;
+    setPassphraseVisibility(input, input.type === "password");
+    input.focus();
+  });
+});
 els.closeCreateRoomBtn.addEventListener("click", closeRoomsModal);
 els.cancelCreateRoomBtn.addEventListener("click", closeCreateRoomModal);
 els.submitCreateRoomBtn.addEventListener("click", handleCreateRoom);
@@ -5337,6 +5611,11 @@ setInterval(() => {
     renderFeed();
   }
 }, 20_000);
+
+window.addEventListener("pagehide", () => {
+  flushPendingUnsends();
+  flushPendingRoomDeletes();
+});
 
 // Boot
 syncThemeControls();
