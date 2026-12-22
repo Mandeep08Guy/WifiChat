@@ -1,28 +1,56 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="paper" data-mode="light" data-mode-pref="light">
+
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-  <title>WifiDrop — Same-Wi-Fi &amp; Private Rooms</title>
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>WifiChat — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat</title>
+  <meta name="application-name" content="WifiChat" />
+  <meta name="apple-mobile-web-app-title" content="WifiChat" />
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta name="description"
+    content="Share text, links, screenshots, and files up to 200 MB between phone and PC on the same Wi-Fi — free online clipboard, no login, temporary private chat rooms &amp; DMs." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://wifichat.pages.dev/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="WifiChat" />
+  <meta property="og:title" content="WifiChat — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat" />
+  <meta property="og:description"
+    content="Free browser-based online clipboard and local Wi-Fi chat with no login or app. Send text, photos, and files up to 200 MB between phone and PC, or use encrypted temporary rooms." />
+  <meta property="og:url" content="https://wifichat.pages.dev/" />
+  <meta property="og:image" content="https://wifichat.pages.dev/icon-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="WifiChat logo" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="WifiChat — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat" />
+  <meta name="twitter:description"
+    content="Free browser-based online clipboard and local Wi-Fi chat with no login or app. Send text, photos, and files up to 200 MB between phone and PC, or use encrypted temporary rooms." />
+  <meta name="twitter:image" content="https://wifichat.pages.dev/icon-512.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"WifiChat","alternateName":["wifichat.pages.dev","Wifi Chat"],"url":"https://wifichat.pages.dev/"},{"@type":"WebApplication","name":"WifiChat","alternateName":["Wifi Chat","Same-Wi-Fi Clipboard"],"url":"https://wifichat.pages.dev/","applicationCategory":"CommunicationApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://wifichat.pages.dev/icon-512.png","description":"Free browser-based online clipboard, local Wi-Fi chat, and file sharing between phone and PC with no login or app required. Supports files up to 200 MB, temporary encrypted private rooms, 1-on-1 DMs, and auto-deleting messages.","featureList":["Same-Wi-Fi public chat and shared online clipboard","No sign-up, no login, and no app install required","Send text, links, screenshots, photos, videos, and files up to 200 MB","Transfer files and clipboard snippets between phone, tablet, and PC","Temporary end-to-end encrypted private chat rooms and 1-on-1 DMs","Built-in image markup, crop, rotate, and video trim editor","Auto-deleting messages and rooms for privacy","Mentions including @all and message replies"]}]}</script>
   <script src="/theme-init.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bad+Script&family=Caveat:wght@500;600;700&family=Courgette&family=Dancing+Script:wght@600;700&family=Kalam:wght@400;700&family=Satisfy&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bad+Script&family=Caveat:wght@500;600;700&family=Courgette&family=Dancing+Script:wght@600;700&family=Kalam:wght@400;700&family=Satisfy&display=swap"
+    rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
+
 <body>
   <div class="chat-workspace">
     <!-- Minimal Floating Top Header -->
     <header class="top-bar">
       <div class="top-left">
         <div class="theme-dock">
-          <button
-            id="themeMenuBtn"
-            class="icon-circle-btn"
-            type="button"
-            aria-label="Menu, themes &amp; how it works"
-            title="Menu, themes &amp; how it works"
-          >
+          <button id="themeMenuBtn" class="icon-circle-btn" type="button" aria-label="Menu, themes &amp; how it works"
+            title="Menu, themes &amp; how it works">
             <span class="hamburger-lines" aria-hidden="true">
               <span></span>
               <span></span>
@@ -50,14 +78,15 @@
             <div class="drawer-divider"></div>
             <button id="openInfoBtn" class="drawer-info-row" type="button">
               <span class="info-circle-i" aria-hidden="true">i</span>
-              <span class="drawer-info-label">How WifiDrop works</span>
+              <span class="drawer-info-label">How WifiChat works</span>
               <span class="drawer-info-arrow" aria-hidden="true">→</span>
             </button>
           </aside>
         </div>
 
         <button id="roomStatusPill" class="room-status-pill clickable" type="button" title="See active members">
-          <svg id="privateLockIcon" class="hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg id="privateLockIcon" class="hidden" viewBox="0 0 24 24" width="14" height="14" fill="none"
+            stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
@@ -74,29 +103,21 @@
       </div>
 
       <div class="top-right">
-        <button
-          id="notificationsBtn"
-          class="icon-circle-btn bell-btn"
-          type="button"
-          title="Direct messages"
-          aria-label="Direct messages"
-        >
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="notificationsBtn" class="icon-circle-btn bell-btn" type="button" title="Direct messages"
+          aria-label="Direct messages">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
           </svg>
           <span id="bellBadge" class="bell-badge hidden">0</span>
         </button>
 
-        <button
-          id="profileTriggerBtn"
-          class="profile-trigger-btn"
-          type="button"
-          title="Pick your name and avatar"
-          aria-label="Pick your name and avatar"
-        >
+        <button id="profileTriggerBtn" class="profile-trigger-btn" type="button" title="Pick your name and avatar"
+          aria-label="Pick your name and avatar">
           <span id="headerAvatarSlot" class="avatar-circle sm empty">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 21a8 8 0 0 0-16 0" />
               <circle cx="12" cy="8" r="4" />
             </svg>
@@ -107,16 +128,26 @@
     </header>
 
     <!-- Main Chat Feed -->
-    <main id="chatFeed" class="chat-feed" aria-live="polite"></main>
+    <main id="chatFeed" class="chat-feed" aria-live="polite">
+      <div class="chat-empty-hint brand-intro">
+        <img src="/favicon.svg" alt="WifiChat logo" class="brand-logo-mark" width="56" height="56" />
+        <h1>WifiChat</h1>
+        <p>Free online clipboard, file sharing &amp; chat on the same Wi-Fi — no login or app needed.</p>
+        <ul class="brand-feature-pills" aria-label="Features">
+          <li>Phone ↔ PC</li>
+          <li>Files up to 200 MB</li>
+          <li>Encrypted rooms</li>
+          <li>Auto-deleting</li>
+        </ul>
+        <p class="brand-subnote">Share text, links, screenshots, photos, and videos across devices, or open temporary
+          private rooms and 1-on-1 DMs.</p>
+      </div>
+    </main>
 
-    <button
-      id="scrollBottomBtn"
-      class="scroll-bottom-btn hidden"
-      type="button"
-      title="Scroll to bottom"
-      aria-label="Scroll to latest messages"
-    >
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <button id="scrollBottomBtn" class="scroll-bottom-btn hidden" type="button" title="Scroll to bottom"
+      aria-label="Scroll to latest messages">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 5v14" />
         <path d="m19 12-7 7-7-7" />
       </svg>
@@ -161,46 +192,29 @@
     <footer class="bottom-dock">
       <div class="composer-pill" id="composerPill">
         <input id="fileUploadInput" type="file" class="hidden" />
-        <button
-          id="attachFileBtn"
-          class="composer-icon-btn"
-          type="button"
-          title="Attach a file or image"
-          aria-label="Attach a file or image"
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+        <button id="attachFileBtn" class="composer-icon-btn" type="button" title="Attach a file or image"
+          aria-label="Attach a file or image">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path
+              d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
           </svg>
         </button>
 
-        <button
-          id="pasteClipboardBtn"
-          class="composer-icon-btn"
-          type="button"
-          title="Paste image or text from clipboard"
-          aria-label="Paste from clipboard"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="pasteClipboardBtn" class="composer-icon-btn" type="button"
+          title="Paste image or text from clipboard" aria-label="Paste from clipboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
             <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
           </svg>
         </button>
 
-        <textarea
-          id="messageInput"
-          rows="1"
-          placeholder="Message..."
-          maxlength="32768"
-        ></textarea>
+        <textarea id="messageInput" rows="1" placeholder="Message..." maxlength="32768"></textarea>
 
-        <button
-          id="sendBtn"
-          class="send-circle-btn"
-          type="button"
-          title="Send message"
-          aria-label="Send message"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="sendBtn" class="send-circle-btn" type="button" title="Send message" aria-label="Send message">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 19V5" />
             <path d="m5 12 7-7 7 7" />
           </svg>
@@ -208,7 +222,8 @@
       </div>
 
       <button id="openPrivateChatsBtn" class="private-chats-btn" type="button">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="11" width="18" height="11" rx="2" />
           <path d="M7 11V7a5 5 0 0 1 10 0v4" />
         </svg>
@@ -220,25 +235,29 @@
   <div id="popoverBackdrop" class="popover-backdrop hidden" aria-hidden="true"></div>
 
   <!-- COMPOSER AUTOCOMPLETE: @Mentions Upward List -->
-  <aside id="mentionMenu" class="mention-popover popover-up hidden" role="listbox" aria-label="Mention an online member">
+  <aside id="mentionMenu" class="mention-popover popover-up hidden" role="listbox"
+    aria-label="Mention an online member">
     <div id="mentionList" class="mention-list"></div>
   </aside>
 
   <!-- POPOVER 1: Pick Name & Cover Photo / Avatar (drops down from Profile) -->
-  <aside id="profileModal" class="popover-panel popover-down profile-popover hidden" role="dialog" aria-modal="false" aria-labelledby="profileModalTitle">
+  <aside id="profileModal" class="popover-panel popover-down profile-popover hidden" role="dialog" aria-modal="false"
+    aria-labelledby="profileModalTitle">
     <button id="closeProfileModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
     <h2 id="profileModalTitle" class="hand-title">Pick your profile</h2>
 
     <label class="field-group">
       <span class="field-label">Enter your name</span>
-      <input id="profileNameInput" class="hand-input" type="text" maxlength="24" placeholder="Your name..." autocomplete="off" />
+      <input id="profileNameInput" class="hand-input" type="text" maxlength="24" placeholder="Your name..."
+        autocomplete="off" />
     </label>
 
     <div class="field-group">
       <span class="field-label">Choose a cover photo</span>
       <div class="avatar-picker-row" id="avatarPickerRow">
         <input id="customAvatarInput" type="file" accept="image/*" class="hidden" />
-        <button id="addCustomAvatarBtn" class="avatar-plus-btn" type="button" title="Choose from gallery or camera" aria-label="Upload custom avatar">
+        <button id="addCustomAvatarBtn" class="avatar-plus-btn" type="button" title="Choose from gallery or camera"
+          aria-label="Upload custom avatar">
           +
         </button>
       </div>
@@ -253,7 +272,8 @@
   </aside>
 
   <!-- POPOVER 2: Private Chats / Rooms (opens upward above Private chats button) -->
-  <aside id="roomsModal" class="popover-panel popover-up rooms-popover hidden" role="dialog" aria-modal="false" aria-labelledby="roomsModalTitle">
+  <aside id="roomsModal" class="popover-panel popover-up rooms-popover hidden" role="dialog" aria-modal="false"
+    aria-labelledby="roomsModalTitle">
     <div id="roomsListView">
       <div class="rooms-header">
         <h2 id="roomsModalTitle" class="hand-title lg">Private Chats / Rooms</h2>
@@ -265,29 +285,18 @@
 
       <div class="rooms-toolbar">
         <div class="room-search-wrap">
-          <svg class="room-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          <svg class="room-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+            stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
-          <input
-            id="roomSearchInput"
-            class="room-search-input"
-            type="text"
-            inputmode="search"
-            maxlength="40"
-            placeholder="Search rooms..."
-            aria-label="Search private rooms"
-            autocomplete="off"
-          />
-          <button
-            id="clearRoomSearchBtn"
-            class="room-search-clear hidden"
-            type="button"
-            aria-label="Clear room search"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
+          <input id="roomSearchInput" class="room-search-input" type="text" inputmode="search" maxlength="40"
+            placeholder="Search rooms..." aria-label="Search private rooms" autocomplete="off" />
+          <button id="clearRoomSearchBtn" class="room-search-clear hidden" type="button" aria-label="Clear room search">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
         </div>
@@ -306,13 +315,18 @@
       <p id="enterKeyRoomLabel" class="key-room-subtitle"></p>
 
       <div class="pin-box-row" id="joinPinRow">
-        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 1" autocomplete="off" />
-        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 2" autocomplete="off" />
-        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 3" autocomplete="off" />
-        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 4" autocomplete="off" />
+        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 1"
+          autocomplete="off" />
+        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 2"
+          autocomplete="off" />
+        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 3"
+          autocomplete="off" />
+        <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="Key digit 4"
+          autocomplete="off" />
       </div>
 
-      <input id="joinPassphraseInput" class="hand-input hidden" type="password" maxlength="64" placeholder="Enter room passphrase..." autocomplete="off" />
+      <input id="joinPassphraseInput" class="hand-input hidden" type="password" maxlength="32"
+        placeholder="Enter room passphrase..." autocomplete="off" />
 
       <p id="enterKeyError" class="inline-error hidden"></p>
 
@@ -330,30 +344,31 @@
 
       <label class="field-group">
         <span class="field-label">Room name</span>
-        <input id="newRoomNameInput" class="hand-input" type="text" maxlength="36" placeholder="Hela's Room" autocomplete="off" />
+        <input id="newRoomNameInput" class="hand-input" type="text" maxlength="36" placeholder="Hela's Room"
+          autocomplete="off" />
       </label>
 
       <div class="field-group">
         <span class="field-label">Who can access</span>
         <div class="hand-dropdown" id="createAccessScopeDropdown">
-          <button
-            type="button"
-            id="accessScopeDropdownBtn"
-            class="hand-input hand-dropdown-trigger"
-            aria-haspopup="listbox"
-            aria-expanded="false"
-          >
+          <button type="button" id="accessScopeDropdownBtn" class="hand-input hand-dropdown-trigger"
+            aria-haspopup="listbox" aria-expanded="false">
             <span id="accessScopeLabel">Same Wi-Fi</span>
-            <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9"/>
+            <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+              aria-hidden="true">
+              <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
-          <div id="accessScopeMenu" class="hand-dropdown-menu hidden" role="listbox" aria-label="Room access visibility">
-            <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true" data-access-scope="wifi">
+          <div id="accessScopeMenu" class="hand-dropdown-menu hidden" role="listbox"
+            aria-label="Room access visibility">
+            <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+              data-access-scope="wifi">
               <span class="hand-option-title">Same Wi-Fi</span>
               <span class="hand-option-sub">Only people on your Wi-Fi</span>
             </button>
-            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-access-scope="anyone">
+            <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+              data-access-scope="anyone">
               <span class="hand-option-title">Everyone with code</span>
               <span class="hand-option-sub">Anyone on any network with key</span>
             </button>
@@ -365,40 +380,44 @@
         <div class="field-group">
           <span class="field-label">Auto-delete when idle</span>
           <div class="hand-dropdown" id="createIdleTtlDropdown">
-            <button
-              type="button"
-              id="idleTtlDropdownBtn"
-              class="hand-input hand-dropdown-trigger"
-              aria-haspopup="listbox"
-              aria-expanded="false"
-            >
+            <button type="button" id="idleTtlDropdownBtn" class="hand-input hand-dropdown-trigger"
+              aria-haspopup="listbox" aria-expanded="false">
               <span id="idleTtlLabel">15 min</span>
-              <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"/>
+              <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
               </svg>
             </button>
-            <div id="idleTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox" aria-label="Room auto-delete timer">
-              <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true" data-ttl-choice="15">
+            <div id="idleTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox"
+              aria-label="Room auto-delete timer">
+              <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+                data-ttl-choice="15">
                 <span class="hand-option-title">15 min</span>
                 <span class="hand-option-sub">Default</span>
               </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="30">
+              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                data-ttl-choice="30">
                 <span class="hand-option-title">30 min</span>
                 <span class="hand-option-sub">Short session</span>
               </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="60">
+              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                data-ttl-choice="60">
                 <span class="hand-option-title">1 hr</span>
                 <span class="hand-option-sub">60 minutes</span>
               </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="120">
+              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                data-ttl-choice="120">
                 <span class="hand-option-title">2 hr</span>
                 <span class="hand-option-sub">120 minutes</span>
               </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="300">
+              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                data-ttl-choice="300">
                 <span class="hand-option-title">5 hr</span>
                 <span class="hand-option-sub">Max 5 hours</span>
               </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-ttl-choice="custom">
+              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                data-ttl-choice="custom">
                 <span class="hand-option-title">Custom</span>
                 <span class="hand-option-sub">Under 5 hr (min)</span>
               </button>
@@ -406,17 +425,9 @@
           </div>
           <div id="customIdleTtlWrap" class="custom-ttl-wrap hidden">
             <div class="custom-ttl-input-box">
-              <input
-                id="customIdleTtlInput"
-                class="custom-ttl-input"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                max="300"
-                step="1"
-                placeholder="Minutes (1–300)"
-                aria-label="Custom room auto-delete minutes (under 5 hours)"
-              />
+              <input id="customIdleTtlInput" class="custom-ttl-input" type="number" inputmode="numeric" min="1"
+                max="300" step="1" placeholder="Minutes (1–300)"
+                aria-label="Custom room auto-delete minutes (under 5 hours)" />
               <span class="custom-ttl-unit">min</span>
             </div>
             <span class="custom-ttl-hint">1 to 300 min (5 hr max)</span>
@@ -426,40 +437,44 @@
         <div class="field-group">
           <span class="field-label">Auto-delete messages</span>
           <div class="hand-dropdown" id="createMsgTtlDropdown">
-            <button
-              type="button"
-              id="msgTtlDropdownBtn"
-              class="hand-input hand-dropdown-trigger"
-              aria-haspopup="listbox"
-              aria-expanded="false"
-            >
+            <button type="button" id="msgTtlDropdownBtn" class="hand-input hand-dropdown-trigger"
+              aria-haspopup="listbox" aria-expanded="false">
               <span id="msgTtlLabel">15 min</span>
-              <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"/>
+              <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
               </svg>
             </button>
-            <div id="msgTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox" aria-label="Message auto-delete timer">
-              <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true" data-msg-ttl-choice="15">
+            <div id="msgTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox"
+              aria-label="Message auto-delete timer">
+              <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+                data-msg-ttl-choice="15">
                 <span class="hand-option-title">15 min</span>
                 <span class="hand-option-sub">15 minutes</span>
               </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false" data-msg-ttl-choice="30" disabled>
+              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                data-msg-ttl-choice="30" disabled>
                 <span class="hand-option-title">30 min</span>
                 <span class="hand-option-sub">30 minutes</span>
               </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false" data-msg-ttl-choice="60" disabled>
+              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                data-msg-ttl-choice="60" disabled>
                 <span class="hand-option-title">1 hr</span>
                 <span class="hand-option-sub">60 minutes</span>
               </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false" data-msg-ttl-choice="120" disabled>
+              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                data-msg-ttl-choice="120" disabled>
                 <span class="hand-option-title">2 hr</span>
                 <span class="hand-option-sub">120 minutes</span>
               </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false" data-msg-ttl-choice="300" disabled>
+              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                data-msg-ttl-choice="300" disabled>
                 <span class="hand-option-title">5 hr</span>
                 <span class="hand-option-sub">Max 5 hours</span>
               </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false" data-msg-ttl-choice="custom">
+              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                data-msg-ttl-choice="custom">
                 <span class="hand-option-title">Custom</span>
                 <span id="customMsgTtlOptionSub" class="hand-option-sub">1 to 15 min</span>
               </button>
@@ -467,17 +482,9 @@
           </div>
           <div id="customMsgTtlWrap" class="custom-ttl-wrap hidden">
             <div class="custom-ttl-input-box">
-              <input
-                id="customMsgTtlInput"
-                class="custom-ttl-input"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                max="15"
-                step="1"
-                placeholder="Minutes (1–15)"
-                aria-label="Custom message auto-delete minutes (up to room idle limit)"
-              />
+              <input id="customMsgTtlInput" class="custom-ttl-input" type="number" inputmode="numeric" min="1" max="15"
+                step="1" placeholder="Minutes (1–15)"
+                aria-label="Custom message auto-delete minutes (up to room idle limit)" />
               <span class="custom-ttl-unit">min</span>
             </div>
             <span id="customMsgTtlHint" class="custom-ttl-hint">1 to 15 min (room max)</span>
@@ -500,12 +507,17 @@
           <button type="button" class="seg-btn" data-key-mode="passphrase">Passphrase (6+)</button>
         </div>
         <div class="pin-box-row" id="createPinRow">
-          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 1" autocomplete="off" />
-          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 2" autocomplete="off" />
-          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 3" autocomplete="off" />
-          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 4" autocomplete="off" />
+          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 1"
+            autocomplete="off" />
+          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 2"
+            autocomplete="off" />
+          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 3"
+            autocomplete="off" />
+          <input class="pin-box" type="text" inputmode="text" maxlength="1" aria-label="New key char 4"
+            autocomplete="off" />
         </div>
-        <input id="createPassphraseInput" class="hand-input hidden" type="password" maxlength="64" placeholder="At least 6 characters..." autocomplete="new-password" />
+        <input id="createPassphraseInput" class="hand-input hidden" type="password" maxlength="32"
+          placeholder="At least 6 characters..." autocomplete="new-password" />
       </div>
 
       <p id="createRoomError" class="inline-error hidden"></p>
@@ -539,7 +551,8 @@
   </div>
 
   <!-- MODAL 7: Media Editor (Crop, Rotate, Flip, Markup, Video Trim) -->
-  <div id="mediaEditorModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="editorModalTitle">
+  <div id="mediaEditorModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+    aria-labelledby="editorModalTitle">
     <div class="modal-card editor-modal-card">
       <button id="editorCloseBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
       <h2 id="editorModalTitle" class="hand-title">Edit Image</h2>
@@ -571,9 +584,12 @@
         </div>
 
         <div class="editor-tool-group editor-zoom-group">
-          <button id="editorZoomOutBtn" class="pill-chip-btn" type="button" title="Zoom out" aria-label="Zoom out">−</button>
-          <button id="editorZoomResetBtn" class="pill-chip-btn subtle editor-zoom-readout" type="button" title="Reset zoom (1x)">100%</button>
-          <button id="editorZoomInBtn" class="pill-chip-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+          <button id="editorZoomOutBtn" class="pill-chip-btn" type="button" title="Zoom out"
+            aria-label="Zoom out">−</button>
+          <button id="editorZoomResetBtn" class="pill-chip-btn subtle editor-zoom-readout" type="button"
+            title="Reset zoom (1x)">100%</button>
+          <button id="editorZoomInBtn" class="pill-chip-btn" type="button" title="Zoom in"
+            aria-label="Zoom in">+</button>
         </div>
 
         <div id="editorAspectRow" class="editor-tool-group">
@@ -608,7 +624,8 @@
   </div>
 
   <!-- POPOVER 8: Active Members List (drops down from online pill) -->
-  <aside id="membersModal" class="popover-panel popover-down members-popover hidden" role="dialog" aria-modal="false" aria-labelledby="membersModalTitle">
+  <aside id="membersModal" class="popover-panel popover-down members-popover hidden" role="dialog" aria-modal="false"
+    aria-labelledby="membersModalTitle">
     <button id="closeMembersModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
     <h2 id="membersModalTitle" class="hand-title">Active Members</h2>
     <div id="membersList" class="members-list"></div>
@@ -622,7 +639,8 @@
   </aside>
 
   <!-- POPOVER 9: Bell Notifications (Direct Messages & @Mentions Inbox) -->
-  <aside id="notificationsModal" class="popover-panel popover-down members-popover hidden" role="dialog" aria-modal="false" aria-labelledby="notificationsModalTitle">
+  <aside id="notificationsModal" class="popover-panel popover-down members-popover hidden" role="dialog"
+    aria-modal="false" aria-labelledby="notificationsModalTitle">
     <div class="popover-notif-head">
       <h2 id="notificationsModalTitle" class="hand-title">Notifications</h2>
       <div class="popover-notif-actions">
@@ -638,36 +656,51 @@
     <div id="notificationsList" class="members-list"></div>
   </aside>
 
-  <!-- MODAL 10: How WifiDrop Works / Guide -->
+  <!-- MODAL 10: How WifiChat Works / Guide -->
   <div id="infoModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
     <div class="modal-card info-modal-card">
       <button id="closeInfoModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
-      <h2 id="infoModalTitle" class="hand-title lg">How WifiDrop Works</h2>
+      <h2 id="infoModalTitle" class="hand-title lg">How WifiChat Works</h2>
 
       <div class="info-guide-list">
         <section class="info-guide-card">
           <h3>Public (Same-Wi-Fi Feed)</h3>
-          <p>Devices sharing your public IP automatically land here with no sign-in — drop links, text, photos, or files across your devices instantly. Avoid posting secrets here on shared Wi-Fi or mobile data.</p>
+          <p>Devices on the same network automatically land here with no sign-in — drop links, text, photos, or files
+            across your devices instantly. Avoid posting secrets here on shared Wi-Fi or mobile data.</p>
         </section>
 
         <section class="info-guide-card">
           <h3>Private Rooms (End-to-End Encrypted)</h3>
-          <p>Open <strong>Private chats</strong> to search active rooms or create one for <strong>Same Wi-Fi</strong> (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+ character Passphrase</strong>. Keys derive 256-bit AES-GCM encryption locally via PBKDF2 and never leave your device. Choose an idle auto-delete timer from <strong>15 min</strong> up to <strong>5 hr</strong> (or custom minutes) and set a message timer up to that room limit; hosts can kick or unkick members, and 5 wrong attempts lock entry for 15 minutes.</p>
+          <p>Open <strong>Private chats</strong> to search active rooms or create one for <strong>Same Wi-Fi</strong>
+            (default) or <strong>Everyone with code</strong>, locked with a <strong>4-Char Key</strong> or <strong>6+
+              character Passphrase</strong>. Messages are encrypted locally on your device and your key never leaves
+            it. Choose an idle auto-delete timer from <strong>15 min</strong> up to <strong>5 hr</strong> (or custom
+            minutes) and set a message timer up to that room limit; hosts can kick or unkick members, and repeated
+            wrong attempts temporarily lock entry.</p>
         </section>
 
         <section class="info-guide-card">
           <h3>Active Members, 1-on-1 DMs &amp; @Mentions</h3>
-          <p>Tap <strong>online</strong> at the top left to see who is connected and start an encrypted <strong>1-on-1 DM</strong> (using P-256 ECDH keys, isolated per pair). Type <strong>@</strong> in any chat to mention someone online; DMs and mentions appear in the <strong>Bell</strong> inbox.</p>
+          <p>Tap <strong>online</strong> at the top left to see who is connected and start an encrypted <strong>1-on-1
+              DM</strong>. Type <strong>@</strong> in any chat to mention someone online or <strong>@all</strong>; DMs
+            and mentions appear in the <strong>Bell</strong> inbox.</p>
         </section>
 
         <section class="info-guide-card">
           <h3>Files, Clipboard Paste &amp; Editor</h3>
-          <p>Send or drag-and-drop any file up to <strong>200 MB</strong> with <strong>Pause / Resume / Cancel</strong>. Use the <strong>paperclip</strong> to pick files or the <strong>clipboard</strong> icon to paste copied screenshots or text in one tap. Photos and supported videos open an editor to crop, rotate, flip, mark up, or trim before sending.</p>
+          <p>Send or drag-and-drop any file up to <strong>200 MB</strong> with <strong>Pause / Resume / Cancel</strong>.
+            Use the <strong>paperclip</strong> to pick files or the <strong>clipboard</strong> icon to paste copied
+            screenshots or text in one tap. Photos and supported videos open an editor to crop, rotate, flip, mark up,
+            or trim before sending.</p>
         </section>
 
         <section class="info-guide-card">
           <h3>Auto-Expiry &amp; Safety</h3>
-          <p>Public Wi-Fi messages and files expire automatically after <strong>1 hour</strong>; private rooms follow their chosen message timer (capped at the room idle limit, up to <strong>5 hr</strong>). Tap the <strong>⋮</strong> menu on any message to <strong>Reply</strong>, <strong>Select</strong> multiple messages, <strong>Delete for me</strong>, or (for senders) <strong>Unsend</strong> for everyone. A secret detector warns before posting API tokens or passwords in Public chat.</p>
+          <p>Public Wi-Fi messages and files expire automatically after <strong>1 hour</strong>; private rooms follow
+            their chosen message timer (capped at the room idle limit, up to <strong>5 hr</strong>). Tap the
+            <strong>⋮</strong> menu on any message to <strong>Reply</strong>, <strong>Select</strong> multiple messages,
+            <strong>Delete for me</strong>, or (for senders) <strong>Unsend</strong> for everyone. A secret detector
+            warns before posting API tokens or passwords in Public chat.</p>
         </section>
       </div>
 
@@ -683,4 +716,5 @@
 
   <script type="module" src="/app.js"></script>
 </body>
+
 </html>

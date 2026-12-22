@@ -1147,8 +1147,14 @@ function sendPushNotification(title, bodyText = "") {
   }
 }
 
-function notifyMentionInBackground(senderName, previewText) {
-  sendPushNotification(`${senderName} mentioned you`, previewText);
+const ALL_MENTION_ID = "__all__";
+const ALL_MENTION_REF = { viewerId: ALL_MENTION_ID, name: "all" };
+
+function notifyMentionInBackground(senderName, previewText, isAll = false) {
+  sendPushNotification(
+    isAll ? `${senderName} mentioned @all` : `${senderName} mentioned you`,
+    previewText
+  );
 }
 
 async function resolveStoredDm(stored) {
@@ -1298,19 +1304,25 @@ function renderMentionMenu() {
 
     const avatar = document.createElement("div");
     avatar.className = "avatar-circle sm";
-    renderAvatarInto(avatar, member.avatar);
-
     const nameEl = document.createElement("span");
     nameEl.className = "mention-item-name";
-    nameEl.textContent = member.name;
+    const tag = document.createElement("span");
+    tag.className = "mention-item-tag";
+
+    if (member.viewerId === ALL_MENTION_ID) {
+      avatar.classList.add("mention-all-avatar");
+      avatar.textContent = "@";
+      nameEl.textContent = "@all";
+      tag.textContent = "Everyone";
+    } else {
+      renderAvatarInto(avatar, member.avatar);
+      nameEl.textContent = member.name;
+      tag.textContent = member.viewerId === state.clientId ? "You" : "Online";
+    }
 
     left.appendChild(avatar);
     left.appendChild(nameEl);
     btn.appendChild(left);
-
-    const tag = document.createElement("span");
-    tag.className = "mention-item-tag";
-    tag.textContent = member.viewerId === state.clientId ? "You" : "Online";
     btn.appendChild(tag);
 
     btn.addEventListener("mousedown", (e) => {
@@ -1352,6 +1364,10 @@ function updateMentionMenu() {
       return a.name.localeCompare(b.name);
     });
 
+  if (!state.dmPeer && "all".includes(query)) {
+    candidates.unshift(ALL_MENTION_REF);
+  }
+
   if (candidates.length === 0) {
     hideMentionMenu();
     return;
@@ -1381,36 +1397,55 @@ function selectMentionCandidate(member) {
   hideMentionMenu();
 }
 
+function textContainsMentionToken(text, name) {
+  if (!text || !name) return false;
+  const lower = text.toLowerCase();
+  const target = `@${name.toLowerCase()}`;
+  let idx = lower.indexOf(target);
+  while (idx !== -1) {
+    const prevOk = idx === 0 || /[\s(\[{]/.test(lower[idx - 1]);
+    const nextChar = lower[idx + target.length];
+    const nextOk = !nextChar || /[\s.,!?;:)\]}]/.test(nextChar);
+    if (prevOk && nextOk) return true;
+    idx = lower.indexOf(target, idx + 1);
+  }
+  return false;
+}
+
 function extractActiveMentions(text) {
   const byName = new Map();
   for (const [, ref] of state.draftMentions) {
     byName.set(ref.name.toLowerCase(), ref);
+  }
+  if (!state.dmPeer && !byName.has("all")) {
+    byName.set("all", ALL_MENTION_REF);
   }
   for (const m of state.members) {
     if (!byName.has(m.name.toLowerCase())) {
       byName.set(m.name.toLowerCase(), { viewerId: m.viewerId, name: m.name });
     }
   }
-  const lowerText = text.toLowerCase();
   const found = [];
   for (const ref of byName.values()) {
-    const token = `@${ref.name.toLowerCase()}`;
-    let idx = lowerText.indexOf(token);
-    while (idx !== -1) {
-      const prevOk = idx === 0 || /[\s(\[{]/.test(lowerText[idx - 1]);
-      const nextChar = lowerText[idx + token.length];
-      const nextOk = !nextChar || /[\s.,!?;:)\]}]/.test(nextChar);
-      if (prevOk && nextOk) {
-        found.push(ref);
-        break;
-      }
-      idx = lowerText.indexOf(token, idx + 1);
+    if (textContainsMentionToken(text, ref.name)) {
+      found.push(ref);
     }
   }
   return found;
 }
 
-function isMessageMentioningMe(msg) {
+function isMentionAll(msg) {
+  if (!msg || msg.peerId) return false;
+  if (
+    Array.isArray(msg.displayMentions) &&
+    msg.displayMentions.some((m) => m?.viewerId === ALL_MENTION_ID)
+  ) {
+    return true;
+  }
+  return textContainsMentionToken(msg.displayText, "all");
+}
+
+function isMessageDirectlyMentioningMe(msg) {
   if (Array.isArray(msg.displayMentions) && msg.displayMentions.some((m) => m.viewerId === state.clientId)) {
     return true;
   }
@@ -1419,23 +1454,20 @@ function isMessageMentioningMe(msg) {
   else myNames.push(`Device ${state.clientId.slice(0, 4).toUpperCase()}`);
 
   if (msg.displayText) {
-    const lower = msg.displayText.toLowerCase();
     for (const myName of myNames) {
-      const target = `@${myName.toLowerCase()}`;
-      let idx = lower.indexOf(target);
-      while (idx !== -1) {
-        const prevOk = idx === 0 || /[\s(\[{]/.test(lower[idx - 1]);
-        const nextChar = lower[idx + target.length];
-        const nextOk = !nextChar || /[\s.,!?;:)\]}]/.test(nextChar);
-        if (prevOk && nextOk) return true;
-        idx = lower.indexOf(target, idx + 1);
-      }
+      if (textContainsMentionToken(msg.displayText, myName)) return true;
     }
   }
   return false;
 }
 
+function isMessageMentioningMe(msg) {
+  if (isMessageDirectlyMentioningMe(msg)) return true;
+  return isMentionAll(msg);
+}
+
 function resolveMentionRefLive(ref, fallbackName) {
+  if (ref?.viewerId === ALL_MENTION_ID) return "all";
   if (ref?.viewerId) {
     const live = resolveSenderIdentity(ref.viewerId, fallbackName, PRESET_AVATARS[0].id, false);
     if (live.name && !isPlaceholderDeviceName(live.name)) return live.name;
@@ -1443,11 +1475,14 @@ function resolveMentionRefLive(ref, fallbackName) {
   return fallbackName;
 }
 
-function tokenizeFormattedMentions(text, mentions = []) {
+function tokenizeFormattedMentions(text, mentions = [], isDm = false) {
   if (!text) return [{ type: "text", text: "" }];
   const candidates = new Map();
   for (const ref of mentions || []) {
     if (ref?.name) candidates.set(ref.name.toLowerCase(), ref);
+  }
+  if (!isDm && !candidates.has("all")) {
+    candidates.set("all", ALL_MENTION_REF);
   }
   for (const m of state.members) {
     if (m?.name && !candidates.has(m.name.toLowerCase())) {
@@ -1482,15 +1517,18 @@ function tokenizeFormattedMentions(text, mentions = []) {
     }
     const origName = mentionText.slice(1);
     const ref = candidates.get(origName.toLowerCase());
-    const liveName = resolveMentionRefLive(ref, origName);
+    const isAll = !isDm && ref?.viewerId === ALL_MENTION_ID;
+    const liveName = isAll ? "all" : resolveMentionRefLive(ref, origName);
     const isMe =
-      ref?.viewerId === state.clientId ||
-      (state.profile?.name &&
-        liveName.toLowerCase() === state.profile.name.toLowerCase());
+      !isAll &&
+      (ref?.viewerId === state.clientId ||
+        (state.profile?.name &&
+          liveName.toLowerCase() === state.profile.name.toLowerCase()));
     tokens.push({
       type: "mention",
       text: `@${liveName}`,
       isMe: Boolean(isMe),
+      isAll: Boolean(isAll),
     });
     lastIndex = tokenStart + mentionText.length;
   }
@@ -1501,20 +1539,21 @@ function tokenizeFormattedMentions(text, mentions = []) {
   return tokens;
 }
 
-function formatDisplayTextWithMentions(text, mentions = []) {
-  return tokenizeFormattedMentions(text, mentions)
+function formatDisplayTextWithMentions(text, mentions = [], isDm = false) {
+  return tokenizeFormattedMentions(text, mentions, isDm)
     .map((t) => t.text)
     .join("");
 }
 
-function renderFormattedTextInto(container, text, mentions = []) {
-  const tokens = tokenizeFormattedMentions(text, mentions);
+function renderFormattedTextInto(container, text, mentions = [], isDm = false) {
+  const tokens = tokenizeFormattedMentions(text, mentions, isDm);
   let mentionedMe = false;
   for (const tok of tokens) {
     if (tok.type === "mention") {
-      if (tok.isMe) mentionedMe = true;
+      const highlight = tok.isMe || tok.isAll;
+      if (highlight) mentionedMe = true;
       const span = document.createElement("span");
-      span.className = tok.isMe ? "mention-chip me" : "mention-chip";
+      span.className = highlight ? "mention-chip me" : "mention-chip";
       span.textContent = tok.text;
       container.appendChild(span);
     } else if (tok.text) {
@@ -1771,7 +1810,7 @@ function getDmPreviewText(dm) {
   if (dm.deleted) return "Message unsent";
   if (dm.displayKind === "image") return "Sent an image";
   if (dm.displayKind === "file" && dm.displayFile) return `File: ${dm.displayFile.fileName}`;
-  return formatDisplayTextWithMentions(dm.displayText || "", dm.displayMentions);
+  return formatDisplayTextWithMentions(dm.displayText || "", dm.displayMentions, true);
 }
 
 async function kickRoomMember(member, btnEl) {
@@ -1884,7 +1923,7 @@ function formatReplyPreview(msg) {
     return `File · ${msg.displayFile.fileName}`;
   }
   return (
-    formatDisplayTextWithMentions(msg.displayText || "", msg.displayMentions)
+    formatDisplayTextWithMentions(msg.displayText || "", msg.displayMentions, Boolean(msg.peerId))
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 140) || "Message"
@@ -2086,7 +2125,10 @@ function renderNotificationsList() {
 
       const nameEl = document.createElement("div");
       nameEl.className = "member-name";
-      nameEl.textContent = `${m.displaySender} mentioned you`;
+      const isOnlyAll = !isMessageDirectlyMentioningMe(m) && isMentionAll(m);
+      nameEl.textContent = isOnlyAll
+        ? `${m.displaySender} mentioned @all`
+        : `${m.displaySender} mentioned you`;
 
       const subEl = document.createElement("div");
       subEl.className = "member-sub";
@@ -2373,9 +2415,14 @@ function connectSocket() {
           state.mode === "private" && state.activePrivateRoom
             ? state.activePrivateRoom.name
             : "Public";
+        const isOnlyAll = !isMessageDirectlyMentioningMe(resolved) && isMentionAll(resolved);
         updateBellBadge();
-        showToast(`${resolved.displaySender} mentioned you in ${roomLabel}`);
-        notifyMentionInBackground(resolved.displaySender, resolved.displayText || "");
+        showToast(
+          isOnlyAll
+            ? `${resolved.displaySender} mentioned @all in ${roomLabel}`
+            : `${resolved.displaySender} mentioned you in ${roomLabel}`
+        );
+        notifyMentionInBackground(resolved.displaySender, resolved.displayText || "", isOnlyAll);
         if (!els.notificationsModal.classList.contains("hidden")) {
           renderNotificationsList();
         }
@@ -2755,7 +2802,7 @@ async function copyImageToClipboard(dataUrl) {
   }
   const link = document.createElement("a");
   link.href = dataUrl;
-  link.download = `wifidrop-${Date.now()}.png`;
+  link.download = `wifichat-${Date.now()}.png`;
   link.click();
   return "downloaded";
 }
@@ -3172,11 +3219,22 @@ function renderFeed() {
   if (feedItems.length === 0) {
     const hint = document.createElement("div");
     hint.className = "chat-empty-hint";
-    const h3 = document.createElement("h3");
-    h3.textContent = isDmView
+    const isPublicEmpty = !isDmView && state.mode === "public";
+    if (isPublicEmpty) {
+      hint.classList.add("brand-intro");
+      const logo = document.createElement("img");
+      logo.src = "/favicon.svg";
+      logo.alt = "WifiChat logo";
+      logo.className = "brand-logo-mark";
+      logo.width = 56;
+      logo.height = 56;
+      hint.appendChild(logo);
+    }
+    const heading = document.createElement(isPublicEmpty ? "h1" : "h3");
+    heading.textContent = isDmView
       ? state.dmPeer.name
       : state.mode === "public"
-      ? "Public"
+      ? "WifiChat"
       : state.activePrivateRoom?.name || "Private Room";
     const p = document.createElement("p");
     const canSeePrivateTimers = Boolean(
@@ -3186,7 +3244,7 @@ function renderFeed() {
     p.textContent = isDmView
       ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
       : state.mode === "public"
-      ? "Same-Wi-Fi feed"
+      ? "Free online clipboard, file sharing & chat on the same Wi-Fi — no login or app needed."
       : `Everything shared in this room is end-to-end encrypted with your ${
           state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
         }.${
@@ -3198,8 +3256,29 @@ function renderFeed() {
               )}.`
             : ""
         }`;
-    hint.appendChild(h3);
+    hint.appendChild(heading);
     hint.appendChild(p);
+    if (isPublicEmpty) {
+      const pills = document.createElement("ul");
+      pills.className = "brand-feature-pills";
+      pills.setAttribute("aria-label", "Features");
+      for (const label of [
+        "Phone ↔ PC",
+        "Files up to 200 MB",
+        "Encrypted rooms",
+        "Auto-deleting",
+      ]) {
+        const li = document.createElement("li");
+        li.textContent = label;
+        pills.appendChild(li);
+      }
+      hint.appendChild(pills);
+      const sub = document.createElement("p");
+      sub.className = "brand-subnote";
+      sub.textContent =
+        "Share text, links, screenshots, photos, and videos across devices, or open temporary private rooms and 1-on-1 DMs.";
+      hint.appendChild(sub);
+    }
     els.chatFeed.appendChild(hint);
     state.unreadBelowCount = 0;
     state.keepPinnedToBottom = true;
@@ -3453,7 +3532,7 @@ function renderFeed() {
         async (copyBtn) => {
           try {
             await navigator.clipboard.writeText(
-              formatDisplayTextWithMentions(m.displayText, m.displayMentions)
+              formatDisplayTextWithMentions(m.displayText, m.displayMentions, isDmView)
             );
             copyBtn.innerHTML = CHECK_SVG;
             copyBtn.classList.add("copied");
@@ -3478,7 +3557,8 @@ function renderFeed() {
       const mentionedMe = renderFormattedTextInto(
         textEl,
         m.displayText,
-        m.displayMentions
+        m.displayMentions,
+        isDmView
       );
       if (!m.isMine && (mentionedMe || isMessageMentioningMe(m))) {
         bubble.classList.add("mentioned-me");
@@ -4145,7 +4225,7 @@ async function verifyAndJoinPendingRoom(pinValue) {
     ? els.joinPassphraseInput.value.trim()
     : (pinValue ?? getPinValue(els.joinPinRow)).trim();
 
-  if (isPassphrase ? key.length < 6 : key.length !== 4) {
+  if (isPassphrase ? key.length < 6 || key.length > 32 : key.length !== 4) {
     els.enterKeyError.textContent = isPassphrase
       ? "Enter the room passphrase (at least 6 characters)."
       : "Enter all 4 characters of the room key.";
@@ -4475,7 +4555,7 @@ async function handleCreateRoom() {
     return;
   }
 
-  if (isPassphrase ? key.length < 6 : key.length !== 4) {
+  if (isPassphrase ? key.length < 6 || key.length > 32 : key.length !== 4) {
     els.createRoomError.textContent = isPassphrase
       ? "Passphrase must be at least 6 characters."
       : "Please set a 4-character room key.";
