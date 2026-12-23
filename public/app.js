@@ -335,8 +335,16 @@ const els = {
   customMsgTtlInput: document.getElementById("customMsgTtlInput"),
   customMsgTtlOptionSub: document.getElementById("customMsgTtlOptionSub"),
   customMsgTtlHint: document.getElementById("customMsgTtlHint"),
-  createShowTimersRow: document.getElementById("createShowTimersRow"),
-  createKeyModeRow: document.getElementById("createKeyModeRow"),
+  createShowTimersDropdown: document.getElementById("createShowTimersDropdown"),
+  showTimersDropdownBtn: document.getElementById("showTimersDropdownBtn"),
+  showTimersLabel: document.getElementById("showTimersLabel"),
+  showTimersMenu: document.getElementById("showTimersMenu"),
+  createKeyModeDropdown: document.getElementById("createKeyModeDropdown"),
+  keyModeDropdownBtn: document.getElementById("keyModeDropdownBtn"),
+  keyModeLabel: document.getElementById("keyModeLabel"),
+  keyModeMenu: document.getElementById("keyModeMenu"),
+  advancedOptionsBtn: document.getElementById("advancedOptionsBtn"),
+  advancedOptionsPanel: document.getElementById("advancedOptionsPanel"),
   createPinRow: document.getElementById("createPinRow"),
   createPassphraseWrap: document.getElementById("createPassphraseWrap"),
   createPassphraseInput: document.getElementById("createPassphraseInput"),
@@ -3415,7 +3423,6 @@ function renderFeed() {
     hint.className = "chat-empty-hint";
     const isPublicEmpty = !isDmView && state.mode === "public";
     if (isPublicEmpty) {
-      hint.classList.add("brand-intro");
       const logo = document.createElement("img");
       logo.src = "/favicon.svg";
       logo.alt = "WifiChat logo";
@@ -3438,7 +3445,7 @@ function renderFeed() {
     p.textContent = isDmView
       ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
       : state.mode === "public"
-      ? "Free online clipboard, file sharing & chat on the same Wi-Fi — no login or app needed."
+      ? "Same-Wi-Fi clipboard & chat"
       : `Everything shared in this room is end-to-end encrypted with your ${
           state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
         }.${
@@ -3452,27 +3459,6 @@ function renderFeed() {
         }`;
     hint.appendChild(heading);
     hint.appendChild(p);
-    if (isPublicEmpty) {
-      const pills = document.createElement("ul");
-      pills.className = "brand-feature-pills";
-      pills.setAttribute("aria-label", "Features");
-      for (const label of [
-        "Phone ↔ PC",
-        "Files up to 200 MB",
-        "Encrypted rooms",
-        "Auto-deleting",
-      ]) {
-        const li = document.createElement("li");
-        li.textContent = label;
-        pills.appendChild(li);
-      }
-      hint.appendChild(pills);
-      const sub = document.createElement("p");
-      sub.className = "brand-subnote";
-      sub.textContent =
-        "Share text, links, screenshots, photos, and videos across devices, or open temporary private rooms and 1-on-1 DMs.";
-      hint.appendChild(sub);
-    }
     els.chatFeed.appendChild(hint);
     state.unreadBelowCount = 0;
     state.keepPinnedToBottom = true;
@@ -4585,6 +4571,16 @@ function getCreateDropdownPairs() {
       menu: ttlConfigs.message.menu,
       btn: ttlConfigs.message.btn,
     },
+    {
+      container: els.createShowTimersDropdown,
+      menu: els.showTimersMenu,
+      btn: els.showTimersDropdownBtn,
+    },
+    {
+      container: els.createKeyModeDropdown,
+      menu: els.keyModeMenu,
+      btn: els.keyModeDropdownBtn,
+    },
   ];
 }
 
@@ -4717,6 +4713,17 @@ function setCreateTtlChoice(kind, choice) {
   repositionActivePopover();
 }
 
+function setAdvancedOptionsOpen(open) {
+  if (!els.advancedOptionsBtn || !els.advancedOptionsPanel) return;
+  const shouldOpen = Boolean(open);
+  if (!shouldOpen) {
+    closeCreateDropdowns();
+  }
+  els.advancedOptionsBtn.setAttribute("aria-expanded", String(shouldOpen));
+  els.advancedOptionsPanel.classList.toggle("hidden", !shouldOpen);
+  repositionActivePopover();
+}
+
 function resolveCreateTtlMinutes(kind, maxMinutes = 300) {
   const cfg = getCreateTtlConfigs()[kind];
   const choice = state[cfg.stateKey];
@@ -4731,6 +4738,7 @@ function resolveCreateTtlMinutes(kind, maxMinutes = 300) {
         ? `Message auto-delete must be 1 to ${maxMinutes} minutes (cannot exceed room timer).`
         : `Custom ${cfg.errorNoun} must be 1 to ${maxMinutes} minutes (max 5 hr).`;
     els.createRoomError.classList.remove("hidden");
+    setAdvancedOptionsOpen(true);
     cfg.customInput?.focus();
     return null;
   }
@@ -4740,8 +4748,13 @@ function resolveCreateTtlMinutes(kind, maxMinutes = 300) {
 function setCreateShowTimers(show) {
   const clean = Boolean(show);
   state.createShowTimers = clean;
-  els.createShowTimersRow?.querySelectorAll("[data-show-timers]").forEach((btn) => {
-    btn.classList.toggle("active", (btn.dataset.showTimers === "true") === clean);
+  if (els.showTimersLabel) {
+    els.showTimersLabel.textContent = clean ? "Everyone" : "Admin only";
+  }
+  els.showTimersMenu?.querySelectorAll("[data-show-timers]").forEach((btn) => {
+    const active = (btn.dataset.showTimers === "true") === clean;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
   });
   els.createRoomError.classList.add("hidden");
 }
@@ -4749,8 +4762,13 @@ function setCreateShowTimers(show) {
 function setCreateKeyMode(mode) {
   const cleanMode = mode === "passphrase" ? "passphrase" : "pin4";
   state.createKeyMode = cleanMode;
-  els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.keyMode === cleanMode);
+  if (els.keyModeLabel) {
+    els.keyModeLabel.textContent = cleanMode === "passphrase" ? "Passphrase (6+)" : "4-Char Key";
+  }
+  els.keyModeMenu?.querySelectorAll("[data-key-mode]").forEach((btn) => {
+    const active = btn.dataset.keyMode === cleanMode;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
   });
   els.createPinRow.classList.toggle("hidden", cleanMode === "passphrase");
   els.createPassphraseWrap.classList.toggle("hidden", cleanMode !== "passphrase");
@@ -4781,6 +4799,7 @@ function openCreateRoomModal() {
   setCreateTtlChoice("idle", "15");
   setCreateTtlChoice("message", "15");
   setCreateShowTimers(false);
+  setAdvancedOptionsOpen(false);
   setCreateKeyMode("pin4");
   setRoomsView("create");
   setTimeout(() => els.newRoomNameInput.focus(), 40);
@@ -4809,6 +4828,7 @@ async function handleCreateRoom() {
   const messageTtlMinutes = resolveCreateTtlMinutes("message", idleTtlMinutes);
   if (messageTtlMinutes === null) return;
   if (messageTtlMinutes > idleTtlMinutes) {
+    setAdvancedOptionsOpen(true);
     els.createRoomError.textContent = `Message auto-delete cannot exceed room idle timer (${formatIdleTtlLabel(
       idleTtlMinutes * 60000
     )}).`;
@@ -5540,21 +5560,38 @@ for (const [kind, cfg] of Object.entries(getCreateTtlConfigs())) {
     }
   });
 }
-els.createShowTimersRow?.querySelectorAll("[data-show-timers]").forEach((btn) => {
+els.showTimersDropdownBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleCreateDropdown(els.showTimersMenu, els.showTimersDropdownBtn);
+});
+els.showTimersMenu?.querySelectorAll("[data-show-timers]").forEach((btn) => {
   btn.addEventListener("click", () => {
     setCreateShowTimers(btn.dataset.showTimers === "true");
+    closeCreateDropdowns();
+    els.showTimersDropdownBtn?.focus();
   });
 });
-els.createKeyModeRow.querySelectorAll("[data-key-mode]").forEach((btn) => {
+els.keyModeDropdownBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleCreateDropdown(els.keyModeMenu, els.keyModeDropdownBtn);
+});
+els.keyModeMenu?.querySelectorAll("[data-key-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     setCreateKeyMode(btn.dataset.keyMode);
+    closeCreateDropdowns();
     if (btn.dataset.keyMode === "passphrase") {
       els.createPassphraseInput.focus();
+    } else {
+      els.keyModeDropdownBtn?.focus();
     }
   });
 });
 els.createPassphraseInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleCreateRoom();
+});
+els.advancedOptionsBtn?.addEventListener("click", () => {
+  const isClosed = els.advancedOptionsPanel?.classList.contains("hidden");
+  setAdvancedOptionsOpen(Boolean(isClosed));
 });
 document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
   btn.addEventListener("mousedown", (e) => {

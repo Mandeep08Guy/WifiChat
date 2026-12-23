@@ -9,20 +9,21 @@
   <meta name="application-name" content="WifiChat" />
   <meta name="apple-mobile-web-app-title" content="WifiChat" />
   <meta name="theme-color" content="#0f766e" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
   <meta name="description"
-    content="Share text, links, screenshots, and files up to 200 MB between phone and PC on the same Wi-Fi — free online clipboard, no login, temporary private chat rooms &amp; DMs." />
+    content="Free online clipboard, local Wi-Fi chat &amp; file sharing between phone, laptop, and PC — no login or app. Copy-paste links, screenshots &amp; 200 MB files, plus encrypted auto-deleting rooms." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://wifichat.pages.dev/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="WifiChat" />
   <meta property="og:title" content="WifiChat — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat" />
   <meta property="og:description"
-    content="Free browser-based online clipboard and local Wi-Fi chat with no login or app. Send text, photos, and files up to 200 MB between phone and PC, or use encrypted temporary rooms." />
+    content="Free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing (no login or app). Send text, screenshots, videos, and files up to 200 MB between phone, laptop, and PC, or open temporary encrypted rooms." />
   <meta property="og:url" content="https://wifichat.pages.dev/" />
   <meta property="og:image" content="https://wifichat.pages.dev/icon-512.png" />
   <meta property="og:image:width" content="512" />
@@ -31,9 +32,9 @@
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="WifiChat — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat" />
   <meta name="twitter:description"
-    content="Free browser-based online clipboard and local Wi-Fi chat with no login or app. Send text, photos, and files up to 200 MB between phone and PC, or use encrypted temporary rooms." />
+    content="Free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing (no login or app). Send text, screenshots, videos, and files up to 200 MB between phone, laptop, and PC, or open temporary encrypted rooms." />
   <meta name="twitter:image" content="https://wifichat.pages.dev/icon-512.png" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"WifiChat","alternateName":["wifichat.pages.dev","Wifi Chat"],"url":"https://wifichat.pages.dev/"},{"@type":"WebApplication","name":"WifiChat","alternateName":["Wifi Chat","Same-Wi-Fi Clipboard"],"url":"https://wifichat.pages.dev/","applicationCategory":"CommunicationApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://wifichat.pages.dev/icon-512.png","description":"Free browser-based online clipboard, local Wi-Fi chat, and file sharing between phone and PC with no login or app required. Supports files up to 200 MB, temporary encrypted private rooms, 1-on-1 DMs, and auto-deleting messages.","featureList":["Same-Wi-Fi public chat and shared online clipboard","No sign-up, no login, and no app install required","Send text, links, screenshots, photos, videos, and files up to 200 MB","Transfer files and clipboard snippets between phone, tablet, and PC","Temporary end-to-end encrypted private chat rooms and 1-on-1 DMs","Built-in image markup, crop, rotate, and video trim editor","Auto-deleting messages and rooms for privacy","Mentions including @all and message replies"]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"WifiChat","alternateName":["wifichat.pages.dev","Wifi Chat","Wi-Fi Chat"],"url":"https://wifichat.pages.dev/"},{"@type":"WebApplication","name":"WifiChat","alternateName":["Wifi Chat","Same-Wi-Fi Clipboard","Local Wi-Fi Chat"],"url":"https://wifichat.pages.dev/","applicationCategory":"CommunicationApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://wifichat.pages.dev/icon-512.png","description":"Free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing between phone, tablet, laptop, and PC with no login, no sign-up, and no app install. Supports copy-paste snippets, links, screenshots, photos, videos, and large files up to 200 MB, plus temporary encrypted private rooms, 1-on-1 DMs, and auto-deleting messages.","featureList":["Same-Wi-Fi public chat and shared online clipboard","Copy paste text, links, and screenshots between phone, laptop, tablet, and PC","No sign-up, no login, no registration, and no app install required","Send photos, videos, documents, and large files up to 200 MB over Wi-Fi","Cross-device file transfer and clipboard sync on Android, iOS, Windows, macOS, and Linux","Temporary anonymous encrypted private chat rooms with code or passphrase","End-to-end encrypted 1-on-1 direct messages (DMs)","Auto-deleting messages and expiring rooms for privacy","Built-in image crop, rotate, flip, markup, and video trim editor","Replies, @mentions including @all, undo actions, and pause or resume uploads","Light, dark, and system themes with multiple paper palettes"]}]}</script>
   <script src="/theme-init.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -129,18 +130,10 @@
 
     <!-- Main Chat Feed -->
     <main id="chatFeed" class="chat-feed" aria-live="polite">
-      <div class="chat-empty-hint brand-intro">
+      <div class="chat-empty-hint">
         <img src="/favicon.svg" alt="WifiChat logo" class="brand-logo-mark" width="56" height="56" />
         <h1>WifiChat</h1>
-        <p>Free online clipboard, file sharing &amp; chat on the same Wi-Fi — no login or app needed.</p>
-        <ul class="brand-feature-pills" aria-label="Features">
-          <li>Phone ↔ PC</li>
-          <li>Files up to 200 MB</li>
-          <li>Encrypted rooms</li>
-          <li>Auto-deleting</li>
-        </ul>
-        <p class="brand-subnote">Share text, links, screenshots, photos, and videos across devices, or open temporary
-          private rooms and 1-on-1 DMs.</p>
+        <p>Same-Wi-Fi clipboard &amp; chat</p>
       </div>
     </main>
 
@@ -393,135 +386,189 @@
         </div>
       </div>
 
-      <div class="ttl-fields-row">
-        <div class="field-group">
-          <span class="field-label">Auto-delete when idle</span>
-          <div class="hand-dropdown" id="createIdleTtlDropdown">
-            <button type="button" id="idleTtlDropdownBtn" class="hand-input hand-dropdown-trigger"
+      <div class="field-group advanced-options-group">
+        <button type="button" id="advancedOptionsBtn" class="hand-input hand-dropdown-trigger advanced-options-trigger"
+          aria-expanded="false" aria-controls="advancedOptionsPanel">
+          <span>Advanced options</span>
+          <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+
+        <div id="advancedOptionsPanel" class="advanced-options-panel hidden">
+          <div class="ttl-fields-row">
+            <div class="field-group">
+              <span class="field-label">Auto-delete room when idle</span>
+              <div class="hand-dropdown" id="createIdleTtlDropdown">
+                <button type="button" id="idleTtlDropdownBtn" class="hand-input hand-dropdown-trigger"
+                  aria-haspopup="listbox" aria-expanded="false">
+                  <span id="idleTtlLabel">15 min</span>
+                  <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+                <div id="idleTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox"
+                  aria-label="Room auto-delete timer">
+                  <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+                    data-ttl-choice="15">
+                    <span class="hand-option-title">15 min</span>
+                    <span class="hand-option-sub">Default</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                    data-ttl-choice="30">
+                    <span class="hand-option-title">30 min</span>
+                    <span class="hand-option-sub">Short session</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                    data-ttl-choice="60">
+                    <span class="hand-option-title">1 hr</span>
+                    <span class="hand-option-sub">60 minutes</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                    data-ttl-choice="120">
+                    <span class="hand-option-title">2 hr</span>
+                    <span class="hand-option-sub">120 minutes</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                    data-ttl-choice="300">
+                    <span class="hand-option-title">5 hr</span>
+                    <span class="hand-option-sub">Max 5 hours</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                    data-ttl-choice="custom">
+                    <span class="hand-option-title">Custom</span>
+                    <span class="hand-option-sub">Under 5 hr (min)</span>
+                  </button>
+                </div>
+              </div>
+              <div id="customIdleTtlWrap" class="custom-ttl-wrap hidden">
+                <div class="custom-ttl-input-box">
+                  <input id="customIdleTtlInput" class="custom-ttl-input" type="number" inputmode="numeric" min="1"
+                    max="300" step="1" placeholder="Minutes (1–300)"
+                    aria-label="Custom room auto-delete minutes (under 5 hours)" />
+                  <span class="custom-ttl-unit">min</span>
+                </div>
+                <span class="custom-ttl-hint">1 to 300 min (5 hr max)</span>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Auto-delete messages</span>
+              <div class="hand-dropdown" id="createMsgTtlDropdown">
+                <button type="button" id="msgTtlDropdownBtn" class="hand-input hand-dropdown-trigger"
+                  aria-haspopup="listbox" aria-expanded="false">
+                  <span id="msgTtlLabel">15 min</span>
+                  <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+                <div id="msgTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox"
+                  aria-label="Message auto-delete timer">
+                  <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+                    data-msg-ttl-choice="15">
+                    <span class="hand-option-title">15 min</span>
+                    <span class="hand-option-sub">15 minutes</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                    data-msg-ttl-choice="30" disabled>
+                    <span class="hand-option-title">30 min</span>
+                    <span class="hand-option-sub">30 minutes</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                    data-msg-ttl-choice="60" disabled>
+                    <span class="hand-option-title">1 hr</span>
+                    <span class="hand-option-sub">60 minutes</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                    data-msg-ttl-choice="120" disabled>
+                    <span class="hand-option-title">2 hr</span>
+                    <span class="hand-option-sub">120 minutes</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
+                    data-msg-ttl-choice="300" disabled>
+                    <span class="hand-option-title">5 hr</span>
+                    <span class="hand-option-sub">Max 5 hours</span>
+                  </button>
+                  <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                    data-msg-ttl-choice="custom">
+                    <span class="hand-option-title">Custom</span>
+                    <span id="customMsgTtlOptionSub" class="hand-option-sub">1 to 15 min</span>
+                  </button>
+                </div>
+              </div>
+              <div id="customMsgTtlWrap" class="custom-ttl-wrap hidden">
+                <div class="custom-ttl-input-box">
+                  <input id="customMsgTtlInput" class="custom-ttl-input" type="number" inputmode="numeric" min="1"
+                    max="15" step="1" placeholder="Minutes (1–15)"
+                    aria-label="Custom message auto-delete minutes (up to room idle limit)" />
+                  <span class="custom-ttl-unit">min</span>
+                </div>
+                <span id="customMsgTtlHint" class="custom-ttl-hint">1 to 15 min (room max)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Show timers to members</span>
+            <div class="hand-dropdown" id="createShowTimersDropdown">
+              <button type="button" id="showTimersDropdownBtn" class="hand-input hand-dropdown-trigger"
+                aria-haspopup="listbox" aria-expanded="false">
+                <span id="showTimersLabel">Admin only</span>
+                <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              <div id="showTimersMenu" class="hand-dropdown-menu hidden" role="listbox"
+                aria-label="Show timers to members">
+                <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+                  data-show-timers="false">
+                  <span class="hand-option-title">Admin only</span>
+                  <span class="hand-option-sub">Only you can see timers</span>
+                </button>
+                <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                  data-show-timers="true">
+                  <span class="hand-option-title">Everyone</span>
+                  <span class="hand-option-sub">Visible to all members</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label-row">
+          <span class="field-label">Room protection</span>
+          <div class="hand-dropdown" id="createKeyModeDropdown">
+            <button type="button" id="keyModeDropdownBtn" class="hand-input hand-dropdown-trigger compact-select-trigger"
               aria-haspopup="listbox" aria-expanded="false">
-              <span id="idleTtlLabel">15 min</span>
+              <span id="keyModeLabel">4-Char Key</span>
               <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
                 aria-hidden="true">
                 <polyline points="6 9 12 15 18 9" />
               </svg>
             </button>
-            <div id="idleTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox"
-              aria-label="Room auto-delete timer">
+            <div id="keyModeMenu" class="hand-dropdown-menu hidden" role="listbox" aria-label="Room protection mode">
               <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
-                data-ttl-choice="15">
-                <span class="hand-option-title">15 min</span>
-                <span class="hand-option-sub">Default</span>
+                data-key-mode="pin4">
+                <span class="hand-option-title">4-Char Key</span>
+                <span class="hand-option-sub">Quick 4-character code</span>
               </button>
               <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                data-ttl-choice="30">
-                <span class="hand-option-title">30 min</span>
-                <span class="hand-option-sub">Short session</span>
-              </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                data-ttl-choice="60">
-                <span class="hand-option-title">1 hr</span>
-                <span class="hand-option-sub">60 minutes</span>
-              </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                data-ttl-choice="120">
-                <span class="hand-option-title">2 hr</span>
-                <span class="hand-option-sub">120 minutes</span>
-              </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                data-ttl-choice="300">
-                <span class="hand-option-title">5 hr</span>
-                <span class="hand-option-sub">Max 5 hours</span>
-              </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                data-ttl-choice="custom">
-                <span class="hand-option-title">Custom</span>
-                <span class="hand-option-sub">Under 5 hr (min)</span>
+                data-key-mode="passphrase">
+                <span class="hand-option-title">Passphrase (6+)</span>
+                <span class="hand-option-sub">Stronger custom phrase</span>
               </button>
             </div>
           </div>
-          <div id="customIdleTtlWrap" class="custom-ttl-wrap hidden">
-            <div class="custom-ttl-input-box">
-              <input id="customIdleTtlInput" class="custom-ttl-input" type="number" inputmode="numeric" min="1"
-                max="300" step="1" placeholder="Minutes (1–300)"
-                aria-label="Custom room auto-delete minutes (under 5 hours)" />
-              <span class="custom-ttl-unit">min</span>
-            </div>
-            <span class="custom-ttl-hint">1 to 300 min (5 hr max)</span>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <span class="field-label">Auto-delete messages</span>
-          <div class="hand-dropdown" id="createMsgTtlDropdown">
-            <button type="button" id="msgTtlDropdownBtn" class="hand-input hand-dropdown-trigger"
-              aria-haspopup="listbox" aria-expanded="false">
-              <span id="msgTtlLabel">15 min</span>
-              <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
-                aria-hidden="true">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </button>
-            <div id="msgTtlMenu" class="hand-dropdown-menu ttl-grid-menu hidden" role="listbox"
-              aria-label="Message auto-delete timer">
-              <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
-                data-msg-ttl-choice="15">
-                <span class="hand-option-title">15 min</span>
-                <span class="hand-option-sub">15 minutes</span>
-              </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
-                data-msg-ttl-choice="30" disabled>
-                <span class="hand-option-title">30 min</span>
-                <span class="hand-option-sub">30 minutes</span>
-              </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
-                data-msg-ttl-choice="60" disabled>
-                <span class="hand-option-title">1 hr</span>
-                <span class="hand-option-sub">60 minutes</span>
-              </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
-                data-msg-ttl-choice="120" disabled>
-                <span class="hand-option-title">2 hr</span>
-                <span class="hand-option-sub">120 minutes</span>
-              </button>
-              <button type="button" class="hand-dropdown-option hidden" role="option" aria-selected="false"
-                data-msg-ttl-choice="300" disabled>
-                <span class="hand-option-title">5 hr</span>
-                <span class="hand-option-sub">Max 5 hours</span>
-              </button>
-              <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                data-msg-ttl-choice="custom">
-                <span class="hand-option-title">Custom</span>
-                <span id="customMsgTtlOptionSub" class="hand-option-sub">1 to 15 min</span>
-              </button>
-            </div>
-          </div>
-          <div id="customMsgTtlWrap" class="custom-ttl-wrap hidden">
-            <div class="custom-ttl-input-box">
-              <input id="customMsgTtlInput" class="custom-ttl-input" type="number" inputmode="numeric" min="1" max="15"
-                step="1" placeholder="Minutes (1–15)"
-                aria-label="Custom message auto-delete minutes (up to room idle limit)" />
-              <span class="custom-ttl-unit">min</span>
-            </div>
-            <span id="customMsgTtlHint" class="custom-ttl-hint">1 to 15 min (room max)</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="field-group">
-        <span class="field-label">Show timers to members</span>
-        <div class="seg-row two-col key-mode-switch" id="createShowTimersRow">
-          <button type="button" class="seg-btn active" data-show-timers="false">Admin only</button>
-          <button type="button" class="seg-btn" data-show-timers="true">Everyone</button>
-        </div>
-      </div>
-
-      <div class="field-group">
-        <span class="field-label">Room protection</span>
-        <div class="seg-row two-col key-mode-switch" id="createKeyModeRow">
-          <button type="button" class="seg-btn active" data-key-mode="pin4">4-Char Key</button>
-          <button type="button" class="seg-btn" data-key-mode="passphrase">Passphrase (6+)</button>
         </div>
         <div class="pin-box-row" id="createPinRow">
           <input class="pin-box" type="password" inputmode="text" maxlength="1" aria-label="New key char 1"
@@ -699,8 +746,9 @@
       <div class="info-guide-list">
         <section class="info-guide-card">
           <h3>Public (Same-Wi-Fi Feed)</h3>
-          <p>Devices on the same network automatically land here with no sign-in — drop links, text, photos, or files
-            across your devices instantly. Avoid posting secrets here on shared Wi-Fi or mobile data.</p>
+          <p>Phones, tablets, laptops, and PCs on the same Wi-Fi automatically land here with no sign-in, no login, and
+            no app install — copy-paste text, links, screenshots, photos, videos, or documents instantly across devices
+            (Android, iOS, Windows, macOS, and Linux). Avoid posting secrets here on shared Wi-Fi or mobile data.</p>
         </section>
 
         <section class="info-guide-card">
