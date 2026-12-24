@@ -1506,6 +1506,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .composer-pill {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -1517,6 +1518,51 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   box-shadow: var(--neu-pressed);
   padding: 6px 8px 6px 10px;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.attach-menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  min-width: 162px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 160;
+}
+
+.attach-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-title);
+  font-family: var(--font-hand);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.attach-menu-item svg {
+  color: var(--emerald-500);
+  flex-shrink: 0;
+}
+
+.attach-menu-item:hover,
+.attach-menu-item:focus-visible {
+  background: color-mix(in srgb, var(--emerald-500) 14%, transparent);
+  outline: none;
 }
 
 .composer-pill:focus-within {

@@ -16,6 +16,7 @@ import {
   generateSaltHex,
   getOrCreateEcdhIdentity,
 } from "/crypto.js";
+import { buildZipBlob, estimateZipSize } from "/zip.js";
 
 const COPY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
@@ -261,8 +262,14 @@ const els = {
   uploadProgressFill: document.getElementById("uploadProgressFill"),
   uploadPauseBtn: document.getElementById("uploadPauseBtn"),
   uploadCancelBtn: document.getElementById("uploadCancelBtn"),
+  mediaUploadInput: document.getElementById("mediaUploadInput"),
   fileUploadInput: document.getElementById("fileUploadInput"),
+  folderUploadInput: document.getElementById("folderUploadInput"),
   attachFileBtn: document.getElementById("attachFileBtn"),
+  attachMenu: document.getElementById("attachMenu"),
+  attachGalleryOpt: document.getElementById("attachGalleryOpt"),
+  attachFilesOpt: document.getElementById("attachFilesOpt"),
+  attachFolderOpt: document.getElementById("attachFolderOpt"),
   pasteClipboardBtn: document.getElementById("pasteClipboardBtn"),
   composerPill: document.getElementById("composerPill"),
   replyBar: document.getElementById("replyBar"),
@@ -654,8 +661,14 @@ function syncPopoverBackdrop() {
   els.popoverBackdrop.classList.toggle("hidden", !anyOpen);
 }
 
+function closeAttachMenu() {
+  els.attachMenu?.classList.add("hidden");
+  els.attachFileBtn?.setAttribute("aria-expanded", "false");
+}
+
 function closeAllPopovers(exceptPanel = null) {
   closeMsgActionMenu();
+  closeAttachMenu();
   if (exceptPanel !== els.themeDrawer) {
     els.themeDrawer.classList.add("hidden");
   }
@@ -724,7 +737,9 @@ async function flushPendingSend() {
   const pending = state.pendingSend;
   state.pendingSend = null;
   if (!pending) return;
-  if (pending.rawFile) {
+  if (pending.rawBatch) {
+    await handleIncomingBatch(pending.rawBatch.entries, pending.rawBatch);
+  } else if (pending.rawFile) {
     await sendFileOrImage(pending.rawFile);
   } else {
     await dispatchMessage(pending);
@@ -3912,18 +3927,18 @@ async function sendFileOrImage(file, skipEditor = false) {
 
   if (file.size > MAX_FILE_BYTES) {
     showToast("File exceeds the 200 MB limit.");
-    return;
+    return false;
   }
 
   if (!state.profile) {
     state.pendingSend = { rawFile: file };
     openProfileModal();
-    return;
+    return false;
   }
 
   if (file.size === 0) {
     showToast("Cannot upload an empty file.");
-    return;
+    return false;
   }
 
   const targetDmPeer = state.dmPeer;
@@ -3941,11 +3956,11 @@ async function sendFileOrImage(file, skipEditor = false) {
           file,
           mode: isSupportedVideo ? "video" : "image",
         });
-        if (!edited || !edited.file) return;
+        if (!edited || !edited.file) return false;
         file = edited.file;
         if (file.size > MAX_FILE_BYTES) {
           showToast("Edited file exceeds the 200 MB limit.");
-          return;
+          return false;
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Sending original file…");
@@ -3960,7 +3975,7 @@ async function sendFileOrImage(file, skipEditor = false) {
     try {
       const imageData = await compressImageFile(file);
       await dispatchMessage({ kind: "image", imageData, replyTo: pendingReply }, false, targetDmPeer);
-      return;
+      return true;
     } catch {
       // Fall through to chunked file upload if compression skipped
     }
@@ -3968,7 +3983,7 @@ async function sendFileOrImage(file, skipEditor = false) {
 
   if (state.isUploading) {
     showToast("Wait for the current upload to finish.");
-    return;
+    return false;
   }
 
   state.isUploading = true;
@@ -4106,6 +4121,7 @@ async function sendFileOrImage(file, skipEditor = false) {
       false,
       targetDmPeer
     );
+    return true;
   } catch (err) {
     if (ctrl.cancelled || (err instanceof Error && err.message === "UPLOAD_CANCELLED")) {
       if (ctrl.fileId) {
@@ -4129,10 +4145,161 @@ async function sendFileOrImage(file, skipEditor = false) {
     } else {
       showToast(err instanceof Error ? err.message : "File upload failed.");
     }
+    return false;
   } finally {
     state.isUploading = false;
     state.uploadCtrl = null;
     setUploadProgress(false);
+  }
+}
+
+function isPreviewableMediaFile(file) {
+  return (
+    /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file?.type || "") ||
+    Boolean(file?.type && file.type.startsWith("video/"))
+  );
+}
+
+function makeCleanZipName(baseName) {
+  const cleaned = String(baseName || "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_")
+    .replace(/^\.+|\.+$/g, "")
+    .trim()
+    .slice(0, 64);
+  return `${cleaned || "WifiChat-Batch"}.zip`;
+}
+
+async function readDirectoryEntriesRecursive(dirEntry, prefix = "") {
+  const collected = [];
+  const reader = dirEntry.createReader();
+  while (true) {
+    const batch = await new Promise((resolve, reject) => {
+      reader.readEntries(resolve, reject);
+    });
+    if (!batch || batch.length === 0) break;
+    for (const child of batch) {
+      if (child.isFile) {
+        const file = await new Promise((resolve, reject) => {
+          child.file(resolve, reject);
+        });
+        collected.push({ file, path: `${prefix}${child.name}` });
+      } else if (child.isDirectory) {
+        const nested = await readDirectoryEntriesRecursive(child, `${prefix}${child.name}/`);
+        collected.push(...nested);
+      }
+    }
+  }
+  return collected;
+}
+
+async function extractDroppedBatch(dataTransfer) {
+  const items = dataTransfer?.items ? Array.from(dataTransfer.items) : [];
+  const entryList = items
+    .map((item) => (typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null))
+    .filter(Boolean);
+
+  if (entryList.length === 0) {
+    const files = Array.from(dataTransfer?.files || []);
+    return {
+      entries: files.map((file) => ({ file, path: file.webkitRelativePath || file.name })),
+      isFolder: false,
+      folderName: "",
+    };
+  }
+
+  let hasFolder = false;
+  let folderName = "";
+  const entries = [];
+  for (const entry of entryList) {
+    if (entry.isDirectory) {
+      hasFolder = true;
+      folderName = entryList.length === 1 ? entry.name : "";
+      const nested = await readDirectoryEntriesRecursive(entry, `${entry.name}/`);
+      entries.push(...nested);
+    } else if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => {
+        entry.file(resolve, reject);
+      });
+      entries.push({ file, path: entry.name });
+    }
+  }
+  return { entries, isFolder: hasFolder, folderName };
+}
+
+async function handleIncomingBatch(entries, options = {}) {
+  const { isFolder = false, folderName = "" } = options;
+  const list = Array.isArray(entries) ? entries.filter((e) => e && e.file) : [];
+  if (list.length === 0) {
+    showToast(isFolder ? "That folder is empty." : "No files selected.");
+    return;
+  }
+
+  if (state.isUploading) {
+    showToast("Wait for the current upload to finish.");
+    return;
+  }
+
+  if (!state.profile) {
+    state.pendingSend = { rawBatch: { entries: list, isFolder, folderName } };
+    openProfileModal();
+    return;
+  }
+
+  if (!isFolder && list.length === 1) {
+    await sendFileOrImage(list[0].file);
+    return;
+  }
+
+  const allMedia = !isFolder && list.every(({ file }) => isPreviewableMediaFile(file));
+  if (allMedia && list.length <= 5) {
+    const oversized = list.find(({ file }) => file.size > MAX_FILE_BYTES);
+    if (oversized) {
+      showToast(`${oversized.file.name} exceeds the 200 MB limit.`);
+      return;
+    }
+    for (let idx = 0; idx < list.length; idx += 1) {
+      if (list[idx].file.size === 0) continue;
+      if (list.length > 1) {
+        showToast(`Sending ${idx + 1} of ${list.length}…`);
+      }
+      const ok = await sendFileOrImage(list[idx].file, true);
+      if (!ok) break;
+    }
+    return;
+  }
+
+  const estimatedBytes = estimateZipSize(list);
+  if (estimatedBytes > MAX_FILE_BYTES) {
+    showToast(`Selection is ${formatBytes(estimatedBytes)} — over the 200 MB limit.`);
+    return;
+  }
+
+  const zipName = makeCleanZipName(isFolder && folderName ? folderName : "WifiChat-Batch");
+  let zipFile = null;
+  if (els.uploadPauseBtn) els.uploadPauseBtn.disabled = true;
+  if (els.uploadCancelBtn) els.uploadCancelBtn.disabled = true;
+  try {
+    setUploadProgress(true, `Zipping ${zipName} (${list.length} files)…`, 0);
+    const zipBlob = await buildZipBlob(list, {
+      maxBytes: MAX_FILE_BYTES,
+      onProgress: (done, total) => {
+        const pct = total > 0 ? Math.min(99, Math.round((done / total) * 100)) : 50;
+        setUploadProgress(true, `Zipping ${zipName} (${list.length} files)…`, pct);
+      },
+    });
+    zipFile = new File([zipBlob], zipName, { type: "application/zip" });
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Could not zip selected files.");
+    setUploadProgress(false);
+    return;
+  } finally {
+    if (els.uploadPauseBtn) els.uploadPauseBtn.disabled = false;
+    if (els.uploadCancelBtn) els.uploadCancelBtn.disabled = false;
+    setUploadProgress(false);
+  }
+
+  if (zipFile) {
+    await sendFileOrImage(zipFile, true);
   }
 }
 
@@ -5021,10 +5188,22 @@ document.addEventListener("click", (e) => {
   ) {
     closeMsgActionMenu();
   }
+  if (
+    els.attachMenu &&
+    !els.attachMenu.contains(e.target) &&
+    !els.attachFileBtn?.contains(e.target)
+  ) {
+    closeAttachMenu();
+  }
 });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (els.attachMenu && !els.attachMenu.classList.contains("hidden")) {
+      closeAttachMenu();
+      els.attachFileBtn?.focus();
+      return;
+    }
     if (els.msgActionMenu && !els.msgActionMenu.classList.contains("hidden")) {
       const btn = state.openMenuTriggerEl;
       closeMsgActionMenu();
@@ -5411,19 +5590,71 @@ els.uploadPauseBtn.addEventListener("click", () => {
 els.uploadCancelBtn.addEventListener("click", () => {
   cancelActiveUpload();
 });
-els.attachFileBtn.addEventListener("click", () => els.fileUploadInput.click());
-els.fileUploadInput.addEventListener("change", (e) => {
-  const file = e.target.files?.[0];
+els.attachFileBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const isClosed = els.attachMenu?.classList.contains("hidden");
+  if (isClosed) {
+    closeAllPopovers();
+    els.attachMenu?.classList.remove("hidden");
+    els.attachFileBtn.setAttribute("aria-expanded", "true");
+  } else {
+    closeAttachMenu();
+  }
+});
+els.attachGalleryOpt?.addEventListener("click", () => {
+  closeAttachMenu();
+  els.mediaUploadInput?.click();
+});
+els.attachFilesOpt?.addEventListener("click", () => {
+  closeAttachMenu();
+  els.fileUploadInput?.click();
+});
+els.attachFolderOpt?.addEventListener("click", () => {
+  closeAttachMenu();
+  els.folderUploadInput?.click();
+});
+els.mediaUploadInput?.addEventListener("change", (e) => {
+  const files = Array.from(e.target.files || []);
   e.target.value = "";
-  if (file) sendFileOrImage(file);
+  if (files.length === 0) return;
+  handleIncomingBatch(
+    files.map((file) => ({ file, path: file.name })),
+    { isFolder: false }
+  );
+});
+els.fileUploadInput.addEventListener("change", (e) => {
+  const files = Array.from(e.target.files || []);
+  e.target.value = "";
+  if (files.length === 0) return;
+  handleIncomingBatch(
+    files.map((file) => ({ file, path: file.name })),
+    { isFolder: false }
+  );
+});
+els.folderUploadInput?.addEventListener("change", (e) => {
+  const files = Array.from(e.target.files || []);
+  e.target.value = "";
+  if (files.length === 0) return;
+  const firstRel = files[0].webkitRelativePath || "";
+  const folderName = firstRel.includes("/") ? firstRel.split("/")[0] : "";
+  handleIncomingBatch(
+    files.map((file) => ({ file, path: file.webkitRelativePath || file.name })),
+    { isFolder: true, folderName }
+  );
 });
 
-// Drag & Drop ANY file onto chat feed + smart auto-scroll
+// Drag & Drop files or folders onto chat feed + smart auto-scroll
 els.chatFeed.addEventListener("dragover", (e) => e.preventDefault());
-els.chatFeed.addEventListener("drop", (e) => {
+els.chatFeed.addEventListener("drop", async (e) => {
   e.preventDefault();
-  const file = e.dataTransfer?.files?.[0];
-  if (file) sendFileOrImage(file);
+  try {
+    const batch = await extractDroppedBatch(e.dataTransfer);
+    if (batch.entries.length > 0 || batch.isFolder) {
+      await handleIncomingBatch(batch.entries, batch);
+    }
+  } catch {
+    showToast("Could not read dropped files or folder.");
+  }
 });
 els.chatFeed.addEventListener(
   "scroll",
