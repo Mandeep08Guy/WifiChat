@@ -2,6 +2,7 @@
 node_modules/
 .wrangler/
 pages-gateway/dist/
+pages-gateway/dist-wifzy/
 
 # Local env & secrets
 .env

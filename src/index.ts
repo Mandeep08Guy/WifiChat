@@ -19,7 +19,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   "Content-Security-Policy": [
     "default-src 'self'",
-    "script-src 'self' 'sha256-E7SmQAEr7J+iaYyQqnkKCQVMi/fJW2gsoaRvArkHMxg='",
+    "script-src 'self' 'sha256-IuSShWlLVH9RS+iMzkCxb3BtAbExO6STjjHua+QtMfA='",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob:",

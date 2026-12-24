@@ -2941,7 +2941,7 @@ async function copyImageToClipboard(dataUrl) {
   }
   const link = document.createElement("a");
   link.href = dataUrl;
-  link.download = `wifichat-${Date.now()}.png`;
+  link.download = `wifzy-${Date.now()}.png`;
   link.click();
   return "downloaded";
 }
@@ -3440,7 +3440,7 @@ function renderFeed() {
     if (isPublicEmpty) {
       const logo = document.createElement("img");
       logo.src = "/favicon.svg";
-      logo.alt = "WifiChat logo";
+      logo.alt = "Wifzy logo";
       logo.className = "brand-logo-mark";
       logo.width = 56;
       logo.height = 56;
@@ -3450,7 +3450,7 @@ function renderFeed() {
     heading.textContent = isDmView
       ? state.dmPeer.name
       : state.mode === "public"
-      ? "WifiChat"
+      ? "Wifzy"
       : state.activePrivateRoom?.name || "Private Room";
     const p = document.createElement("p");
     const canSeePrivateTimers = Boolean(
@@ -4166,7 +4166,7 @@ function makeCleanZipName(baseName) {
     .replace(/^\.+|\.+$/g, "")
     .trim()
     .slice(0, 64);
-  return `${cleaned || "WifiChat-Batch"}.zip`;
+  return `${cleaned || "Wifzy-Batch"}.zip`;
 }
 
 async function readDirectoryEntriesRecursive(dirEntry, prefix = "") {
@@ -4274,7 +4274,7 @@ async function handleIncomingBatch(entries, options = {}) {
     return;
   }
 
-  const zipName = makeCleanZipName(isFolder && folderName ? folderName : "WifiChat-Batch");
+  const zipName = makeCleanZipName(isFolder && folderName ? folderName : "Wifzy-Batch");
   let zipFile = null;
   if (els.uploadPauseBtn) els.uploadPauseBtn.disabled = true;
   if (els.uploadCancelBtn) els.uploadCancelBtn.disabled = true;

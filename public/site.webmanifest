@@ -1,6 +1,6 @@
 {
-  "name": "WifiChat",
-  "short_name": "WifiChat",
+  "name": "Wifzy",
+  "short_name": "Wifzy",
   "description": "Free browser-based online clipboard, local Wi-Fi chat, and file sharing up to 200 MB between phone and PC with no login or app. Includes temporary encrypted private rooms and 1-on-1 DMs.",
   "start_url": "/",
   "display": "standalone",

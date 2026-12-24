@@ -1,4 +1,4 @@
-# WifiChat — Same-Wi-Fi Clipboard, E2EE Private Rooms & Personal Chats
+# Wifzy (WifiChat) — Same-Wi-Fi Clipboard, E2EE Private Rooms & Personal Chats
 
 Zero-friction online clipboard and ephemeral real-time chat built on **Cloudflare Workers**, **Durable Objects**, **Cloudflare Pages**, and the **Web Crypto API**.
 
@@ -12,7 +12,8 @@ Both URLs connect to the same Durable Objects backend and share live rooms, mess
 
 | Surface | URL | Role |
 | --- | --- | --- |
-| **Cloudflare Pages Gateway** *(short mobile URL)* | https://wifichat.pages.dev | Serves static assets and forwards `/api/*` + WebSockets over a Service Binding (`env.API`) |
+| **Cloudflare Pages — WifiChat** | https://wifichat.pages.dev | Serves **WifiChat** branding and forwards `/api/*` + WebSockets over `env.API` |
+| **Cloudflare Pages — Wifzy** | https://wifzy.pages.dev | Serves **Wifzy** branding and forwards `/api/*` + WebSockets over `env.API` (same rooms/messages) |
 | **Cloudflare Worker Backend** | https://wifidrop-clipboard.mandeepbandla.workers.dev | Core Worker hosting `ClipboardRoom`, `RoomDirectory`, and `FileStore` Durable Objects |
 
 > **Architecture note:** `wifichat.pages.dev` uses a Cloudflare Service Binding (`services: [{ binding: "API", service: "wifidrop-clipboard" }]` in [`pages-gateway/wrangler.jsonc`](pages-gateway/wrangler.jsonc)) to proxy `/api/*` and WebSocket upgrades directly to `wifidrop-clipboard`.
@@ -54,7 +55,7 @@ Both URLs connect to the same Durable Objects backend and share live rooms, mess
 - **Unsend** removes the sender's messages/files for all participants with a tombstone indicator, the per-message **`⋮`** dropdown consolidates **Reply**, **Select** (multi-select batch delete), **Delete for me** (local-only removal), and **Unsend**, and all messages, DMs, and files expire automatically after **1 hour**.
 
 ### 6. Paper-Ink Neumorphic UI & Built-in Guide
-- Handwritten editorial typography (`Dancing Script`, `Caveat`, `Kalam`, `Satisfy`), soft **Neumorphism** elevation across **7 palettes** (`Paper`, `Matcha`, `Draft`, `Clay`, `Mulberry`, `Sepia`, `E-Ink`) in `Light`, `Dark`, and `System` modes, mobile-responsive layout (`<= 640px`), and an in-app **How WifiChat works** guide (`i` inside the top-left menu).
+- Handwritten editorial typography (`Dancing Script`, `Caveat`, `Kalam`, `Satisfy`), soft **Neumorphism** elevation across **7 palettes** (`Paper`, `Matcha`, `Draft`, `Clay`, `Mulberry`, `Sepia`, `E-Ink`) in `Light`, `Dark`, and `System` modes, mobile-responsive layout (`<= 640px`), and an in-app **How Wifzy works** guide (`i` inside the top-left menu).
 
 ---
 
@@ -106,11 +107,15 @@ npm run dev
 # Deploy core Worker & Durable Objects (wifidrop-clipboard)
 npm run deploy
 
-# Build & deploy Cloudflare Pages gateway (wifichat)
+# Build & deploy Cloudflare Pages gateways (wifichat & wifzy)
 npm run deploy:pages
+npm run deploy:wifzy
+
+# Deploy Worker + both Pages gateways together
+npm run deploy:all
 ```
 
-> Deploy the Worker (`npm run deploy`) before the Pages gateway (`npm run deploy:pages`) whenever `src/*` or shared `public/*` assets change, because `wifichat` forwards API and WebSocket traffic to `wifidrop-clipboard` via `env.API`.
+> Deploy the Worker (`npm run deploy`) before the Pages gateways (`npm run deploy:pages` / `npm run deploy:wifzy`) whenever `src/*` or shared `public/*` assets change, because both `wifichat` and `wifzy` forward API and WebSocket traffic to `wifidrop-clipboard` via `env.API`.
 
 ---
 

@@ -1,4 +1,4 @@
-// Zero-dependency client-side ZIP (STORE, method 0) builder for WifiChat.
+// Zero-dependency client-side ZIP (STORE, method 0) builder for Wifzy.
 // Runs entirely in the browser with no external requests (strict CSP friendly).
 
 const CRC32_TABLE = new Uint32Array(256);

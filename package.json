@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "deploy:pages": "node pages-gateway/build.mjs && wrangler pages deploy dist --cwd pages-gateway --project-name=wifichat --branch=main",
+    "deploy:pages": "node pages-gateway/build.mjs --target=wifichat && wrangler pages deploy dist --cwd pages-gateway --project-name=wifichat --branch=main",
+    "deploy:wifzy": "node pages-gateway/build.mjs --target=wifzy && wrangler pages deploy dist-wifzy --cwd pages-gateway --project-name=wifzy --branch=main",
+    "deploy:all": "npm run deploy && npm run deploy:pages && npm run deploy:wifzy",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
