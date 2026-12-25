@@ -218,10 +218,14 @@ export class ClipboardRoom extends DurableObject<Env> {
   private async refreshNextAlarm(): Promise<void> {
     this.ensureSchema();
     const minMsg = this.ctx.storage.sql
-      .exec<{ next_exp: number | null }>("SELECT MIN(expires_at) AS next_exp FROM messages")
+      .exec<{ next_exp: number | null }>(
+        "SELECT MIN(expires_at) AS next_exp FROM messages WHERE expires_at > 0"
+      )
       .one()?.next_exp;
     const minDm = this.ctx.storage.sql
-      .exec<{ next_exp: number | null }>("SELECT MIN(expires_at) AS next_exp FROM dms")
+      .exec<{ next_exp: number | null }>(
+        "SELECT MIN(expires_at) AS next_exp FROM dms WHERE expires_at > 0"
+      )
       .one()?.next_exp;
     const expiries = [minMsg, minDm].filter(
       (v): v is number => typeof v === "number" && Number.isFinite(v)
@@ -237,10 +241,16 @@ export class ClipboardRoom extends DurableObject<Env> {
     this.ensureSchema();
     const now = Date.now();
     const expiredRows = this.ctx.storage.sql
-      .exec<{ data: string }>("SELECT data FROM messages WHERE expires_at <= ?", now)
+      .exec<{ data: string }>(
+        "SELECT data FROM messages WHERE expires_at > 0 AND expires_at <= ?",
+        now
+      )
       .toArray();
     if (expiredRows.length > 0) {
-      this.ctx.storage.sql.exec("DELETE FROM messages WHERE expires_at <= ?", now);
+      this.ctx.storage.sql.exec(
+        "DELETE FROM messages WHERE expires_at > 0 AND expires_at <= ?",
+        now
+      );
       for (const row of expiredRows) {
         try {
           const parsed = JSON.parse(row.data) as StoredMessage;
@@ -258,7 +268,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.data) as StoredMessage;
-        if (parsed && parsed.expiresAt > now) active.push(parsed);
+        if (parsed && (parsed.expiresAt === 0 || parsed.expiresAt > now)) active.push(parsed);
       } catch {
         // Ignore malformed JSON
       }
@@ -316,10 +326,10 @@ export class ClipboardRoom extends DurableObject<Env> {
     this.ensureSchema();
     const now = Date.now();
     const expiredRows = this.ctx.storage.sql
-      .exec<{ data: string }>("SELECT data FROM dms WHERE expires_at <= ?", now)
+      .exec<{ data: string }>("SELECT data FROM dms WHERE expires_at > 0 AND expires_at <= ?", now)
       .toArray();
     if (expiredRows.length > 0) {
-      this.ctx.storage.sql.exec("DELETE FROM dms WHERE expires_at <= ?", now);
+      this.ctx.storage.sql.exec("DELETE FROM dms WHERE expires_at > 0 AND expires_at <= ?", now);
       for (const row of expiredRows) {
         try {
           const parsed = JSON.parse(row.data) as StoredDM;
@@ -337,7 +347,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.data) as StoredDM;
-        if (parsed && parsed.expiresAt > now) active.push(parsed);
+        if (parsed && (parsed.expiresAt === 0 || parsed.expiresAt > now)) active.push(parsed);
       } catch {
         // Ignore malformed JSON
       }
@@ -499,6 +509,7 @@ export class ClipboardRoom extends DurableObject<Env> {
     const privateRoomId = await this.ctx.storage.get<string>("privateRoomId");
     if (!privateRoomId) return CLIP_TTL_MS;
     const stored = await this.ctx.storage.get<number>("messageTtlMs");
+    if (stored === 0) return 0;
     if (
       typeof stored === "number" &&
       Number.isFinite(stored) &&
@@ -798,13 +809,16 @@ export class ClipboardRoom extends DurableObject<Env> {
     const privateRoomId = request.headers.get("X-Private-Room-Id");
     if (privateRoomId) {
       await this.ctx.storage.put("privateRoomId", privateRoomId);
-      const rawMsgTtl = Number(request.headers.get("X-Private-Message-Ttl-Ms") || "");
+      const rawMsgTtlHeader = request.headers.get("X-Private-Message-Ttl-Ms");
+      const rawMsgTtl =
+        rawMsgTtlHeader !== null && rawMsgTtlHeader !== "" ? Number(rawMsgTtlHeader) : NaN;
       if (
-        Number.isFinite(rawMsgTtl) &&
-        rawMsgTtl >= MIN_CLIP_TTL_MS &&
-        rawMsgTtl <= MAX_CLIP_TTL_MS
+        rawMsgTtl === 0 ||
+        (Number.isFinite(rawMsgTtl) &&
+          rawMsgTtl >= MIN_CLIP_TTL_MS &&
+          rawMsgTtl <= MAX_CLIP_TTL_MS)
       ) {
-        await this.ctx.storage.put("messageTtlMs", Math.round(rawMsgTtl));
+        await this.ctx.storage.put("messageTtlMs", rawMsgTtl === 0 ? 0 : Math.round(rawMsgTtl));
       }
       if (await this.isViewerKicked(viewerId)) {
         return new Response("You were removed from this room by the host.", { status: 403 });
@@ -1009,6 +1023,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           : undefined;
 
       const msgTtlMs = await this.getRoomMessageTtlMs();
+      const msgExpiresAt = msgTtlMs === 0 ? 0 : now + msgTtlMs;
       let msg: StoredMessage;
 
       if (encrypted) {
@@ -1029,7 +1044,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           ownerHash,
           deleted: false,
           createdAt: now,
-          expiresAt: now + msgTtlMs,
+          expiresAt: msgExpiresAt,
         };
       } else {
         const kind = data.kind === "image" ? "image" : data.kind === "file" ? "file" : "text";
@@ -1140,7 +1155,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           ownerHash,
           deleted: false,
           createdAt: now,
-          expiresAt: now + msgTtlMs,
+          expiresAt: msgExpiresAt,
         };
       }
 
@@ -1195,7 +1210,7 @@ export class ClipboardRoom extends DurableObject<Env> {
         ownerHash,
         deleted: false,
         createdAt: now,
-        expiresAt: now + msgTtlMs,
+        expiresAt: msgTtlMs === 0 ? 0 : now + msgTtlMs,
       };
 
       await this.appendDM(dm);

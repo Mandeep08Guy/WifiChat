@@ -17,6 +17,7 @@ import {
   getOrCreateEcdhIdentity,
 } from "/crypto.js";
 import { buildZipBlob, estimateZipSize } from "/zip.js";
+import { syncWifzyWorld } from "/worlds.js";
 
 const COPY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
@@ -169,6 +170,22 @@ function saveDismissedIdSet(clientId, keyPrefix, set) {
   }
 }
 
+function loadHdPreference() {
+  try {
+    return localStorage.getItem("wifidrop_hd_images") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveHdPreference(enabled) {
+  try {
+    localStorage.setItem("wifidrop_hd_images", enabled ? "1" : "0");
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const BASE_DOCUMENT_TITLE = document.title;
 const initialClientId = getOrCreateClientId();
 
@@ -223,6 +240,7 @@ const state = {
   draftMentions: new Map(),
   expandedLongMsgIds: new Set(),
   isSelectMode: false,
+  hdImages: loadHdPreference(),
   selectedMsgIds: new Set(),
   openMenuMsgId: null,
   openMenuTriggerEl: null,
@@ -375,6 +393,19 @@ const els = {
   enablePushNotifsBtn: document.getElementById("enablePushNotifsBtn"),
   notificationsList: document.getElementById("notificationsList"),
   mediaEditorModal: document.getElementById("mediaEditorModal"),
+  zipNameModal: document.getElementById("zipNameModal"),
+  zipNameSubtitle: document.getElementById("zipNameSubtitle"),
+  zipNameInput: document.getElementById("zipNameInput"),
+  closeZipNameModalBtn: document.getElementById("closeZipNameModalBtn"),
+  cancelZipNameBtn: document.getElementById("cancelZipNameBtn"),
+  confirmZipNameBtn: document.getElementById("confirmZipNameBtn"),
+  aiSearchModal: document.getElementById("aiSearchModal"),
+  aiSearchInput: document.getElementById("aiSearchInput"),
+  closeAiSearchModalBtn: document.getElementById("closeAiSearchModalBtn"),
+  cancelAiSearchBtn: document.getElementById("cancelAiSearchBtn"),
+  confirmAiSearchBtn: document.getElementById("confirmAiSearchBtn"),
+  aiSearchHint: document.getElementById("aiSearchHint"),
+  aiEngineBtns: Array.from(document.querySelectorAll("[data-search-engine]")),
 
   // Secret Warning & Lightbox
   secretWarningModal: document.getElementById("secretWarningModal"),
@@ -383,6 +414,7 @@ const els = {
   secretToPrivateBtn: document.getElementById("secretToPrivateBtn"),
   postPublicAnywayBtn: document.getElementById("postPublicAnywayBtn"),
   imageLightbox: document.getElementById("imageLightbox"),
+  downloadLightboxBtn: document.getElementById("downloadLightboxBtn"),
   closeLightboxBtn: document.getElementById("closeLightboxBtn"),
   lightboxImg: document.getElementById("lightboxImg"),
   lightboxVideo: document.getElementById("lightboxVideo"),
@@ -391,6 +423,7 @@ const els = {
 
 const mediaEditor = new MediaEditor({
   modal: document.getElementById("mediaEditorModal"),
+  modalCard: document.querySelector("#mediaEditorModal .editor-modal-card"),
   titleEl: document.getElementById("editorModalTitle"),
   stageEl: document.querySelector("#mediaEditorModal .editor-stage"),
   canvas: document.getElementById("editorCanvas"),
@@ -405,6 +438,16 @@ const mediaEditor = new MediaEditor({
   flipBtn: document.getElementById("editorFlipBtn"),
   undoBtn: document.getElementById("editorUndoBtn"),
   resetBtn: document.getElementById("editorResetBtn"),
+  hdBtn: document.getElementById("editorHdBtn"),
+  onHdChange: (nextHd) => {
+    state.hdImages = Boolean(nextHd);
+    saveHdPreference(state.hdImages);
+    showToast(
+      state.hdImages
+        ? "HD on — sent file keeps full quality"
+        : "HD off — compact preview for small images"
+    );
+  },
   zoomOutBtn: document.getElementById("editorZoomOutBtn"),
   zoomResetBtn: document.getElementById("editorZoomResetBtn"),
   zoomInBtn: document.getElementById("editorZoomInBtn"),
@@ -412,7 +455,10 @@ const mediaEditor = new MediaEditor({
   aspectBtns: Array.from(document.querySelectorAll(".editor-aspect-btn")),
   drawSubbar: document.getElementById("editorDrawSubbar"),
   colorRow: document.getElementById("editorColorRow"),
-  sizeSelect: document.getElementById("editorSizeSelect"),
+  markupColorDot: document.getElementById("editorMarkupColorDot"),
+  brushSlider: document.getElementById("editorBrushSlider"),
+  brushPreview: document.getElementById("editorBrushPreview"),
+  eraserBtn: document.getElementById("editorEraserBtn"),
   videoTrimBar: document.getElementById("editorVideoTrimBar"),
   playPauseBtn: document.getElementById("editorPlayPauseBtn"),
   trimStartInput: document.getElementById("editorTrimStart"),
@@ -500,7 +546,1825 @@ const LEGACY_THEME_MAP = {
   cyberpunk: "plum",
   slate: "mono",
 };
-const VALID_THEMES = new Set(["paper", "matcha", "blueprint", "clay", "plum", "sepia", "mono"]);
+const IS_WIFZY =
+  document.documentElement.getAttribute("data-site") === "wifzy" ||
+  /^wifzy\./i.test(location.hostname || "");
+if (IS_WIFZY) {
+  document.documentElement.setAttribute("data-site", "wifzy");
+}
+const WIFZY_POP_THEMES = ["electric", "citrus", "berry", "lagoon", "candy"];
+const WIFZY_POP_LABELS = {
+  electric: "Aurora",
+  citrus: "Sunset",
+  berry: "Sakura",
+  lagoon: "Lagoon",
+  candy: "Candy",
+  gold: "Gold",
+  forest: "Forest",
+  ocean: "Ocean",
+  space: "Space",
+  ember: "Ember",
+};
+function isWifzySecretUnlocked() {
+  if (!IS_WIFZY) return false;
+  try {
+    return localStorage.getItem("wifidrop_wifzy_secret") === "1";
+  } catch {
+    return false;
+  }
+}
+function isWifzyWorldUnlocked(key) {
+  if (!IS_WIFZY) return false;
+  try {
+    return localStorage.getItem(`wifidrop_wifzy_${key}`) === "1";
+  } catch {
+    return false;
+  }
+}
+const VALID_THEMES = new Set([
+  "paper",
+  "matcha",
+  "blueprint",
+  "clay",
+  "plum",
+  "sepia",
+  "mono",
+  ...(IS_WIFZY ? WIFZY_POP_THEMES : []),
+  ...(isWifzySecretUnlocked() ? ["gold"] : []),
+  ...(isWifzyWorldUnlocked("forest") ? ["forest"] : []),
+  ...(isWifzyWorldUnlocked("ocean") ? ["ocean"] : []),
+  ...(isWifzyWorldUnlocked("space") ? ["space"] : []),
+  ...(isWifzyWorldUnlocked("ember") ? ["ember"] : []),
+]);
+
+function spawnWifzyConfetti(originEl = null, palette = null, count = 40, customOrigin = null) {
+  if (!IS_WIFZY) return;
+  const layer = document.createElement("div");
+  layer.className = "wifzy-confetti-layer";
+  const colors =
+    palette || ["#7c3aed", "#2dd4bf", "#f25c54", "#ff927a", "#ff5da2", "#e879f9", "#38bdf8", "#ffd85e"];
+  const rect = originEl?.getBoundingClientRect?.();
+  const originX = customOrigin
+    ? customOrigin.x
+    : rect
+    ? rect.left + rect.width / 2
+    : window.innerWidth / 2;
+  const originY = customOrigin
+    ? customOrigin.y
+    : rect
+    ? rect.top + rect.height / 2
+    : window.innerHeight * 0.42;
+
+  for (let i = 0; i < count; i += 1) {
+    const bit = document.createElement("span");
+    bit.className = "wifzy-confetti-bit";
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+    const dist = 100 + Math.random() * 210;
+    const dx = Math.round(Math.cos(angle) * dist);
+    const dy = Math.round(Math.sin(angle) * dist - 55);
+    const shape = i % 3;
+    bit.style.setProperty("--bw", shape === 0 ? "13px" : shape === 1 ? "9px" : "10px");
+    bit.style.setProperty("--bh", shape === 0 ? "5px" : shape === 1 ? "9px" : "10px");
+    bit.style.setProperty("--br", shape === 1 ? "50%" : "2px");
+    bit.style.setProperty("--dur", `${(1.1 + Math.random() * 0.45).toFixed(2)}s`);
+    bit.style.setProperty("--x", `${Math.round(originX)}px`);
+    bit.style.setProperty("--y", `${Math.round(originY)}px`);
+    bit.style.setProperty("--dx", `${dx}px`);
+    bit.style.setProperty("--dy", `${dy}px`);
+    bit.style.setProperty("--rot", `${Math.round((Math.random() - 0.5) * 900)}deg`);
+    bit.style.setProperty("--c", colors[i % colors.length]);
+    layer.appendChild(bit);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.remove(), 1650);
+}
+
+function spawnWifzyGoldRain() {
+  if (!IS_WIFZY) return;
+  const layer = document.createElement("div");
+  layer.className = "wifzy-gold-rain";
+  const shades = ["#fff4b8", "#ffd85e", "#f5c542", "#e8b020", "#d19304", "#ffffff"];
+  for (let i = 0; i < 56; i += 1) {
+    const f = document.createElement("span");
+    f.className = "wifzy-gold-flake";
+    const shape = i % 3;
+    f.style.setProperty("--gx", `${Math.round(Math.random() * 100)}%`);
+    f.style.setProperty("--gw", shape === 0 ? "12px" : shape === 1 ? "8px" : "10px");
+    f.style.setProperty("--gh", shape === 0 ? "5px" : shape === 1 ? "8px" : "10px");
+    f.style.setProperty("--gr", shape === 1 ? "50%" : "2px");
+    f.style.setProperty("--gc", shades[i % shades.length]);
+    f.style.setProperty("--gdx", `${Math.round((Math.random() - 0.5) * 140)}px`);
+    f.style.setProperty("--grot", `${Math.round((Math.random() - 0.5) * 960)}deg`);
+    f.style.setProperty("--gd", `${(1.8 + Math.random() * 1.4).toFixed(2)}s`);
+    f.style.setProperty("--gdelay", `${(Math.random() * 0.55).toFixed(2)}s`);
+    layer.appendChild(f);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.remove(), 3900);
+}
+
+function getWifzyThemeCycleList() {
+  return VALID_THEMES.has("gold") ? [...WIFZY_POP_THEMES, "gold"] : [...WIFZY_POP_THEMES];
+}
+
+function launchWifzyPopEasterEgg(originEl = null) {
+  if (!IS_WIFZY) return;
+  const cycle = getWifzyThemeCycleList();
+  const current = normalizeThemeName(document.documentElement.getAttribute("data-theme") || "paper");
+  const curIdx = cycle.indexOf(current);
+  const nextTheme = cycle[(curIdx + 1) % cycle.length];
+  applyAppearance({ theme: nextTheme });
+  if (nextTheme === "gold") {
+    spawnWifzyGoldRain();
+  } else {
+    spawnWifzyConfetti(originEl, null, 40);
+  }
+}
+
+function unlockWifzySecretTheme() {
+  if (!IS_WIFZY) return;
+  VALID_THEMES.add("gold");
+  document.documentElement.setAttribute("data-secret-unlocked", "true");
+  try {
+    localStorage.setItem("wifidrop_wifzy_secret", "1");
+  } catch {
+    // Ignore storage errors
+  }
+  applyAppearance({ theme: "gold" });
+  spawnWifzyGoldRain();
+}
+
+function syncWifzyActiveWorld() {
+  const root = document.documentElement;
+  syncWifzyWorld({
+    isWifzy: IS_WIFZY,
+    theme: root.getAttribute("data-theme") || "paper",
+    mode: root.getAttribute("data-mode") || "dark",
+  });
+}
+
+function unlockWifzyWorldTheme(name, burstPalette, originEl = null) {
+  if (!IS_WIFZY) return;
+  VALID_THEMES.add(name);
+  document.documentElement.setAttribute(`data-${name}-unlocked`, "true");
+  try {
+    localStorage.setItem(`wifidrop_wifzy_${name}`, "1");
+  } catch {
+    // Ignore storage errors
+  }
+  applyAppearance({ theme: name });
+  if (burstPalette?.length) {
+    spawnWifzyConfetti(originEl, burstPalette, 42);
+  }
+}
+
+let wifzyDiscoTimer = null;
+function launchWifzyDisco() {
+  if (!IS_WIFZY || wifzyDiscoTimer) return;
+  const cycle = getWifzyThemeCycleList();
+  const glowMap = {
+    electric: "rgba(124, 58, 237, 0.55)",
+    citrus: "rgba(242, 92, 84, 0.55)",
+    berry: "rgba(236, 72, 153, 0.55)",
+    lagoon: "rgba(20, 184, 166, 0.55)",
+    candy: "rgba(217, 70, 239, 0.55)",
+    gold: "rgba(255, 210, 77, 0.6)",
+    forest: "rgba(56, 184, 90, 0.55)",
+    ocean: "rgba(14, 197, 232, 0.55)",
+    space: "rgba(139, 92, 246, 0.55)",
+    ember: "rgba(255, 118, 42, 0.55)",
+  };
+  const vig = document.createElement("div");
+  vig.className = "wifzy-disco-vignette";
+  document.body.appendChild(vig);
+
+  let step = 0;
+  const tick = () => {
+    const theme = cycle[step % cycle.length];
+    applyAppearance({ theme });
+    vig.style.setProperty("--dc", glowMap[theme] || "rgba(232, 121, 249, 0.5)");
+    const sideX = step % 3 === 0 ? window.innerWidth * 0.15 : step % 3 === 1 ? window.innerWidth * 0.85 : window.innerWidth * 0.5;
+    spawnWifzyConfetti(null, null, 24, { x: sideX, y: window.innerHeight * 0.35 });
+    step += 1;
+    if (step >= 10) {
+      clearInterval(wifzyDiscoTimer);
+      wifzyDiscoTimer = null;
+      vig.remove();
+    }
+  };
+  tick();
+  wifzyDiscoTimer = setInterval(tick, 480);
+}
+
+function launchWifzyBarrelRoll() {
+  if (!IS_WIFZY) return;
+  const shell = document.querySelector(".chat-workspace");
+  if (!shell) return;
+  shell.classList.remove("wifzy-barrel-roll");
+  void shell.offsetWidth;
+  shell.classList.add("wifzy-barrel-roll");
+  setTimeout(() => shell.classList.remove("wifzy-barrel-roll"), 1100);
+}
+
+const WIFZY_MAX_FX_PARTICLES = 300;
+let wifzyFxLayer = null;
+function getWifzyFxLayer() {
+  if (!wifzyFxLayer || !wifzyFxLayer.isConnected) {
+    wifzyFxLayer = document.createElement("div");
+    wifzyFxLayer.className = "wifzy-float-layer";
+    document.body.appendChild(wifzyFxLayer);
+  }
+  return wifzyFxLayer;
+}
+
+function trimWifzyFxOverflow(layer) {
+  while (layer.children.length > WIFZY_MAX_FX_PARTICLES) {
+    layer.firstElementChild?.remove();
+  }
+}
+
+const wifzyScoreState = { bubbles: 0, drops: 0, flowers: 0 };
+const wifzyScoreEnabled = { bubbles: false, drops: false, flowers: false };
+let wifzyScoreDockEl = null;
+
+function createWifzyScoreIconSvg(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("aria-hidden", "true");
+  if (kind === "bubbles") {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "10");
+    c.setAttribute("cy", "10");
+    c.setAttribute("r", "7");
+    c.setAttribute("fill", "rgba(125,211,252,0.22)");
+    c.setAttribute("stroke", "#e879f9");
+    c.setAttribute("stroke-width", "1.6");
+    const gl = document.createElementNS(ns, "ellipse");
+    gl.setAttribute("cx", "7.5");
+    gl.setAttribute("cy", "7.2");
+    gl.setAttribute("rx", "2.1");
+    gl.setAttribute("ry", "1.1");
+    gl.setAttribute("fill", "#fff");
+    gl.setAttribute("transform", "rotate(-32 7.5 7.2)");
+    svg.appendChild(c);
+    svg.appendChild(gl);
+  } else if (kind === "drops") {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", "M10 2.6 C10 2.6 4.4 9 4.4 12.6 a5.6 5.6 0 0 0 11.2 0 C15.6 9 10 2.6 10 2.6 Z");
+    p.setAttribute("fill", "rgba(125,211,252,0.28)");
+    p.setAttribute("stroke", "#7dd3fc");
+    p.setAttribute("stroke-width", "1.4");
+    const gl = document.createElementNS(ns, "ellipse");
+    gl.setAttribute("cx", "8");
+    gl.setAttribute("cy", "11.5");
+    gl.setAttribute("rx", "1.1");
+    gl.setAttribute("ry", "2.1");
+    gl.setAttribute("fill", "rgba(255,255,255,0.85)");
+    gl.setAttribute("transform", "rotate(-18 8 11.5)");
+    svg.appendChild(p);
+    svg.appendChild(gl);
+  } else {
+    for (let i = 0; i < 5; i += 1) {
+      const petal = document.createElementNS(ns, "ellipse");
+      petal.setAttribute("cx", "10");
+      petal.setAttribute("cy", "5.2");
+      petal.setAttribute("rx", "2.7");
+      petal.setAttribute("ry", "4.0");
+      petal.setAttribute("fill", "var(--emerald-400)");
+      petal.setAttribute("transform", `rotate(${i * 72} 10 10)`);
+      svg.appendChild(petal);
+    }
+    const core = document.createElementNS(ns, "circle");
+    core.setAttribute("cx", "10");
+    core.setAttribute("cy", "10");
+    core.setAttribute("r", "2.1");
+    core.setAttribute("fill", "#fff9e6");
+    svg.appendChild(core);
+  }
+  return svg;
+}
+
+function ensureWifzyScoreDock() {
+  if (wifzyScoreDockEl && wifzyScoreDockEl.isConnected) return wifzyScoreDockEl;
+  const dock = document.createElement("div");
+  dock.className = "wifzy-score-dock";
+  dock.setAttribute("aria-hidden", "true");
+  ["bubbles", "drops", "flowers"].forEach((kind) => {
+    const pill = document.createElement("div");
+    pill.className = `wifzy-score-pill is-${kind}`;
+    pill.dataset.kind = kind;
+    pill.appendChild(createWifzyScoreIconSvg(kind));
+    const val = document.createElement("span");
+    val.className = "wifzy-score-val";
+    val.textContent = "0";
+    pill.appendChild(val);
+    dock.appendChild(pill);
+  });
+  document.body.appendChild(dock);
+  wifzyScoreDockEl = dock;
+  return dock;
+}
+
+function syncWifzyScoreDock() {
+  const anyVisible = ["bubbles", "drops", "flowers"].some(
+    (k) => wifzyScoreEnabled[k] || wifzyScoreState[k] > 0
+  );
+  if (!anyVisible) {
+    if (wifzyScoreDockEl) {
+      wifzyScoreDockEl.remove();
+      wifzyScoreDockEl = null;
+    }
+    return;
+  }
+  const dock = ensureWifzyScoreDock();
+  ["bubbles", "drops", "flowers"].forEach((k) => {
+    const pill = dock.querySelector(`.wifzy-score-pill[data-kind="${k}"]`);
+    if (!pill) return;
+    const show = wifzyScoreEnabled[k] || wifzyScoreState[k] > 0;
+    pill.classList.toggle("is-visible", show);
+    const val = pill.querySelector(".wifzy-score-val");
+    if (val) val.textContent = String(wifzyScoreState[k]);
+  });
+}
+
+function showWifzyScorePill(kind) {
+  if (!IS_WIFZY) return;
+  wifzyScoreEnabled[kind] = true;
+  syncWifzyScoreDock();
+}
+
+function bumpWifzyScore(kind) {
+  if (!IS_WIFZY) return;
+  wifzyScoreState[kind] += 1;
+  wifzyScoreEnabled[kind] = true;
+  syncWifzyScoreDock();
+  const pill = wifzyScoreDockEl?.querySelector(`.wifzy-score-pill[data-kind="${kind}"]`);
+  if (pill) {
+    pill.classList.remove("is-bumped");
+    void pill.offsetWidth;
+    pill.classList.add("is-bumped");
+  }
+}
+
+function resetWifzyScore() {
+  wifzyScoreState.bubbles = 0;
+  wifzyScoreState.drops = 0;
+  wifzyScoreState.flowers = 0;
+  wifzyScoreEnabled.bubbles = false;
+  wifzyScoreEnabled.drops = false;
+  wifzyScoreEnabled.flowers = false;
+  syncWifzyScoreDock();
+}
+
+function clearWifzyFxParticle(el, { fromHover = false } = {}) {
+  if (!el || el.dataset.clearing === "1") return;
+  el.dataset.clearing = "1";
+  if (fromHover) {
+    if (el.classList.contains("wifzy-float-bubble")) {
+      bumpWifzyScore("bubbles");
+    } else if (el.classList.contains("wifzy-flower-bit") || el.classList.contains("wifzy-flower-stuck")) {
+      bumpWifzyScore("flowers");
+    }
+  }
+  const cs = getComputedStyle(el);
+  const tf = cs.transform && cs.transform !== "none" ? cs.transform : "translate(-50%, -50%)";
+  el.style.setProperty("--frozen-tf", tf);
+  el.style.opacity = cs.opacity;
+  el.style.animation = "none";
+  el.style.transform = tf;
+  requestAnimationFrame(() => {
+    el.classList.add("is-clearing");
+  });
+  setTimeout(() => {
+    el.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+  }, 260);
+}
+
+function letWifzyParticleFallOut(el, { durationMs = 1100, dx = 0, easing = "cubic-bezier(0.35, 0, 0.85, 0.6)", fade = false } = {}) {
+  if (!el || el.dataset.clearing === "1") return;
+  const r = el.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > window.innerHeight + 40) {
+    el.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+    return;
+  }
+  el.dataset.clearing = "1";
+  const cs = getComputedStyle(el);
+  const tf = cs.transform && cs.transform !== "none" ? cs.transform : "translate(-50%, 0)";
+  const dist = Math.max(200, Math.round(window.innerHeight - r.top + 96));
+  el.style.opacity = cs.opacity;
+  el.style.animation = "none";
+  el.style.setProperty("--frozen-tf", tf);
+  el.style.setProperty("--clear-dx", `${Math.round(dx)}px`);
+  el.style.setProperty("--clear-dist", `${dist}px`);
+  el.style.setProperty("--clear-dur", `${(durationMs / 1000).toFixed(2)}s`);
+  el.style.setProperty("--clear-ease", easing);
+  el.style.transform = `translate(0px, 0px) ${tf}`;
+  void el.offsetWidth;
+  requestAnimationFrame(() => {
+    el.classList.add(fade ? "is-falling-out-fade" : "is-falling-out");
+  });
+  setTimeout(() => {
+    el.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+  }, durationMs + 60);
+}
+
+function clearAllWifzyFx({ keepStuck = false } = {}) {
+  cancelWifzyBubbleSpawners();
+  cancelWifzyRainSpawners();
+  cancelWifzyFlowerSpawners();
+  if (wifzyGravityActive) {
+    restoreWifzyGravity();
+  }
+  if (!keepStuck) {
+    resetWifzyScore();
+  } else {
+    wifzyScoreEnabled.bubbles = false;
+    if (!wifzyFxLayer?.querySelector(".wifzy-glass-drop:not([data-clearing='1'])")) {
+      wifzyScoreEnabled.drops = false;
+    }
+    if (!wifzyFxLayer?.querySelector(".wifzy-flower-stuck:not([data-clearing='1'])")) {
+      wifzyScoreEnabled.flowers = false;
+    }
+    syncWifzyScoreDock();
+  }
+  if (!wifzyFxLayer) return;
+  const items = Array.from(
+    wifzyFxLayer.querySelectorAll(".wifzy-fx-item:not([data-clearing='1']):not([data-queued-clear='1'])")
+  );
+  const bubbles = [];
+  items.forEach((el) => {
+    if (el.classList.contains("wifzy-rain-drop")) {
+      // Let already-falling streaks finish falling naturally along their shower angle
+      return;
+    }
+    if (keepStuck && (el.classList.contains("wifzy-glass-drop") || el.classList.contains("wifzy-flower-stuck"))) {
+      // /clear stops active effects while leaving stuck droplets & collected flowers on screen
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight + 40) {
+      el.remove();
+      return;
+    }
+    if (el.classList.contains("wifzy-float-bubble")) {
+      bubbles.push(el);
+    } else if (el.classList.contains("wifzy-flower-bit") || el.classList.contains("wifzy-flower-stuck")) {
+      const drift = (Math.random() - 0.5) * 90;
+      const dur = 850 + Math.round(Math.random() * 650);
+      letWifzyParticleFallOut(el, { durationMs: dur, dx: drift });
+    } else if (el.classList.contains("wifzy-glass-drop")) {
+      el.dataset.clearing = "1";
+      const size = Number(el.dataset.size || 12);
+      const speedFactor = size >= 17 ? 0.78 : size >= 12 ? 1.0 : 1.32;
+      const dur = Math.round((850 + Math.random() * 520) * speedFactor);
+      const dist = Math.max(200, Math.round(window.innerHeight - r.top + 110));
+      const dx = Math.round((Math.random() - 0.5) * 14);
+      el.style.animation = "none";
+      el.style.opacity = getComputedStyle(el).opacity;
+      el.style.setProperty("--clear-dx", `${dx}px`);
+      el.style.setProperty("--clear-dist", `${dist}px`);
+      el.style.setProperty("--clear-dur", `${(dur / 1000).toFixed(2)}s`);
+      el.style.transform = "translate(-50%, -50%) translate(0px, 0px) scaleX(1) scaleY(1)";
+      void el.offsetWidth;
+      requestAnimationFrame(() => {
+        el.classList.add("is-glass-sliding");
+      });
+      setTimeout(() => {
+        el.remove();
+        if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+          wifzyFxLayer.remove();
+          wifzyFxLayer = null;
+        }
+      }, dur + 80);
+    } else {
+      clearWifzyFxParticle(el);
+    }
+  });
+  // Shuffle bubbles and pop them in a playful staggered cascade instead of all at once
+  for (let i = bubbles.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [bubbles[i], bubbles[j]] = [bubbles[j], bubbles[i]];
+  }
+  const stepMs = bubbles.length > 0 ? Math.min(48, Math.max(12, Math.floor(720 / bubbles.length))) : 0;
+  bubbles.forEach((el, idx) => {
+    el.dataset.queuedClear = "1";
+    const delay = idx * stepMs;
+    if (delay === 0) {
+      clearWifzyFxParticle(el);
+    } else {
+      setTimeout(() => clearWifzyFxParticle(el), delay);
+    }
+  });
+  if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+    wifzyFxLayer.remove();
+    wifzyFxLayer = null;
+  }
+}
+
+let wifzyHoverRaf = 0;
+let wifzyLastPointer = null;
+document.addEventListener(
+  "pointermove",
+  (e) => {
+    if (!IS_WIFZY || !wifzyFxLayer || wifzyFxLayer.children.length === 0) return;
+    wifzyLastPointer = { x: e.clientX, y: e.clientY };
+    if (wifzyHoverRaf) return;
+    wifzyHoverRaf = requestAnimationFrame(() => {
+      wifzyHoverRaf = 0;
+      const pt = wifzyLastPointer;
+      if (!pt || !wifzyFxLayer) return;
+      const items = wifzyFxLayer.querySelectorAll(
+        ".wifzy-fx-item:not([data-clearing='1']):not(.wifzy-rain-drop):not(.wifzy-micro-drop)"
+      );
+      items.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const pad = 16;
+        if (
+          pt.x >= r.left - pad &&
+          pt.x <= r.right + pad &&
+          pt.y >= r.top - pad &&
+          pt.y <= r.bottom + pad
+        ) {
+          if (el.classList.contains("wifzy-glass-drop")) {
+            popWifzyGlassDrop(el, { fromHover: true });
+          } else {
+            clearWifzyFxParticle(el, { fromHover: true });
+          }
+        }
+      });
+    });
+  },
+  { passive: true }
+);
+
+const WIFZY_MAX_BUBBLES = 50;
+const wifzyBubbleIntervals = new Set();
+const wifzyBubbleTimers = new Set();
+const WIFZY_BUBBLE_PAIRS = [
+  ["#5eead4", "#f472b6"],
+  ["#7dd3fc", "#e879f9"],
+  ["#a5f3fc", "#fde047"],
+  ["#f9a8d4", "#67e8f9"],
+  ["#c4b5fd", "#6ee7b7"],
+  ["#93c5fd", "#fb7185"],
+  ["#fde68a", "#a78bfa"],
+];
+let wifzyBubbleColorIdx = 0;
+
+function cancelWifzyBubbleSpawners() {
+  wifzyBubbleTimers.forEach((id) => clearTimeout(id));
+  wifzyBubbleTimers.clear();
+  wifzyBubbleIntervals.forEach((id) => clearInterval(id));
+  wifzyBubbleIntervals.clear();
+}
+
+function spawnWifzyBubble(layer, delayMs = 0) {
+  const existing = layer.querySelectorAll(".wifzy-float-bubble:not([data-clearing='1'])");
+  if (existing.length >= WIFZY_MAX_BUBBLES) return;
+  const b = document.createElement("span");
+  b.className = "wifzy-float-bubble wifzy-fx-item";
+  const [c1, c2] = WIFZY_BUBBLE_PAIRS[wifzyBubbleColorIdx % WIFZY_BUBBLE_PAIRS.length];
+  wifzyBubbleColorIdx += 1;
+  const size = 22 + Math.round(Math.random() * 34);
+  const durMs = 5600 + Math.round(Math.random() * 4000);
+  b.style.setProperty("--fx", `${4 + Math.round(Math.random() * 92)}%`);
+  b.style.setProperty("--fs", `${size}px`);
+  b.style.setProperty("--fc", c1);
+  b.style.setProperty("--fc2", c2);
+  b.style.setProperty("--fdx", `${(wifzyBubbleColorIdx % 2 === 0 ? 1 : -1) * (18 + Math.round(Math.random() * 34))}px`);
+  b.style.setProperty("--fd", `${(durMs / 1000).toFixed(2)}s`);
+  b.style.setProperty("--fdelay", `${(delayMs / 1000).toFixed(2)}s`);
+  layer.appendChild(b);
+  setTimeout(() => {
+    b.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+  }, delayMs + durMs + 160);
+}
+
+function launchWifzyFloatBubbles() {
+  if (!IS_WIFZY) return;
+  cancelWifzyBubbleSpawners();
+  showWifzyScorePill("bubbles");
+  const layer = getWifzyFxLayer();
+  // Immediate starter cascade pouring smoothly from top
+  for (let i = 0; i < 18; i += 1) {
+    spawnWifzyBubble(layer, Math.round(Math.random() * 2400));
+  }
+  // Keep spawning continuously until /clear or /clean
+  const iv = setInterval(() => {
+    if (!IS_WIFZY) {
+      clearInterval(iv);
+      wifzyBubbleIntervals.delete(iv);
+      return;
+    }
+    spawnWifzyBubble(getWifzyFxLayer(), 0);
+  }, 480);
+  wifzyBubbleIntervals.add(iv);
+}
+
+const WIFZY_MAX_GLASS_DROPS = 110;
+const wifzyRainTimers = new Set();
+const wifzyRainIntervals = new Set();
+let wifzyLastRainAngle = null;
+let wifzyLiquidLensReady = false;
+
+function ensureWifzyLiquidGlassFilter() {
+  if (wifzyLiquidLensReady || document.getElementById("wifzyDropLens")) return;
+  wifzyLiquidLensReady = true;
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const c = size / 2;
+  const rad = size / 2 - 2;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (x - c) / rad;
+      const dy = (y - c) / rad;
+      const r = Math.hypot(dx, dy);
+      const idx = (y * size + x) * 4;
+      let rv = 128;
+      let gv = 128;
+      if (r > 0.36 && r < 1.0) {
+        // Convex liquid-glass edge refraction: clear center, bent curved perimeter
+        const t = Math.min(1, (r - 0.36) / 0.6);
+        const edgeFade = r > 0.94 ? (1.0 - r) / 0.06 : 1;
+        const mag = Math.pow(Math.sin(t * Math.PI * 0.5), 2.0) * edgeFade;
+        rv = Math.max(0, Math.min(255, Math.round(128 - (dx / r) * mag * 124)));
+        gv = Math.max(0, Math.min(255, Math.round(128 - (dy / r) * mag * 124)));
+      }
+      d[idx] = rv;
+      d[idx + 1] = gv;
+      d[idx + 2] = 128;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const mapUrl = canvas.toDataURL("image/png");
+
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", "0");
+  svg.setAttribute("height", "0");
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position:fixed;width:0;height:0;pointer-events:none;overflow:hidden";
+  const defs = document.createElementNS(ns, "defs");
+  const filter = document.createElementNS(ns, "filter");
+  filter.setAttribute("id", "wifzyDropLens");
+  filter.setAttribute("x", "0");
+  filter.setAttribute("y", "0");
+  filter.setAttribute("width", "1");
+  filter.setAttribute("height", "1");
+  filter.setAttribute("filterUnits", "objectBoundingBox");
+  filter.setAttribute("primitiveUnits", "userSpaceOnUse");
+  filter.setAttribute("color-interpolation-filters", "sRGB");
+  const feImg = document.createElementNS(ns, "feImage");
+  feImg.setAttribute("href", mapUrl);
+  feImg.setAttribute("x", "0%");
+  feImg.setAttribute("y", "0%");
+  feImg.setAttribute("width", "100%");
+  feImg.setAttribute("height", "100%");
+  feImg.setAttribute("preserveAspectRatio", "none");
+  feImg.setAttribute("result", "lensMap");
+  const disp = document.createElementNS(ns, "feDisplacementMap");
+  disp.setAttribute("in", "SourceGraphic");
+  disp.setAttribute("in2", "lensMap");
+  disp.setAttribute("scale", "10");
+  disp.setAttribute("xChannelSelector", "R");
+  disp.setAttribute("yChannelSelector", "G");
+  filter.appendChild(feImg);
+  filter.appendChild(disp);
+  defs.appendChild(filter);
+  svg.appendChild(defs);
+  document.body.appendChild(svg);
+}
+
+function popWifzyGlassDrop(el, { fromHover = false } = {}) {
+  if (!el || el.dataset.clearing === "1") return;
+  el.dataset.clearing = "1";
+  if (fromHover) {
+    bumpWifzyScore("drops");
+  }
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const size = Number(el.dataset.size || Math.max(r.width, r.height) || 12);
+  const parent = el.parentElement || getWifzyFxLayer();
+
+  el.style.animation = "none";
+  el.classList.add("is-popping");
+  setTimeout(() => {
+    el.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+  }, 150);
+
+  const count = size >= 18 ? 6 : size >= 11 ? 4 : 2;
+  for (let i = 0; i < count; i += 1) {
+    const mini = document.createElement("span");
+    mini.className = "wifzy-micro-drop";
+    mini.dataset.clearing = "1";
+    const ms = 2.6 + Math.random() * 3.0;
+    const spreadX = (Math.random() - 0.5) * (size * 1.4 + 28);
+    const kickY = -(5 + Math.random() * 14);
+    const fallY = Math.max(140, Math.round(window.innerHeight - cy + 60));
+    const durMs = 680 + Math.round(Math.random() * 520);
+    mini.style.left = `${(cx + (Math.random() - 0.5) * r.width * 0.5).toFixed(1)}px`;
+    mini.style.top = `${(cy + (Math.random() - 0.5) * r.height * 0.4).toFixed(1)}px`;
+    mini.style.setProperty("--ms", `${ms.toFixed(1)}px`);
+    mini.style.setProperty("--mh", `${(ms * (1.18 + Math.random() * 0.25)).toFixed(1)}px`);
+    mini.style.setProperty("--mx", `${spreadX.toFixed(1)}px`);
+    mini.style.setProperty("--my-peak", `${kickY.toFixed(1)}px`);
+    mini.style.setProperty("--fall-y", `${fallY}px`);
+    mini.style.setProperty("--md", `${(durMs / 1000).toFixed(2)}s`);
+    parent.appendChild(mini);
+    setTimeout(() => {
+      mini.remove();
+      if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+        wifzyFxLayer.remove();
+        wifzyFxLayer = null;
+      }
+    }, durMs + 60);
+  }
+}
+
+function cancelWifzyRainSpawners() {
+  wifzyRainTimers.forEach((id) => clearTimeout(id));
+  wifzyRainTimers.clear();
+  wifzyRainIntervals.forEach((id) => clearInterval(id));
+  wifzyRainIntervals.clear();
+}
+
+function spawnWifzyRainStreak(layer, angleDeg, travelX, distY, minX, maxX, delayMs = 0) {
+  const drop = document.createElement("span");
+  drop.className = "wifzy-rain-drop wifzy-fx-item";
+  const durMs = 900 + Math.round(Math.random() * 520);
+  const rx = Math.round(minX + Math.random() * (maxX - minX));
+  drop.style.left = `${rx}px`;
+  drop.style.setProperty("--rw", `${(1.5 + Math.random() * 1.4).toFixed(1)}px`);
+  drop.style.setProperty("--rh", `${42 + Math.round(Math.random() * 52)}px`);
+  drop.style.setProperty("--rain-angle", `${angleDeg}deg`);
+  drop.style.setProperty("--rain-dx", `${travelX}px`);
+  drop.style.setProperty("--rain-dy", `${distY}px`);
+  drop.style.setProperty("--rd", `${(durMs / 1000).toFixed(2)}s`);
+  drop.style.setProperty("--rdelay", `${(delayMs / 1000).toFixed(2)}s`);
+  layer.appendChild(drop);
+  setTimeout(() => {
+    drop.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+  }, delayMs + durMs + 140);
+}
+
+function spawnWifzyGlassDrop(layer) {
+  const existing = layer.querySelectorAll(".wifzy-glass-drop");
+  if (existing.length >= WIFZY_MAX_GLASS_DROPS) {
+    existing[0]?.remove();
+  }
+  const drop = document.createElement("span");
+  const roll = Math.random();
+  let shape = "shape-bead";
+  let width = 5 + Math.round(Math.random() * 3);
+  let height = Math.round(width * (1.06 + Math.random() * 0.2));
+  if (roll > 0.88) {
+    // Plump wide dome hero drop with strong curved-edge light bending
+    shape = "shape-dome";
+    width = 20 + Math.round(Math.random() * 10);
+    height = Math.round(width * (0.84 + Math.random() * 0.14));
+  } else if (roll > 0.62) {
+    // Asymmetric medium liquid-glass droplet
+    shape = "shape-bean";
+    width = 11 + Math.round(Math.random() * 6);
+    height = Math.round(width * (1.1 + Math.random() * 0.22));
+  } else if (roll > 0.36) {
+    // Slender vertical clinging droplet
+    shape = "shape-oval";
+    width = 8 + Math.round(Math.random() * 4);
+    height = Math.round(width * (1.32 + Math.random() * 0.28));
+  }
+  drop.className = `wifzy-glass-drop ${shape} wifzy-fx-item`;
+  drop.dataset.size = String(Math.max(width, height));
+  drop.style.setProperty("--gx", `${(2 + Math.random() * 96).toFixed(1)}%`);
+  drop.style.setProperty("--gy", `${(3 + Math.random() * 92).toFixed(1)}%`);
+  drop.style.setProperty("--gw", `${width}px`);
+  drop.style.setProperty("--gh", `${height}px`);
+  layer.appendChild(drop);
+}
+
+function launchWifzyRain() {
+  if (!IS_WIFZY) return;
+  cancelWifzyRainSpawners();
+  ensureWifzyLiquidGlassFilter();
+  showWifzyScorePill("drops");
+  const layer = getWifzyFxLayer();
+  let angleDeg = Math.round((Math.random() - 0.5) * 44);
+  if (wifzyLastRainAngle !== null && Math.abs(angleDeg - wifzyLastRainAngle) < 8) {
+    angleDeg = angleDeg >= 0 ? -Math.max(8, Math.round(8 + Math.random() * 14)) : Math.max(8, Math.round(8 + Math.random() * 14));
+  }
+  wifzyLastRainAngle = angleDeg;
+
+  const distY = Math.round(window.innerHeight * 1.2 + 110);
+  const travelX = Math.round(-Math.tan((angleDeg * Math.PI) / 180) * distY);
+  const minX = Math.min(0, -travelX) - 24;
+  const maxX = Math.max(window.innerWidth, window.innerWidth - travelX) + 24;
+
+  // Immediate starter wave pouring cleanly from above the top edge
+  for (let i = 0; i < 8; i += 1) {
+    spawnWifzyRainStreak(layer, angleDeg, travelX, distY, minX, maxX, Math.round(Math.random() * 180));
+  }
+
+  // Continuous rain until /clear
+  const streakInterval = setInterval(() => {
+    if (!IS_WIFZY) {
+      clearInterval(streakInterval);
+      wifzyRainIntervals.delete(streakInterval);
+      return;
+    }
+    const activeLayer = getWifzyFxLayer();
+    for (let i = 0; i < 4; i += 1) {
+      spawnWifzyRainStreak(activeLayer, angleDeg, travelX, distY, minX, maxX, Math.round(Math.random() * 90));
+    }
+  }, 115);
+  wifzyRainIntervals.add(streakInterval);
+
+  // Initial cluster of sticky droplets landing shortly after the rain reaches the glass
+  for (let i = 0; i < 16; i += 1) {
+    const delay = 220 + Math.round(Math.random() * 1800);
+    const tid = setTimeout(() => {
+      wifzyRainTimers.delete(tid);
+      if (!IS_WIFZY) return;
+      spawnWifzyGlassDrop(getWifzyFxLayer());
+    }, delay);
+    wifzyRainTimers.add(tid);
+  }
+
+  // Keep adding fresh sticky glass droplets continuously (capped cleanly at 110) until /clear
+  const dropInterval = setInterval(() => {
+    if (!IS_WIFZY) {
+      clearInterval(dropInterval);
+      wifzyRainIntervals.delete(dropInterval);
+      return;
+    }
+    spawnWifzyGlassDrop(getWifzyFxLayer());
+  }, 300);
+  wifzyRainIntervals.add(dropInterval);
+}
+
+function createThemeFlowerSvg() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 32 32");
+  svg.setAttribute("aria-hidden", "true");
+  for (let p = 0; p < 5; p += 1) {
+    const petal = document.createElementNS(ns, "ellipse");
+    petal.setAttribute("cx", "16");
+    petal.setAttribute("cy", "8.2");
+    petal.setAttribute("rx", "4.4");
+    petal.setAttribute("ry", "6.6");
+    petal.setAttribute("fill", "currentColor");
+    petal.setAttribute("transform", `rotate(${p * 72} 16 16)`);
+    svg.appendChild(petal);
+  }
+  const core = document.createElementNS(ns, "circle");
+  core.setAttribute("cx", "16");
+  core.setAttribute("cy", "16");
+  core.setAttribute("r", "3.4");
+  core.setAttribute("fill", "#fff9e6");
+  core.setAttribute("fill-opacity", "0.92");
+  svg.appendChild(core);
+  return svg;
+}
+
+const WIFZY_MAX_STUCK_FLOWERS = 56;
+const wifzyFlowerTimers = new Set();
+
+function cancelWifzyFlowerSpawners() {
+  wifzyFlowerTimers.forEach((id) => clearTimeout(id));
+  wifzyFlowerTimers.clear();
+}
+
+function spawnWifzyStuckFlower(layer, isDeep = false) {
+  const existing = layer.querySelectorAll(".wifzy-flower-stuck");
+  if (existing.length >= WIFZY_MAX_STUCK_FLOWERS) {
+    existing[0]?.remove();
+  }
+  const bit = document.createElement("span");
+  bit.className = `wifzy-flower-stuck wifzy-fx-item${isDeep ? " is-deep" : ""}`;
+  const size = 18 + Math.round(Math.random() * 20);
+  const clusterBottom = Math.random() < 0.56;
+  const topPct = clusterBottom
+    ? 78 + Math.random() * 17
+    : 8 + Math.random() * 68;
+  bit.style.setProperty("--flx", `${(3 + Math.random() * 94).toFixed(1)}%`);
+  bit.style.setProperty("--fly", `${topPct.toFixed(1)}%`);
+  bit.style.setProperty("--fls", `${size}px`);
+  bit.style.setProperty("--flrot", `${Math.round((Math.random() - 0.5) * 320)}deg`);
+  bit.appendChild(createThemeFlowerSvg());
+  layer.appendChild(bit);
+}
+
+function launchWifzyFlowers() {
+  if (!IS_WIFZY) return;
+  showWifzyScorePill("flowers");
+  const layer = getWifzyFxLayer();
+  for (let i = 0; i < 70; i += 1) {
+    const bit = document.createElement("span");
+    bit.className = `wifzy-flower-bit wifzy-fx-item${i % 2 === 0 ? " is-deep" : ""}`;
+    const size = 16 + Math.round(Math.random() * 22);
+    const dir = i % 2 === 0 ? 1 : -1;
+    bit.style.setProperty("--flx", `${2 + Math.round(Math.random() * 96)}%`);
+    bit.style.setProperty("--fls", `${size}px`);
+    bit.style.setProperty("--flsway", `${dir * (20 + Math.round(Math.random() * 40))}px`);
+    bit.style.setProperty("--flrot0", `${Math.round((Math.random() - 0.5) * 60)}deg`);
+    bit.style.setProperty("--flrot1", `${dir * (110 + Math.round(Math.random() * 90))}deg`);
+    bit.style.setProperty("--flrot2", `${dir * (220 + Math.round(Math.random() * 140))}deg`);
+    bit.style.setProperty("--fld", `${(5.2 + Math.random() * 3.8).toFixed(2)}s`);
+    bit.style.setProperty("--fldelay", `${(Math.random() * 4.5).toFixed(2)}s`);
+    bit.appendChild(createThemeFlowerSvg());
+    layer.appendChild(bit);
+  }
+  // Also let a bunch of blossoms gradually land and collect on the screen
+  for (let i = 0; i < 20; i += 1) {
+    const delay = 1100 + Math.round(Math.random() * 4200);
+    const tid = setTimeout(() => {
+      wifzyFlowerTimers.delete(tid);
+      if (!IS_WIFZY) return;
+      spawnWifzyStuckFlower(getWifzyFxLayer(), i % 2 === 0);
+    }, delay);
+    wifzyFlowerTimers.add(tid);
+  }
+  trimWifzyFxOverflow(layer);
+}
+
+let wifzyGravityActive = false;
+let wifzyGravityFloorContent = null;
+let wifzyGravityLeftCount = 0;
+let wifzyGravityRightCount = 0;
+let wifzyGravityRoomKey = null;
+let wifzyGravityPrevScrollTop = null;
+let wifzyGravityCleanupTimer = null;
+const wifzyGravityOrigins = new WeakMap();
+const wifzyGravityPhysics = new Map();
+const wifzyGravitySavedState = new Map();
+let wifzyGravityDragState = null;
+
+function nextWifzyGravitySideIdx(el) {
+  if (el.classList.contains("incoming")) {
+    const idx = wifzyGravityLeftCount;
+    wifzyGravityLeftCount += 1;
+    return idx;
+  }
+  const idx = wifzyGravityRightCount;
+  wifzyGravityRightCount += 1;
+  return idx;
+}
+
+function getWifzyGravityRoomKey() {
+  if (state.dmPeer) return `dm:${state.dmPeer}`;
+  return `${state.mode}:${state.roomCode || "public"}`;
+}
+
+function saveWifzyGravityStateBeforeRender() {
+  if (!IS_WIFZY || !wifzyGravityActive || !els.chatFeed) return;
+  if (getWifzyGravityRoomKey() !== wifzyGravityRoomKey) {
+    stopAllWifzyGravityPhysics();
+    wifzyGravityActive = false;
+    wifzyGravityFloorContent = null;
+    wifzyGravityLeftCount = 0;
+    wifzyGravityRightCount = 0;
+    wifzyGravityRoomKey = null;
+    wifzyGravityPrevScrollTop = null;
+    wifzyGravitySavedState.clear();
+    return;
+  }
+  stopAllWifzyGravityPhysics();
+  wifzyGravityPrevScrollTop = els.chatFeed.scrollTop;
+  els.chatFeed.querySelectorAll(".msg-row[data-msg-id]").forEach((el) => {
+    if (!el.classList.contains("wifzy-gravity-fallen") && !el.classList.contains("wifzy-gravity-bounce")) return;
+    const msgId = el.dataset.msgId;
+    if (!msgId) return;
+    let gx = parseFloat(el.style.getPropertyValue("--g-x")) || 0;
+    let gy = parseFloat(el.style.getPropertyValue("--g-y")) || 0;
+    let gr = parseFloat(el.style.getPropertyValue("--g-r")) || 0;
+    const cs = getComputedStyle(el);
+    if (!el.style.transform && cs.transform && cs.transform !== "none") {
+      try {
+        const m = new DOMMatrixReadOnly(cs.transform);
+        gx = m.m41;
+        gy = m.m42;
+        gr = (Math.atan2(m.b, m.a) * 180) / Math.PI;
+      } catch {}
+    }
+    wifzyGravitySavedState.set(msgId, { gx, gy, gr });
+  });
+}
+
+function reapplyWifzyGravityAfterRender() {
+  if (!IS_WIFZY || !wifzyGravityActive || !els.chatFeed) return;
+  if (getWifzyGravityRoomKey() !== wifzyGravityRoomKey) {
+    wifzyGravityActive = false;
+    wifzyGravityFloorContent = null;
+    wifzyGravityLeftCount = 0;
+    wifzyGravityRightCount = 0;
+    wifzyGravityRoomKey = null;
+    wifzyGravityPrevScrollTop = null;
+    wifzyGravitySavedState.clear();
+    return;
+  }
+  if (wifzyGravityPrevScrollTop != null) {
+    els.chatFeed.scrollTop = wifzyGravityPrevScrollTop;
+    wifzyGravityPrevScrollTop = null;
+  }
+  const feedRect = els.chatFeed.getBoundingClientRect();
+  const scrollTop = els.chatFeed.scrollTop;
+  const padBottom = 8;
+  // Refresh true floor from un-transformed freshly rendered rows
+  const prevFloor = wifzyGravityFloorContent;
+  const freshFloor = els.chatFeed.scrollHeight - padBottom;
+  const floorDelta = prevFloor != null && freshFloor > prevFloor ? freshFloor - prevFloor : 0;
+  wifzyGravityFloorContent = prevFloor == null ? freshFloor : Math.max(prevFloor, freshFloor);
+
+  const rows = Array.from(els.chatFeed.querySelectorAll(".msg-row[data-msg-id]"));
+  const freshToDrop = [];
+  const settleBatch = [];
+  // First measure all un-transformed origins cleanly
+  const measured = rows.map((el) => {
+    const r = el.getBoundingClientRect();
+    const elBottomContent = r.bottom - feedRect.top + scrollTop;
+    wifzyGravityOrigins.set(el, {
+      left: r.left - feedRect.left,
+      right: r.right - feedRect.left,
+      topContent: elBottomContent - r.height,
+      bottomContent: elBottomContent,
+      w: r.width,
+      h: r.height,
+    });
+    return { el, r, elBottomContent };
+  });
+
+  measured.forEach(({ el, r, elBottomContent }) => {
+    const msgId = el.dataset.msgId;
+    const saved = msgId ? wifzyGravitySavedState.get(msgId) : null;
+    if (saved) {
+      el.style.animation = "none";
+      el.classList.add("wifzy-gravity-fallen");
+      const maxGy = Math.max(0, wifzyGravityFloorContent - elBottomContent);
+      const willDrop = saved.gy < maxGy - 64;
+      if (floorDelta > 0 && Math.abs(saved.gx) < feedRect.width && !willDrop) {
+        // Start at old position and smoothly settle down instead of teleporting
+        applyWifzyGravityTransform(el, saved.gx, saved.gy, saved.gr);
+        saved.gy += floorDelta;
+        settleBatch.push({ el, saved });
+      } else {
+        applyWifzyGravityTransform(el, saved.gx, saved.gy, saved.gr);
+      }
+      // Never leave a card frozen mid-air if renderFeed() interrupted a fall or upward throw
+      if (willDrop) {
+        launchWifzyGravityThrow(el, 0, 0, 0);
+      }
+    } else if (
+      r.height > 0 &&
+      ((r.bottom > feedRect.top - 80 && r.top < feedRect.bottom + 80) ||
+        elBottomContent >= wifzyGravityFloorContent - feedRect.height - 80)
+    ) {
+      freshToDrop.push({ el, r, elBottomContent });
+    }
+  });
+
+  if (settleBatch.length > 0) {
+    requestAnimationFrame(() => {
+      settleBatch.forEach(({ el, saved }) => {
+        if (!el.isConnected || el.classList.contains("is-gravity-dragging")) return;
+        el.style.transition = "transform 0.28s cubic-bezier(0.35, 0.05, 0.7, 0.4)";
+        applyWifzyGravityTransform(el, saved.gx, saved.gy, saved.gr);
+      });
+      setTimeout(() => {
+        settleBatch.forEach(({ el }) => {
+          if (el.isConnected && !el.classList.contains("wifzy-gravity-returning")) {
+            el.style.transition = "";
+          }
+        });
+      }, 330);
+    });
+  }
+
+  // Newly arrived messages while /gravity is active tumble right onto the pile too
+  freshToDrop.forEach(({ el, r, elBottomContent }) => {
+    const sideIdx = nextWifzyGravitySideIdx(el);
+    const stackLift = Math.min(28, (sideIdx % 3) * 12);
+    const dropY = Math.max(0, Math.round(wifzyGravityFloorContent - elBottomContent - stackLift));
+    const minDx = Math.round(feedRect.left - r.left);
+    const maxDx = Math.round(feedRect.right - r.right);
+    let rawDx = 0;
+    if (el.classList.contains("outgoing")) {
+      rawDx = Math.round(-Math.random() * Math.min(96, feedRect.width * 0.14) + Math.random() * 14);
+    } else if (el.classList.contains("incoming")) {
+      rawDx = Math.round(Math.random() * Math.min(96, feedRect.width * 0.14) - Math.random() * 14);
+    }
+    const driftX = Math.max(minDx, Math.min(maxDx, rawDx));
+    const tilt = (sideIdx % 2 === 0 ? 1 : -1) * (4 + Math.random() * 14);
+    const dur = Math.max(0.42, Math.min(0.82, 0.34 + dropY / 1050));
+    el.style.setProperty("--g-x", `${driftX}px`);
+    el.style.setProperty("--g-y", `${dropY}px`);
+    el.style.setProperty("--g-r", `${tilt.toFixed(1)}deg`);
+    el.style.setProperty("--g-delay", "0s");
+    el.style.setProperty("--g-dur", `${dur.toFixed(3)}s`);
+    void el.offsetWidth;
+    el.classList.add("wifzy-gravity-fallen");
+  });
+}
+
+function stopWifzyGravityPhysics(el) {
+  const rafId = wifzyGravityPhysics.get(el);
+  if (rafId != null) {
+    cancelAnimationFrame(rafId);
+    wifzyGravityPhysics.delete(el);
+  }
+}
+
+function stopAllWifzyGravityPhysics() {
+  wifzyGravityPhysics.forEach((rafId) => cancelAnimationFrame(rafId));
+  wifzyGravityPhysics.clear();
+  if (wifzyGravityDragState) {
+    const st = wifzyGravityDragState;
+    wifzyGravityDragState = null;
+    st.el.classList.remove("is-gravity-dragging");
+  }
+}
+
+function applyWifzyGravityTransform(el, gx, gy, gr) {
+  el.style.setProperty("--g-x", `${gx.toFixed(1)}px`);
+  el.style.setProperty("--g-y", `${gy.toFixed(1)}px`);
+  el.style.setProperty("--g-r", `${gr.toFixed(1)}deg`);
+  el.style.transform = `translate(${gx.toFixed(1)}px, ${gy.toFixed(1)}px) rotate(${gr.toFixed(1)}deg)`;
+}
+
+function launchWifzyGravityThrow(el, vx, vy, vr) {
+  if (!els.chatFeed || !el.isConnected) return;
+  stopWifzyGravityPhysics(el);
+  const feedRect = els.chatFeed.getBoundingClientRect();
+  const origin = wifzyGravityOrigins.get(el) || {
+    left: 0,
+    right: el.offsetWidth || 200,
+    topContent: 0,
+    bottomContent: wifzyGravityFloorContent || els.chatFeed.scrollHeight - 8,
+    w: el.offsetWidth || 200,
+    h: el.offsetHeight || 60,
+  };
+  let gx = parseFloat(el.style.getPropertyValue("--g-x")) || 0;
+  let gy = parseFloat(el.style.getPropertyValue("--g-y")) || 0;
+  let gr = parseFloat(el.style.getPropertyValue("--g-r")) || 0;
+  const maxGy =
+    wifzyGravityFloorContent != null
+      ? Math.max(0, wifzyGravityFloorContent - origin.bottomContent)
+      : 600;
+  let lastT = performance.now();
+
+  function tick(now) {
+    if (!wifzyGravityActive || !el.isConnected || el.classList.contains("is-gravity-dragging")) {
+      wifzyGravityPhysics.delete(el);
+      return;
+    }
+    const dt = Math.min(0.04, Math.max(0.004, (now - lastT) / 1000));
+    lastT = now;
+
+    vy += 1750 * dt;
+    vx *= Math.pow(0.992, dt * 60);
+    vr *= Math.pow(0.975, dt * 60);
+
+    gx += vx * dt;
+    gy += vy * dt;
+    gr += vr * dt;
+
+    // Keep thrown messages strictly inside #chatFeed (ricochet off all four walls)
+    const curLeft = origin.left + gx;
+    const curRight = origin.right + gx;
+    if (curLeft < 0) {
+      gx += -curLeft;
+      vx = Math.abs(vx) * 0.56;
+      vr *= -0.5;
+    } else if (curRight > feedRect.width) {
+      gx -= curRight - feedRect.width;
+      vx = -Math.abs(vx) * 0.56;
+      vr *= -0.5;
+    }
+
+    if (gy >= maxGy) {
+      gy = maxGy;
+      if (Math.abs(vy) > 95) {
+        vy = -vy * 0.42;
+        vx *= 0.82;
+        vr *= 0.65;
+      } else {
+        vy = 0;
+        vx *= 0.78;
+        vr *= 0.7;
+      }
+    }
+
+    applyWifzyGravityTransform(el, gx, gy, gr);
+
+    const settled = gy >= maxGy - 0.5 && Math.abs(vy) < 18 && Math.abs(vx) < 16 && Math.abs(vr) < 8;
+    if (settled) {
+      wifzyGravityPhysics.delete(el);
+      return;
+    }
+
+    wifzyGravityPhysics.set(el, requestAnimationFrame(tick));
+  }
+
+  wifzyGravityPhysics.set(el, requestAnimationFrame(tick));
+}
+
+function restoreWifzyGravity() {
+  if (!els.chatFeed) return;
+  stopAllWifzyGravityPhysics();
+  wifzyGravityActive = false;
+  wifzyGravityFloorContent = null;
+  wifzyGravityLeftCount = 0;
+  wifzyGravityRightCount = 0;
+  wifzyGravityRoomKey = null;
+  wifzyGravitySavedState.clear();
+  if (wifzyGravityCleanupTimer) {
+    clearTimeout(wifzyGravityCleanupTimer);
+    wifzyGravityCleanupTimer = null;
+  }
+  const fallen = Array.from(els.chatFeed.querySelectorAll(".wifzy-gravity-fallen, .wifzy-gravity-bounce"));
+  if (fallen.length === 0) return;
+  fallen.forEach((el, idx) => {
+    const cs = getComputedStyle(el);
+    const tf = cs.transform && cs.transform !== "none" ? cs.transform : "translate(0px, 0px) rotate(0deg)";
+    el.style.animation = "none";
+    el.style.opacity = "";
+    el.style.transform = tf;
+    el.style.transition = "";
+    el.style.transitionDelay = `${Math.min(0.24, idx * 0.025).toFixed(3)}s`;
+    el.classList.remove("wifzy-gravity-fallen", "wifzy-gravity-bounce", "is-gravity-dragging");
+    void el.offsetWidth;
+    el.classList.add("wifzy-gravity-returning");
+  });
+  wifzyGravityCleanupTimer = setTimeout(() => {
+    wifzyGravityCleanupTimer = null;
+    els.chatFeed?.querySelectorAll(".wifzy-gravity-returning").forEach((el) => {
+      el.classList.remove("wifzy-gravity-returning");
+      el.style.animation = "none";
+      el.style.transform = "";
+      el.style.transitionDelay = "";
+      el.style.removeProperty("--g-x");
+      el.style.removeProperty("--g-y");
+      el.style.removeProperty("--g-r");
+      el.style.removeProperty("--g-delay");
+      el.style.removeProperty("--g-dur");
+    });
+  }, 940);
+}
+
+function toggleWifzyGravity(forceRestore = false) {
+  if (!IS_WIFZY || !els.chatFeed) return;
+  if (wifzyGravityActive && !els.chatFeed.querySelector(".wifzy-gravity-fallen, .wifzy-gravity-bounce")) {
+    wifzyGravityActive = false;
+    wifzyGravityFloorContent = null;
+    wifzyGravityLeftCount = 0;
+    wifzyGravityRightCount = 0;
+  }
+  if (forceRestore) {
+    restoreWifzyGravity();
+    return;
+  }
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+  const feedRect = els.chatFeed.getBoundingClientRect();
+  const scrollTop = els.chatFeed.scrollTop;
+  const allTargets = Array.from(els.chatFeed.querySelectorAll(".msg-row, .chat-empty-hint"));
+  const unfallenVisible = allTargets
+    .filter(
+      (el) => !el.classList.contains("wifzy-gravity-fallen") && !el.classList.contains("wifzy-gravity-bounce")
+    )
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.height > 0 && r.bottom > feedRect.top - 80 && r.top < feedRect.bottom + 80)
+    .reverse(); // Bottom-most messages drop first so upper cards pile gently on top
+
+  if (unfallenVisible.length === 0) {
+    // /gravity only drops messages — use /antigravity, /rise, /clear, or /clean to restore
+    return;
+  }
+
+  if (wifzyGravityCleanupTimer) {
+    clearTimeout(wifzyGravityCleanupTimer);
+    wifzyGravityCleanupTimer = null;
+  }
+
+  // Capture the true bottom floor of the entire chat feed once (before any row is transformed)
+  if (!wifzyGravityActive || wifzyGravityFloorContent === null) {
+    wifzyGravityFloorContent = els.chatFeed.scrollHeight - 8;
+    wifzyGravityLeftCount = 0;
+    wifzyGravityRightCount = 0;
+    wifzyGravityRoomKey = getWifzyGravityRoomKey();
+    wifzyGravitySavedState.clear();
+  }
+
+  wifzyGravityActive = true;
+  unfallenVisible.forEach(({ el, r }, i) => {
+    const sideIdx = nextWifzyGravitySideIdx(el);
+    el.classList.remove("wifzy-gravity-returning", "wifzy-gravity-bounce", "wifzy-bounce-active");
+    el.style.animation = "";
+    el.style.opacity = "";
+    el.style.transform = "";
+    el.style.transition = "";
+    el.style.transitionDelay = "";
+    const elBottomContent = r.bottom - feedRect.top + scrollTop;
+    wifzyGravityOrigins.set(el, {
+      left: r.left - feedRect.left,
+      right: r.right - feedRect.left,
+      topContent: elBottomContent - r.height,
+      bottomContent: elBottomContent,
+      w: r.width,
+      h: r.height,
+    });
+    const stackLift = Math.min(28, (sideIdx % 3) * 12);
+    const dropY = Math.max(0, Math.round(wifzyGravityFloorContent - elBottomContent - stackLift));
+    // Keep messages on their own side (incoming left, outgoing right) with gentle natural scatter
+    const minDx = Math.round(feedRect.left - r.left);
+    const maxDx = Math.round(feedRect.right - r.right);
+    let rawDx = 0;
+    if (el.classList.contains("outgoing")) {
+      rawDx = Math.round(-Math.random() * Math.min(96, feedRect.width * 0.14) + Math.random() * 14);
+    } else if (el.classList.contains("incoming")) {
+      rawDx = Math.round(Math.random() * Math.min(96, feedRect.width * 0.14) - Math.random() * 14);
+    } else {
+      rawDx = Math.round((Math.random() - 0.5) * 60);
+    }
+    const driftX = Math.max(minDx, Math.min(maxDx, rawDx));
+    const tilt = (sideIdx % 2 === 0 ? 1 : -1) * (4 + Math.random() * 14);
+    const delay = Math.min(0.42, i * 0.04);
+    const dur = Math.max(0.44, Math.min(1.08, 0.36 + dropY / 1050));
+    el.style.setProperty("--g-x", `${driftX}px`);
+    el.style.setProperty("--g-y", `${dropY}px`);
+    el.style.setProperty("--g-r", `${tilt.toFixed(1)}deg`);
+    el.style.setProperty("--g-delay", `${delay.toFixed(3)}s`);
+    el.style.setProperty("--g-dur", `${dur.toFixed(3)}s`);
+    void el.offsetWidth;
+    el.classList.add("wifzy-gravity-fallen");
+  });
+}
+
+window.addEventListener("resize", () => {
+  if (wifzyGravityActive) restoreWifzyGravity();
+});
+
+els.chatFeed?.addEventListener("pointerdown", (e) => {
+  if (!IS_WIFZY || !wifzyGravityActive || e.button > 0) return;
+  if (e.target.closest("button, a, input, textarea, select, [role='button'], .msg-menu-btn, .msg-copy-btn")) return;
+  const el = e.target.closest(".wifzy-gravity-fallen, .wifzy-gravity-bounce");
+  if (!el || !els.chatFeed.contains(el)) return;
+  const cs = getComputedStyle(el);
+  let gx = parseFloat(el.style.getPropertyValue("--g-x")) || 0;
+  let gy = parseFloat(el.style.getPropertyValue("--g-y")) || 0;
+  let gr = parseFloat(el.style.getPropertyValue("--g-r")) || 0;
+  if (!el.style.transform && cs.transform && cs.transform !== "none") {
+    const m = new DOMMatrixReadOnly(cs.transform);
+    gx = m.m41;
+    gy = m.m42;
+    gr = (Math.atan2(m.b, m.a) * 180) / Math.PI;
+  }
+  stopWifzyGravityPhysics(el);
+  wifzyGravityDragState = {
+    el,
+    pointerId: e.pointerId,
+    sx: e.clientX,
+    sy: e.clientY,
+    startGx: gx,
+    startGy: gy,
+    startGr: gr,
+    curGx: gx,
+    curGy: gy,
+    curGr: gr,
+    moved: false,
+    samples: [{ x: e.clientX, y: e.clientY, t: performance.now() }],
+  };
+});
+
+document.addEventListener(
+  "pointermove",
+  (e) => {
+    const st = wifzyGravityDragState;
+    if (!st || e.pointerId !== st.pointerId) return;
+    const dx = e.clientX - st.sx;
+    const dy = e.clientY - st.sy;
+    if (!st.moved) {
+      if (Math.hypot(dx, dy) < 6) return;
+      st.moved = true;
+      st.el.style.animation = "none";
+      st.el.classList.add("is-gravity-dragging");
+      try {
+        st.el.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+    const now = performance.now();
+    st.samples.push({ x: e.clientX, y: e.clientY, t: now });
+    while (st.samples.length > 2 && now - st.samples[0].t > 110) {
+      st.samples.shift();
+    }
+    let instVx = 0;
+    if (st.samples.length >= 2) {
+      const a = st.samples[st.samples.length - 2];
+      const b = st.samples[st.samples.length - 1];
+      const dt = Math.max(1, b.t - a.t) / 1000;
+      instVx = (b.x - a.x) / dt;
+    }
+    let nextGx = st.startGx + dx;
+    let nextGy = st.startGy + dy;
+    const origin = wifzyGravityOrigins.get(st.el);
+    if (origin && els.chatFeed) {
+      const feedRect = els.chatFeed.getBoundingClientRect();
+      nextGx = Math.max(-origin.left, Math.min(feedRect.width - origin.right, nextGx));
+      const maxGy =
+        wifzyGravityFloorContent != null
+          ? Math.max(0, wifzyGravityFloorContent - origin.bottomContent)
+          : nextGy;
+      nextGy = Math.min(maxGy, nextGy);
+    }
+    st.curGx = nextGx;
+    st.curGy = nextGy;
+    st.curGr = st.startGr + Math.max(-18, Math.min(18, instVx * 0.012));
+    applyWifzyGravityTransform(st.el, st.curGx, st.curGy, st.curGr);
+  },
+  { passive: true }
+);
+
+function finishWifzyGravityDrag(e) {
+  const st = wifzyGravityDragState;
+  if (!st || (e && e.pointerId !== st.pointerId)) return;
+  wifzyGravityDragState = null;
+  if (!st.moved) return;
+  st.el.classList.remove("is-gravity-dragging");
+  const now = performance.now();
+  while (st.samples.length > 2 && now - st.samples[0].t > 120) {
+    st.samples.shift();
+  }
+  let vx = 0;
+  let vy = 0;
+  if (st.samples.length >= 2) {
+    const first = st.samples[0];
+    const last = st.samples[st.samples.length - 1];
+    const dt = Math.max(12, last.t - first.t) / 1000;
+    vx = Math.max(-2200, Math.min(2200, (last.x - first.x) / dt));
+    vy = Math.max(-2200, Math.min(2200, (last.y - first.y) / dt));
+  }
+  const suppressClick = (ce) => {
+    ce.preventDefault();
+    ce.stopPropagation();
+  };
+  st.el.addEventListener("click", suppressClick, { capture: true, once: true });
+  setTimeout(() => st.el.removeEventListener("click", suppressClick, { capture: true }), 80);
+  launchWifzyGravityThrow(st.el, vx, vy, vx * 0.08);
+}
+
+document.addEventListener("pointerup", finishWifzyGravityDrag);
+document.addEventListener("pointercancel", finishWifzyGravityDrag);
+
+function launchWifzyBounce() {
+  if (!IS_WIFZY) return;
+  const targets = els.chatFeed?.querySelectorAll(".msg-row, .chat-empty-hint");
+  if (!targets || targets.length === 0) return;
+  if (wifzyGravityActive) {
+    // Bounce the fallen pile right where they landed instead of snapping back up & re-dropping
+    const fallen = Array.from(targets).filter(
+      (el) => el.classList.contains("wifzy-gravity-fallen") || el.classList.contains("wifzy-gravity-bounce")
+    );
+    if (fallen.length > 0) {
+      fallen.forEach((el, idx) => {
+        stopWifzyGravityPhysics(el);
+        const gx = el.style.getPropertyValue("--g-x") || "0px";
+        const gy = el.style.getPropertyValue("--g-y") || "0px";
+        const gr = el.style.getPropertyValue("--g-r") || "0deg";
+        el.style.transform = `translate(${gx}, ${gy}) rotate(${gr})`;
+        el.style.setProperty("--bdelay", `${Math.min(idx * 0.045, 0.32).toFixed(2)}s`);
+        el.style.animation = "none";
+        el.classList.remove("wifzy-gravity-fallen", "wifzy-gravity-bounce");
+        void el.offsetWidth;
+        el.style.animation = "";
+        el.classList.add("wifzy-gravity-bounce");
+      });
+      return;
+    }
+  }
+  targets.forEach((el, idx) => {
+    el.style.setProperty("--btilt", `${idx % 2 === 0 ? 4.5 : -4.5}deg`);
+    el.style.setProperty("--bdelay", `${Math.min(idx * 0.05, 0.35).toFixed(2)}s`);
+    el.style.animation = "";
+    el.classList.remove("wifzy-bounce-active");
+    void el.offsetWidth;
+    el.classList.add("wifzy-bounce-active");
+  });
+  setTimeout(() => {
+    targets.forEach((el) => {
+      el.classList.remove("wifzy-bounce-active");
+      el.style.animation = "none";
+    });
+  }, 2100);
+}
+
+function getWifzyPublicSubtitle() {
+  return "Same-Wi-Fi clipboard & chat";
+}
+
+const WIFZY_SEARCH_ENGINES = {
+  google: {
+    label: "Google",
+    home: "https://www.google.com/",
+    url: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+    hint: "Opens search results right away",
+  },
+  bing: {
+    label: "Bing",
+    home: "https://www.bing.com/",
+    url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}`,
+    hint: "Opens search results right away",
+  },
+  duckduckgo: {
+    label: "DuckDuckGo",
+    home: "https://duckduckgo.com/",
+    url: (q) => `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
+    hint: "Opens search results right away",
+  },
+  brave: {
+    label: "Brave",
+    home: "https://search.brave.com/",
+    url: (q) => `https://search.brave.com/search?q=${encodeURIComponent(q)}`,
+    hint: "Opens search results right away",
+  },
+  youtube: {
+    label: "YouTube",
+    home: "https://www.youtube.com/",
+    url: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+    hint: "Opens search results right away",
+  },
+  reddit: {
+    label: "Reddit",
+    home: "https://www.reddit.com/",
+    url: (q) => `https://www.reddit.com/search/?q=${encodeURIComponent(q)}`,
+    hint: "Opens search results right away",
+  },
+  chatgpt: {
+    label: "ChatGPT",
+    home: "https://chatgpt.com/",
+    url: (q) => `https://chatgpt.com/?q=${encodeURIComponent(q)}`,
+    hint: "Prefills text — press Enter on ChatGPT to send",
+  },
+  gemini: {
+    label: "Gemini",
+    home: "https://gemini.google.com/app",
+    url: () => "https://gemini.google.com/app",
+    copyQuery: true,
+    hint: "Copies your query — paste in Gemini (no URL prefill support)",
+  },
+  claude: {
+    label: "Claude",
+    home: "https://claude.ai/new",
+    url: (q) => `https://claude.ai/new?q=${encodeURIComponent(q)}`,
+    hint: "Prefills text when signed in — press Enter on Claude",
+  },
+  perplexity: {
+    label: "Perplexity",
+    home: "https://www.perplexity.ai/",
+    url: (q) => `https://www.perplexity.ai/search?q=${encodeURIComponent(q)}`,
+    hint: "Opens Perplexity search right away",
+  },
+  grok: {
+    label: "Grok",
+    home: "https://grok.com/",
+    url: (q) => `https://grok.com/?q=${encodeURIComponent(q)}`,
+    hint: "Prefills text when supported — press Enter on Grok",
+  },
+  copilot: {
+    label: "Copilot",
+    home: "https://copilot.microsoft.com/",
+    url: (q) => `https://copilot.microsoft.com/?q=${encodeURIComponent(q)}`,
+    hint: "Prefills text when supported — press Enter on Copilot",
+  },
+};
+
+function getSavedWifzySearchEngine() {
+  try {
+    const raw = localStorage.getItem("wifidrop_wifzy_search_engine") || "google";
+    return WIFZY_SEARCH_ENGINES[raw] ? raw : "google";
+  } catch {
+    return "google";
+  }
+}
+
+let activeWifzySearchEngine = getSavedWifzySearchEngine();
+
+function setWifzySearchEngine(engineId) {
+  if (!WIFZY_SEARCH_ENGINES[engineId]) return;
+  activeWifzySearchEngine = engineId;
+  try {
+    localStorage.setItem("wifidrop_wifzy_search_engine", engineId);
+  } catch {
+    // Ignore storage errors
+  }
+  els.aiEngineBtns?.forEach((btn) => {
+    const isActive = btn.dataset.searchEngine === engineId;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-checked", String(isActive));
+  });
+  if (els.confirmAiSearchBtn) {
+    els.confirmAiSearchBtn.textContent = `Open ${WIFZY_SEARCH_ENGINES[engineId].label}`;
+  }
+  if (els.aiSearchHint) {
+    els.aiSearchHint.textContent = WIFZY_SEARCH_ENGINES[engineId].hint || "";
+  }
+}
+
+function autoResizeAiSearchInput() {
+  const input = els.aiSearchInput;
+  if (!input) return;
+  input.style.height = "0px";
+  const sh = input.scrollHeight;
+  input.style.height = `${Math.min(132, Math.max(42, sh))}px`;
+  input.style.overflowY = sh > 132 ? "auto" : "hidden";
+}
+
+function openAiSearchModal(prefillQuery = "") {
+  if (!IS_WIFZY || !els.aiSearchModal) return;
+  setWifzySearchEngine(activeWifzySearchEngine);
+  if (els.aiSearchInput) {
+    els.aiSearchInput.value = prefillQuery;
+    autoResizeAiSearchInput();
+  }
+  els.aiSearchModal.classList.remove("hidden");
+  setTimeout(() => {
+    autoResizeAiSearchInput();
+    els.aiSearchInput?.focus();
+    els.aiSearchInput?.select?.();
+  }, 40);
+}
+
+function closeAiSearchModal() {
+  els.aiSearchModal?.classList.add("hidden");
+}
+
+function submitAiSearch() {
+  if (!IS_WIFZY) return;
+  const engine = WIFZY_SEARCH_ENGINES[activeWifzySearchEngine] || WIFZY_SEARCH_ENGINES.chatgpt;
+  const query = (els.aiSearchInput?.value || "").trim();
+  const targetUrl = query ? engine.url(query) : engine.home;
+  if (query && engine.copyQuery && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(query).catch(() => {});
+  }
+  closeAiSearchModal();
+  window.open(targetUrl, "_blank", "noopener,noreferrer");
+}
+
+function handleWifzyComposerCommand(text) {
+  if (!IS_WIFZY) return false;
+  const trimmed = text.trim();
+  const cmd = trimmed.toLowerCase();
+  const searchMatch = /^\/search(?:\s+([\s\S]+))?$/i.exec(trimmed);
+  if (searchMatch) {
+    openAiSearchModal((searchMatch[1] || "").trim());
+    return true;
+  }
+  if (cmd === "/pop" || cmd === "/party") {
+    launchWifzyPopEasterEgg(els.sendBtn);
+    return true;
+  }
+  if (cmd === "/secret" || cmd === "/gold" || cmd === "/unlock") {
+    unlockWifzySecretTheme(els.sendBtn);
+    return true;
+  }
+  if (cmd === "/green" || cmd === "/forest" || cmd === "/jungle") {
+    unlockWifzyWorldTheme("forest", ["#1e6e33", "#38b85a", "#6ee787", "#84cc16", "#a7f3d0", "#4d7c0f"], els.sendBtn);
+    return true;
+  }
+  if (cmd === "/ocean" || cmd === "/sea" || cmd === "/deep" || cmd === "/abyss") {
+    unlockWifzyWorldTheme("ocean", ["#0ec5e8", "#38f2ff", "#0284c7", "#a5f3fc", "#2dd4bf", "#ffffff"], els.sendBtn);
+    return true;
+  }
+  if (cmd === "/space" || cmd === "/cosmos" || cmd === "/galaxy" || cmd === "/stars") {
+    unlockWifzyWorldTheme("space", ["#7c3aed", "#a78bfa", "#67e8f9", "#ec4899", "#e0e7ff", "#fde68a"], els.sendBtn);
+    return true;
+  }
+  if (cmd === "/ember" || cmd === "/fire" || cmd === "/campfire" || cmd === "/hearth") {
+    unlockWifzyWorldTheme("ember", ["#fff09b", "#ffae38", "#ff6b22", "#d93c18", "#fde68a", "#fb923c"], els.sendBtn);
+    return true;
+  }
+  if (cmd === "/disco") {
+    launchWifzyDisco();
+    return true;
+  }
+  if (cmd === "/roll" || cmd === "/barrelroll") {
+    launchWifzyBarrelRoll();
+    return true;
+  }
+  if (cmd === "/float" || cmd === "/bubble" || cmd === "/bubbles" || cmd === "/sparkle") {
+    launchWifzyFloatBubbles();
+    return true;
+  }
+  if (cmd === "/rain") {
+    launchWifzyRain();
+    return true;
+  }
+  if (cmd === "/flowers" || cmd === "/flower" || cmd === "/petals" || cmd === "/bloom") {
+    launchWifzyFlowers();
+    return true;
+  }
+  if (cmd === "/clear") {
+    clearAllWifzyFx({ keepStuck: true });
+    return true;
+  }
+  if (cmd === "/clean") {
+    clearAllWifzyFx({ keepStuck: false });
+    return true;
+  }
+  if (cmd === "/bounce") {
+    launchWifzyBounce();
+    return true;
+  }
+  if (cmd === "/gravity") {
+    toggleWifzyGravity(false);
+    return true;
+  }
+  if (cmd === "/antigravity" || cmd === "/rise") {
+    toggleWifzyGravity(true);
+    return true;
+  }
+  return false;
+}
+
+const KONAMI_SEQ = [
+  "arrowup",
+  "arrowup",
+  "arrowdown",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+  "arrowleft",
+  "arrowright",
+  "b",
+  "a",
+];
+let konamiIdx = 0;
+document.addEventListener("keydown", (e) => {
+  if (!IS_WIFZY) return;
+  const tag = e.target?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || e.target?.isContentEditable) return;
+  const key = String(e.key || "").toLowerCase();
+  if (key === KONAMI_SEQ[konamiIdx]) {
+    konamiIdx += 1;
+    if (konamiIdx === KONAMI_SEQ.length) {
+      konamiIdx = 0;
+      unlockWifzySecretTheme(null);
+    }
+  } else {
+    konamiIdx = key === KONAMI_SEQ[0] ? 1 : 0;
+  }
+});
+
+let wifzyLogoTapCount = 0;
+let wifzyLogoTapTimer = null;
+document.addEventListener("click", (e) => {
+  if (!IS_WIFZY) return;
+  const logoEl = e.target?.closest?.(".brand-logo-mark");
+  if (!logoEl) return;
+  wifzyLogoTapCount += 1;
+  clearTimeout(wifzyLogoTapTimer);
+  if (wifzyLogoTapCount >= 5) {
+    wifzyLogoTapCount = 0;
+    launchWifzyPopEasterEgg(logoEl);
+  } else {
+    wifzyLogoTapTimer = setTimeout(() => {
+      wifzyLogoTapCount = 0;
+    }, 1500);
+  }
+});
 
 function normalizeThemeName(raw) {
   if (!raw) return "paper";
@@ -540,6 +2404,7 @@ function applyAppearance({ modePref, theme }) {
     root.setAttribute("data-theme", cleanTheme);
   }
   syncThemeControls();
+  syncWifzyActiveWorld();
 }
 
 window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change", () => {
@@ -3175,12 +5040,42 @@ async function downloadChunkedFile(fileMeta, buttonEl, dmContext = null) {
 }
 
 let activeLightboxBlobUrl = null;
-function openLightboxMedia({ kind, src, isBlobUrl = false }) {
+let activeLightboxMedia = null;
+
+function inferLightboxFileName(media) {
+  if (media?.fileName) return media.fileName;
+  let ext = media?.kind === "video" ? "mp4" : "png";
+  const match = /^data:(?:image|video)\/([a-z0-9.+-]+)/i.exec(media?.src || "");
+  if (match) {
+    const sub = match[1].toLowerCase();
+    ext = sub === "jpeg" ? "jpg" : sub;
+  }
+  return `${IS_WIFZY ? "wifzy" : "wifichat"}-${Date.now()}.${ext}`;
+}
+
+function downloadActiveLightboxMedia() {
+  if (!activeLightboxMedia?.src) return;
+  const link = document.createElement("a");
+  link.href = activeLightboxMedia.src;
+  link.download = inferLightboxFileName(activeLightboxMedia);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  showToast("Downloaded!");
+}
+
+function openLightboxMedia({ kind, src, fileName = "", isBlobUrl = false }) {
   if (activeLightboxBlobUrl) {
     URL.revokeObjectURL(activeLightboxBlobUrl);
     activeLightboxBlobUrl = null;
   }
   if (isBlobUrl) activeLightboxBlobUrl = src;
+  activeLightboxMedia = {
+    kind,
+    src,
+    fileName: String(fileName || "").trim(),
+    isBlobUrl,
+  };
 
   els.lightboxVideo.pause();
   els.lightboxVideo.removeAttribute("src");
@@ -3208,6 +5103,7 @@ function closeLightbox() {
   els.lightboxVideo.removeAttribute("src");
   els.lightboxImg.removeAttribute("src");
   els.imageLightbox.classList.add("hidden");
+  activeLightboxMedia = null;
   if (activeLightboxBlobUrl) {
     URL.revokeObjectURL(activeLightboxBlobUrl);
     activeLightboxBlobUrl = null;
@@ -3426,6 +5322,7 @@ function deleteMessagesForMe(rawIds) {
 }
 
 function renderFeed() {
+  saveWifzyGravityStateBeforeRender();
   closeMsgActionMenu();
   els.chatFeed.innerHTML = "";
 
@@ -3460,16 +5357,18 @@ function renderFeed() {
     p.textContent = isDmView
       ? `Personal 1-on-1 messages and files shared here are end-to-end encrypted between you and ${state.dmPeer.name}.`
       : state.mode === "public"
-      ? "Same-Wi-Fi clipboard & chat"
+      ? getWifzyPublicSubtitle()
       : `Everything shared in this room is end-to-end encrypted with your ${
           state.activePrivateRoom?.keyMode === "passphrase" ? "room passphrase" : "4-character key"
         }.${
           canSeePrivateTimers
-            ? ` Messages auto-delete after ${formatIdleTtlLabel(
-                state.activePrivateRoom?.messageTtlMs,
-                false,
-                60 * 60 * 1000
-              )}.`
+            ? state.activePrivateRoom?.messageTtlMs === 0
+              ? " Messages stay until this room is deleted."
+              : ` Messages auto-delete after ${formatIdleTtlLabel(
+                  state.activePrivateRoom?.messageTtlMs,
+                  false,
+                  60 * 60 * 1000
+                )}.`
             : ""
         }`;
     hint.appendChild(heading);
@@ -3689,6 +5588,7 @@ function renderFeed() {
           openLightboxMedia({
             kind: mime.startsWith("video/") ? "video" : "image",
             src: url,
+            fileName: m.displayFile.fileName,
             isBlobUrl: true,
           });
         });
@@ -3785,6 +5685,7 @@ function renderFeed() {
     row.appendChild(wrap);
     els.chatFeed.appendChild(row);
   }
+  reapplyWifzyGravityAfterRender();
   requestAnimationFrame(updateScrollBottomBtn);
 }
 
@@ -3894,6 +5795,11 @@ async function dispatchMessage(item, skipSecretCheck = false, dmPeerOverride = s
 function handleSendText() {
   const text = els.messageInput.value.trim();
   if (!text) return;
+  if (handleWifzyComposerCommand(text)) {
+    els.messageInput.value = "";
+    els.messageInput.style.height = "auto";
+    return;
+  }
   const mentions = extractActiveMentions(text);
   const replyTo = state.replyTo ? { ...state.replyTo } : null;
   dispatchMessage({ kind: "text", text, mentions, replyTo });
@@ -3943,6 +5849,7 @@ async function sendFileOrImage(file, skipEditor = false) {
 
   const targetDmPeer = state.dmPeer;
   const pendingReply = state.replyTo ? { ...state.replyTo } : null;
+  let forceFullQuality = state.hdImages;
 
   // Open Crop/Rotate/Markup/Trim editor for images and browser-supported videos
   if (!skipEditor) {
@@ -3955,9 +5862,13 @@ async function sendFileOrImage(file, skipEditor = false) {
         const edited = await mediaEditor.open({
           file,
           mode: isSupportedVideo ? "video" : "image",
+          hd: state.hdImages,
         });
         if (!edited || !edited.file) return false;
         file = edited.file;
+        if (typeof edited.hd === "boolean") {
+          forceFullQuality = edited.hd;
+        }
         if (file.size > MAX_FILE_BYTES) {
           showToast("Edited file exceeds the 200 MB limit.");
           return false;
@@ -3968,9 +5879,11 @@ async function sendFileOrImage(file, skipEditor = false) {
     }
   }
 
-  // Fast inline preview path for small images (<= 450 KB)
+  // Fast inline preview path for small images (<= 450 KB) when HD is off
   const isInlineSafeImage =
-    /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type) && file.size <= 450_000;
+    !forceFullQuality &&
+    /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type) &&
+    file.size <= 450_000;
   if (isInlineSafeImage) {
     try {
       const imageData = await compressImageFile(file);
@@ -4160,13 +6073,51 @@ function isPreviewableMediaFile(file) {
   );
 }
 
-function makeCleanZipName(baseName) {
-  const cleaned = String(baseName || "")
+function makeCleanZipName(baseName, fallbackBase = "Wifzy-Batch") {
+  const stripExt = String(baseName || "").trim().replace(/\.zip$/i, "");
+  const cleaned = stripExt
     .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_")
     .replace(/^\.+|\.+$/g, "")
     .trim()
     .slice(0, 64);
-  return `${cleaned || "Wifzy-Batch"}.zip`;
+  const fallbackClean = String(fallbackBase || "Wifzy-Batch")
+    .trim()
+    .replace(/\.zip$/i, "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_")
+    .replace(/^\.+|\.+$/g, "")
+    .trim()
+    .slice(0, 64);
+  return `${cleaned || fallbackClean || "Wifzy-Batch"}.zip`;
+}
+
+let pendingZipNamePrompt = null;
+function closeZipNameModal(result = null) {
+  els.zipNameModal?.classList.add("hidden");
+  const pending = pendingZipNamePrompt;
+  pendingZipNamePrompt = null;
+  pending?.resolve(result);
+}
+
+function promptZipFileName({ defaultBase, fileCount, estimatedBytes }) {
+  if (!els.zipNameModal || !els.zipNameInput) {
+    return Promise.resolve(makeCleanZipName(defaultBase));
+  }
+  if (pendingZipNamePrompt) {
+    closeZipNameModal(null);
+  }
+  const cleanDefault = makeCleanZipName(defaultBase).replace(/\.zip$/i, "");
+  if (els.zipNameSubtitle) {
+    els.zipNameSubtitle.textContent = `${fileCount} file${fileCount === 1 ? "" : "s"} · ${formatBytes(
+      estimatedBytes
+    )} — leave blank for ${cleanDefault}.zip`;
+  }
+  els.zipNameInput.value = "";
+  els.zipNameInput.placeholder = cleanDefault;
+  els.zipNameModal.classList.remove("hidden");
+  setTimeout(() => els.zipNameInput?.focus(), 40);
+  return new Promise((resolve) => {
+    pendingZipNamePrompt = { resolve, defaultBase: cleanDefault };
+  });
 }
 
 async function readDirectoryEntriesRecursive(dirEntry, prefix = "") {
@@ -4274,7 +6225,13 @@ async function handleIncomingBatch(entries, options = {}) {
     return;
   }
 
-  const zipName = makeCleanZipName(isFolder && folderName ? folderName : "Wifzy-Batch");
+  const defaultZipBase = isFolder && folderName ? folderName : "Wifzy-Batch";
+  const zipName = await promptZipFileName({
+    defaultBase: defaultZipBase,
+    fileCount: list.length,
+    estimatedBytes,
+  });
+  if (!zipName) return;
   let zipFile = null;
   if (els.uploadPauseBtn) els.uploadPauseBtn.disabled = true;
   if (els.uploadCancelBtn) els.uploadCancelBtn.disabled = true;
@@ -4382,11 +6339,11 @@ function renderActiveRooms(rooms = state.activeRooms) {
       timersWrap.className = "room-card-timers-wrap";
       const timersText = document.createElement("div");
       timersText.className = "room-card-timers";
-      timersText.textContent = `${formatIdleTtlLabel(room.idleTtlMs, true)} idle · ${formatIdleTtlLabel(
-        room.messageTtlMs,
-        true,
-        60 * 60 * 1000
-      )} msgs`;
+      const msgTimerLabel =
+        room.messageTtlMs === 0
+          ? "kept till deleted"
+          : `${formatIdleTtlLabel(room.messageTtlMs, true, 60 * 60 * 1000)} msgs`;
+      timersText.textContent = `${formatIdleTtlLabel(room.idleTtlMs, true)} idle · ${msgTimerLabel}`;
       timersWrap.appendChild(timersText);
 
       if (isCreator) {
@@ -4806,7 +6763,7 @@ function syncMessageTtlBounds(clampSelection = true) {
   const maxMins = getMaxAllowedMessageMinutes();
   els.msgTtlMenu?.querySelectorAll("[data-msg-ttl-choice]").forEach((btn) => {
     const val = btn.dataset.msgTtlChoice;
-    if (val === "custom") return;
+    if (val === "custom" || val === "room") return;
     const mins = Number(val);
     const allowed = Number.isFinite(mins) && mins <= maxMins;
     btn.classList.toggle("hidden", !allowed);
@@ -4827,6 +6784,8 @@ function syncMessageTtlBounds(clampSelection = true) {
   }
 
   if (!clampSelection) return;
+
+  if (state.createMessageTtlChoice === "room") return;
 
   if (state.createMessageTtlChoice === "custom") {
     const rawCustom = (els.customMsgTtlInput?.value || "").trim();
@@ -4855,16 +6814,23 @@ function setCreateTtlChoice(kind, choice) {
   const cfg = getCreateTtlConfigs()[kind];
   if (!cfg) return;
   const maxAllowed = kind === "message" ? getMaxAllowedMessageMinutes() : 300;
-  const allowed = new Set(["15", "30", "60", "120", "300", "custom"]);
+  const allowed =
+    kind === "message"
+      ? new Set(["15", "30", "60", "120", "300", "custom", "room"])
+      : new Set(["15", "30", "60", "120", "300", "custom"]);
   let clean = allowed.has(String(choice)) ? String(choice) : cfg.defaultChoice;
-  if (kind === "message" && clean !== "custom" && Number(clean) > maxAllowed) {
+  if (kind === "message" && clean !== "custom" && clean !== "room" && Number(clean) > maxAllowed) {
     const fallbackPreset = [300, 120, 60, 30, 15].find((m) => m <= maxAllowed);
     clean = fallbackPreset !== undefined ? String(fallbackPreset) : "custom";
   }
   state[cfg.stateKey] = clean;
   if (cfg.labelEl) {
     cfg.labelEl.textContent =
-      clean === "custom" ? "Custom (min)" : formatIdleTtlLabel(Number(clean) * 60 * 1000);
+      clean === "custom"
+        ? "Custom (min)"
+        : clean === "room"
+        ? "Delete with room"
+        : formatIdleTtlLabel(Number(clean) * 60 * 1000);
   }
   cfg.menu?.querySelectorAll(cfg.attrSelector).forEach((btn) => {
     const isActive = btn.dataset[cfg.datasetKey] === clean;
@@ -4894,6 +6860,9 @@ function setAdvancedOptionsOpen(open) {
 function resolveCreateTtlMinutes(kind, maxMinutes = 300) {
   const cfg = getCreateTtlConfigs()[kind];
   const choice = state[cfg.stateKey];
+  if (kind === "message" && choice === "room") {
+    return 0;
+  }
   if (choice !== "custom") {
     return Number(choice);
   }
@@ -4994,7 +6963,7 @@ async function handleCreateRoom() {
 
   const messageTtlMinutes = resolveCreateTtlMinutes("message", idleTtlMinutes);
   if (messageTtlMinutes === null) return;
-  if (messageTtlMinutes > idleTtlMinutes) {
+  if (messageTtlMinutes > 0 && messageTtlMinutes > idleTtlMinutes) {
     setAdvancedOptionsOpen(true);
     els.createRoomError.textContent = `Message auto-delete cannot exceed room idle timer (${formatIdleTtlLabel(
       idleTtlMinutes * 60000
@@ -5147,6 +7116,8 @@ document.addEventListener("click", (e) => {
   if (state.openingPopoverTick) return;
   if (!(e.target instanceof Node) || !e.target.isConnected) return;
   if (els.mediaEditorModal && !els.mediaEditorModal.classList.contains("hidden")) return;
+  if (els.zipNameModal && !els.zipNameModal.classList.contains("hidden")) return;
+  if (els.aiSearchModal && !els.aiSearchModal.classList.contains("hidden")) return;
   if (!els.imageLightbox.classList.contains("hidden")) return;
   if (!els.secretWarningModal.classList.contains("hidden")) return;
   if (!els.infoModal.classList.contains("hidden")) return;
@@ -5199,6 +7170,18 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (els.aiSearchModal && !els.aiSearchModal.classList.contains("hidden")) {
+      closeAiSearchModal();
+      return;
+    }
+    if (els.zipNameModal && !els.zipNameModal.classList.contains("hidden")) {
+      closeZipNameModal(null);
+      return;
+    }
+    if (els.imageLightbox && !els.imageLightbox.classList.contains("hidden")) {
+      closeLightbox();
+      return;
+    }
     if (els.attachMenu && !els.attachMenu.classList.contains("hidden")) {
       closeAttachMenu();
       els.attachFileBtn?.focus();
@@ -5403,9 +7386,19 @@ els.messageInput.addEventListener("keydown", (e) => {
     handleComposerTabKey(e.shiftKey);
     return;
   }
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    handleSendText();
+  if (e.key === "Enter" && !e.isComposing) {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      handleSendText();
+      return;
+    }
+    const isMobileLike =
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+    if (!isMobileLike && !e.shiftKey) {
+      e.preventDefault();
+      handleSendText();
+    }
   }
 });
 
@@ -5859,7 +7852,57 @@ els.secretToPrivateBtn.addEventListener("click", () => {
   openRoomsModal();
 });
 
+// Wifzy-only AI Search Launcher (/search)
+els.closeAiSearchModalBtn?.addEventListener("click", closeAiSearchModal);
+els.cancelAiSearchBtn?.addEventListener("click", closeAiSearchModal);
+els.confirmAiSearchBtn?.addEventListener("click", submitAiSearch);
+els.aiEngineBtns?.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setWifzySearchEngine(btn.dataset.searchEngine);
+    els.aiSearchInput?.focus();
+  });
+});
+els.aiSearchInput?.addEventListener("input", autoResizeAiSearchInput);
+els.aiSearchInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      submitAiSearch();
+      return;
+    }
+    const isMobileLike =
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+    if (!isMobileLike && !e.shiftKey) {
+      e.preventDefault();
+      submitAiSearch();
+    }
+  }
+});
+els.aiSearchModal?.addEventListener("click", (e) => {
+  if (e.target === els.aiSearchModal) closeAiSearchModal();
+});
+
+// Custom Zip Name Modal
+els.closeZipNameModalBtn?.addEventListener("click", () => closeZipNameModal(null));
+els.cancelZipNameBtn?.addEventListener("click", () => closeZipNameModal(null));
+els.confirmZipNameBtn?.addEventListener("click", () => {
+  const base = pendingZipNamePrompt?.defaultBase || "Wifzy-Batch";
+  closeZipNameModal(makeCleanZipName(els.zipNameInput?.value || "", base));
+});
+els.zipNameInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const base = pendingZipNamePrompt?.defaultBase || "Wifzy-Batch";
+    closeZipNameModal(makeCleanZipName(els.zipNameInput?.value || "", base));
+  }
+});
+els.zipNameModal?.addEventListener("click", (e) => {
+  if (e.target === els.zipNameModal) closeZipNameModal(null);
+});
+
 // Image/Video Lightbox
+els.downloadLightboxBtn?.addEventListener("click", downloadActiveLightboxMedia);
 els.closeLightboxBtn.addEventListener("click", closeLightbox);
 els.imageLightbox.addEventListener("click", (e) => {
   if (e.target === els.imageLightbox) closeLightbox();
@@ -5887,6 +7930,7 @@ window.addEventListener("pagehide", () => {
 
 // Boot
 syncThemeControls();
+syncWifzyActiveWorld();
 loadSavedProfile();
 renderFeed();
 connectSocket();

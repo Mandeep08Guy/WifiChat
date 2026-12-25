@@ -24,6 +24,7 @@ interface FileMeta {
 const FILE_TTL_MS = 60 * 60 * 1000; // 1 hour default
 const MIN_FILE_TTL_MS = 60 * 1000; // 1 minute min
 const MAX_FILE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours max
+const ROOM_LIFETIME_FILE_SAFETY_TTL_MS = 24 * 60 * 60 * 1000; // 24h safety cap for room-lifetime uploads
 const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
 const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB safety ceiling per chunk
 
@@ -58,10 +59,12 @@ export class FileStore extends DurableObject<Env> {
     }
 
     const ttlMs =
-      typeof params.ttlMs === "number" &&
-      Number.isFinite(params.ttlMs) &&
-      params.ttlMs >= MIN_FILE_TTL_MS &&
-      params.ttlMs <= MAX_FILE_TTL_MS
+      params.ttlMs === 0 && params.scopeKey.startsWith("priv:")
+        ? ROOM_LIFETIME_FILE_SAFETY_TTL_MS
+        : typeof params.ttlMs === "number" &&
+          Number.isFinite(params.ttlMs) &&
+          params.ttlMs >= MIN_FILE_TTL_MS &&
+          params.ttlMs <= MAX_FILE_TTL_MS
         ? Math.round(params.ttlMs)
         : FILE_TTL_MS;
 

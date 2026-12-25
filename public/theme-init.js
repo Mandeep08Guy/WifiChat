@@ -8,6 +8,30 @@
     cyberpunk: "plum",
     slate: "mono",
   };
+  var root = document.documentElement;
+  var isWifzy =
+    root.getAttribute("data-site") === "wifzy" ||
+    /^wifzy\./i.test((location && location.hostname) || "");
+  if (isWifzy) {
+    root.setAttribute("data-site", "wifzy");
+  }
+  var secretUnlocked = false;
+  var forestUnlocked = false;
+  var oceanUnlocked = false;
+  var spaceUnlocked = false;
+  var emberUnlocked = false;
+  try {
+    secretUnlocked = isWifzy && localStorage.getItem("wifidrop_wifzy_secret") === "1";
+    forestUnlocked = isWifzy && localStorage.getItem("wifidrop_wifzy_forest") === "1";
+    oceanUnlocked = isWifzy && localStorage.getItem("wifidrop_wifzy_ocean") === "1";
+    spaceUnlocked = isWifzy && localStorage.getItem("wifidrop_wifzy_space") === "1";
+    emberUnlocked = isWifzy && localStorage.getItem("wifidrop_wifzy_ember") === "1";
+    if (secretUnlocked) root.setAttribute("data-secret-unlocked", "true");
+    if (forestUnlocked) root.setAttribute("data-forest-unlocked", "true");
+    if (oceanUnlocked) root.setAttribute("data-ocean-unlocked", "true");
+    if (spaceUnlocked) root.setAttribute("data-space-unlocked", "true");
+    if (emberUnlocked) root.setAttribute("data-ember-unlocked", "true");
+  } catch (e) {}
   var VALID = {
     paper: true,
     matcha: true,
@@ -16,6 +40,16 @@
     plum: true,
     sepia: true,
     mono: true,
+    electric: isWifzy,
+    citrus: isWifzy,
+    berry: isWifzy,
+    lagoon: isWifzy,
+    candy: isWifzy,
+    gold: isWifzy && secretUnlocked,
+    forest: isWifzy && forestUnlocked,
+    ocean: isWifzy && oceanUnlocked,
+    space: isWifzy && spaceUnlocked,
+    ember: isWifzy && emberUnlocked,
   };
   try {
     var rawTheme = localStorage.getItem("wifidrop_theme") || "paper";
@@ -33,7 +67,6 @@
           ? "dark"
           : "light"
         : modePref;
-    var root = document.documentElement;
     root.setAttribute("data-theme", theme);
     root.setAttribute("data-mode", resolvedMode);
     root.setAttribute("data-mode-pref", modePref);

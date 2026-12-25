@@ -32,8 +32,14 @@ export class MediaEditor {
     this.tool = "crop"; // "crop" | "pan" | "draw"
     this.aspect = "free"; // "free" | "1:1" | "4:3" | "16:9"
     this.crop = { x: 0, y: 0, w: 1, h: 1 }; // normalized to rotated preview canvas [0..1]
-    this.strokes = []; // { color, widthNorm, points: [{ u, v }] } in source [0..1] coords
+    this.strokes = []; // { mode: "draw"|"erase", color?, widthNorm, points: [{ u, v }] } in source [0..1] coords
+    this.undoStack = [];
     this.activeStroke = null;
+    this.eraserMode = "none"; // "none" | "part" | "line"
+    this.activeLineErase = false;
+    this.pendingLineUndo = null;
+    this.lineEraseChanged = false;
+    this.inkCanvas = null;
     this.penColor = MARKUP_COLORS[0];
     this.penWidth = 0.008;
 
@@ -51,6 +57,9 @@ export class MediaEditor {
     this.trimEnd = 0;
     this.isPlaying = false;
     this.isExporting = false;
+    this.hd = false;
+    this.cropMenuOpen = false;
+    this.drawMenuOpen = false;
 
     // Crop interaction state
     this.dragMode = null; // "move" | "nw" | "ne" | "sw" | "se" | null
@@ -73,6 +82,7 @@ export class MediaEditor {
       if (hex === this.penColor) btn.classList.add("active");
       btn.addEventListener("click", () => {
         this.penColor = hex;
+        this.eraserMode = "none";
         this.tool = "draw";
         this.syncToolbar();
       });
@@ -94,11 +104,13 @@ export class MediaEditor {
       flipBtn,
       undoBtn,
       resetBtn,
+      hdBtn,
       zoomOutBtn,
       zoomResetBtn,
       zoomInBtn,
       aspectBtns,
-      sizeSelect,
+      brushSlider,
+      eraserBtn,
       playPauseBtn,
       trimStartInput,
       trimEndInput,
@@ -109,18 +121,34 @@ export class MediaEditor {
     skipBtn.addEventListener("click", () => this.finishWithOriginal());
     applyBtn.addEventListener("click", () => this.applyAndFinish());
 
-    toolCropBtn.addEventListener("click", () => {
-      this.tool = "crop";
+    toolCropBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.drawMenuOpen = false;
+      if (this.tool === "crop" && this.mode !== "avatar") {
+        this.cropMenuOpen = !this.cropMenuOpen;
+      } else {
+        this.tool = "crop";
+        this.cropMenuOpen = false;
+      }
       this.syncToolbar();
       this.drawFrame();
     });
     toolPanBtn?.addEventListener("click", () => {
       this.tool = "pan";
+      this.cropMenuOpen = false;
+      this.drawMenuOpen = false;
       this.syncToolbar();
       this.drawFrame();
     });
-    toolDrawBtn.addEventListener("click", () => {
-      this.tool = "draw";
+    toolDrawBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.cropMenuOpen = false;
+      if (this.tool === "draw") {
+        this.drawMenuOpen = !this.drawMenuOpen;
+      } else {
+        this.tool = "draw";
+        this.drawMenuOpen = false;
+      }
       this.syncToolbar();
       this.drawFrame();
     });
@@ -133,20 +161,29 @@ export class MediaEditor {
       this.rotation = (this.rotation + 90) % 360;
       this.resetCropForAspect();
       this.resetView(false);
+      this.syncToolbar();
       this.drawFrame();
     });
     flipBtn.addEventListener("click", () => {
       this.flipH = !this.flipH;
+      this.syncToolbar();
       this.drawFrame();
     });
     undoBtn.addEventListener("click", () => {
-      this.strokes.pop();
+      if (this.undoStack.length > 0) {
+        this.strokes = this.undoStack.pop();
+      } else if (this.strokes.length > 0) {
+        this.strokes.pop();
+      }
+      this.syncToolbar();
       this.drawFrame();
     });
     resetBtn.addEventListener("click", () => {
       this.rotation = 0;
       this.flipH = false;
       this.strokes = [];
+      this.undoStack = [];
+      this.eraserMode = "none";
       this.aspect = this.mode === "avatar" ? "1:1" : "free";
       this.resetCropForAspect();
       this.resetView(false);
@@ -158,20 +195,61 @@ export class MediaEditor {
       this.syncToolbar();
       this.drawFrame();
     });
+    hdBtn?.addEventListener("click", () => {
+      if (this.mode !== "image" || this.isExporting) return;
+      this.hd = !this.hd;
+      this.syncToolbar();
+      this.dom.onHdChange?.(this.hd);
+    });
 
     aspectBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         if (this.mode === "avatar") return;
         this.aspect = btn.dataset.aspect;
         this.tool = "crop";
+        this.cropMenuOpen = false;
         this.resetCropForAspect();
         this.syncToolbar();
         this.drawFrame();
       });
     });
 
-    sizeSelect.addEventListener("change", () => {
-      this.penWidth = Number(sizeSelect.value) || 0.008;
+    document.addEventListener("click", (e) => {
+      if (!this.isOpen) return;
+      let changed = false;
+      if (this.cropMenuOpen && !e.target.closest?.(".editor-crop-wrap:not(.editor-markup-wrap)")) {
+        this.cropMenuOpen = false;
+        changed = true;
+      }
+      if (this.drawMenuOpen && !e.target.closest?.(".editor-markup-wrap")) {
+        this.drawMenuOpen = false;
+        changed = true;
+      }
+      if (changed) this.syncToolbar();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.isOpen && (this.cropMenuOpen || this.drawMenuOpen)) {
+        e.stopPropagation();
+        this.cropMenuOpen = false;
+        this.drawMenuOpen = false;
+        this.syncToolbar();
+      }
+    });
+
+    brushSlider?.addEventListener("input", () => {
+      this.penWidth = clamp(Number(brushSlider.value) || 0.008, 0.002, 0.045);
+      this.syncBrushPreview();
+    });
+
+    eraserBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.tool = "draw";
+      this.eraserMode =
+        this.eraserMode === "none" ? "part" : this.eraserMode === "part" ? "line" : "none";
+      this.syncToolbar();
+      this.drawFrame();
     });
 
     // Video controls
@@ -182,6 +260,7 @@ export class MediaEditor {
       trimStartInput.value = String(this.trimStart);
       if (this.sourceVideo) this.sourceVideo.currentTime = this.trimStart;
       this.updateTrimLabels();
+      this.syncToolbar();
     });
     trimEndInput.addEventListener("input", () => {
       const val = Number(trimEndInput.value);
@@ -189,6 +268,7 @@ export class MediaEditor {
       trimEndInput.value = String(this.trimEnd);
       if (this.sourceVideo) this.sourceVideo.currentTime = this.trimEnd;
       this.updateTrimLabels();
+      this.syncToolbar();
     });
 
     // Pointer, wheel & pinch zoom interactions on preview canvas
@@ -309,6 +389,7 @@ export class MediaEditor {
       aspectRow,
       aspectBtns,
       videoTrimBar,
+      hdBtn,
       skipBtn,
       applyBtn,
       titleEl,
@@ -318,16 +399,60 @@ export class MediaEditor {
     toolPanBtn?.classList.toggle("active", this.tool === "pan");
     toolDrawBtn.classList.toggle("active", this.tool === "draw");
     canvas?.classList.toggle("pan-mode", this.tool === "pan");
-    drawSubbar.classList.toggle("hidden", this.tool !== "draw");
+    canvas?.classList.toggle("erase-mode", this.tool === "draw" && this.eraserMode !== "none");
+    const showDrawPopover = this.tool === "draw" && this.drawMenuOpen;
+    drawSubbar.classList.toggle("hidden", !showDrawPopover);
+    toolDrawBtn.setAttribute("aria-expanded", String(showDrawPopover));
+    if (this.dom.markupColorDot) {
+      const isErasing = this.eraserMode !== "none";
+      this.dom.markupColorDot.dataset.eraser = String(isErasing);
+      this.dom.markupColorDot.style.background = isErasing ? "transparent" : this.penColor;
+    }
+    if (this.dom.eraserBtn) {
+      const mode = this.eraserMode;
+      this.dom.eraserBtn.classList.toggle("active", mode !== "none");
+      this.dom.eraserBtn.setAttribute("aria-pressed", String(mode !== "none"));
+      const labelEl = this.dom.eraserBtn.querySelector(".editor-eraser-label");
+      if (labelEl) {
+        labelEl.textContent =
+          mode === "part" ? "Erase part" : mode === "line" ? "Erase line" : "Eraser";
+      }
+      this.dom.eraserBtn.title =
+        mode === "part"
+          ? "Erase hovered part (tap again for Erase line)"
+          : mode === "line"
+          ? "Erase whole line (tap again to draw)"
+          : "Toggle eraser (part / whole line)";
+    }
+    this.syncBrushPreview();
 
     this.dom.colorRow.querySelectorAll(".editor-color-dot").forEach((d) => {
-      d.classList.toggle("active", d.dataset.color === this.penColor);
+      d.classList.toggle("active", this.eraserMode === "none" && d.dataset.color === this.penColor);
     });
 
-    aspectRow.classList.toggle("hidden", this.mode === "avatar" || this.tool !== "crop");
+    const showCropDropdown =
+      this.mode !== "avatar" && this.tool === "crop" && this.cropMenuOpen;
+    aspectRow.classList.toggle("hidden", !showCropDropdown);
+    toolCropBtn.setAttribute("aria-expanded", String(showCropDropdown));
+    const caretEl = toolCropBtn.querySelector(".editor-crop-caret");
+    if (caretEl) caretEl.classList.toggle("hidden", this.mode === "avatar");
     aspectBtns.forEach((b) => b.classList.toggle("active", b.dataset.aspect === this.aspect));
+    if (this.dom.undoBtn) {
+      this.dom.undoBtn.disabled = this.undoStack.length === 0 && this.strokes.length === 0;
+    }
     videoTrimBar.classList.toggle("hidden", this.mode !== "video");
-    skipBtn.classList.toggle("hidden", this.mode === "avatar");
+    if (hdBtn) {
+      const showHd = this.shouldShowHdToggle();
+      hdBtn.classList.toggle("hidden", !showHd);
+      hdBtn.classList.toggle("active", showHd && this.hd);
+      hdBtn.setAttribute("aria-pressed", String(showHd && this.hd));
+      hdBtn.title =
+        showHd && this.hd
+          ? "HD on: sent file keeps full quality (applies to sent file)"
+          : "Send full quality without compression (applies to sent file)";
+    }
+    const hasEdits = this.mode !== "avatar" && this.hasAnyEdits();
+    skipBtn.classList.toggle("hidden", this.mode === "avatar" || !hasEdits);
     this.syncZoomControls();
 
     if (this.mode === "avatar") {
@@ -335,10 +460,25 @@ export class MediaEditor {
       applyBtn.textContent = "Save Photo";
     } else if (this.mode === "video") {
       titleEl.textContent = "Edit Video";
-      applyBtn.textContent = "Apply & Send";
+      applyBtn.textContent = hasEdits ? "Apply & Send" : "Send";
     } else {
       titleEl.textContent = "Edit Image";
-      applyBtn.textContent = "Apply & Send";
+      applyBtn.textContent = hasEdits ? "Apply & Send" : "Send";
+    }
+  }
+
+  syncBrushPreview() {
+    if (this.dom.brushSlider && Number(this.dom.brushSlider.value) !== this.penWidth) {
+      this.dom.brushSlider.value = String(this.penWidth);
+    }
+    if (this.dom.brushPreview) {
+      const frac = clamp((this.penWidth - 0.002) / (0.045 - 0.002), 0, 1);
+      const px = Math.round(4 + frac * 18);
+      this.dom.brushPreview.style.width = `${px}px`;
+      this.dom.brushPreview.style.height = `${px}px`;
+      this.dom.brushPreview.style.background =
+        this.eraserMode !== "none" ? "transparent" : this.penColor;
+      this.dom.brushPreview.style.borderStyle = this.eraserMode !== "none" ? "dashed" : "solid";
     }
   }
 
@@ -457,20 +597,29 @@ export class MediaEditor {
     }
   }
 
-  async open({ file, mode = "image" }) {
+  async open({ file, mode = "image", hd = false }) {
     this.cleanupMedia();
     this.mode = mode;
     this.file = file;
+    this.hd = mode === "image" ? Boolean(hd) : false;
     this.rotation = 0;
     this.flipH = false;
     this.strokes = [];
+    this.undoStack = [];
     this.activeStroke = null;
+    this.eraserMode = "none";
+    this.activeLineErase = false;
+    this.pendingLineUndo = null;
+    this.lineEraseChanged = false;
     this.aspect = mode === "avatar" ? "1:1" : "free";
     this.tool = "crop";
+    this.cropMenuOpen = false;
+    this.drawMenuOpen = false;
     this.isExporting = false;
     this.dom.exportStatus.classList.add("hidden");
     this.dom.applyBtn.disabled = false;
     this.dom.skipBtn.disabled = false;
+    if (this.dom.hdBtn) this.dom.hdBtn.disabled = false;
 
     this.objectUrl = URL.createObjectURL(file);
 
@@ -540,7 +689,7 @@ export class MediaEditor {
     }
   }
 
-  drawMediaAndStrokes(ctx, w, h) {
+  drawMediaAndStrokes(ctx, w, h, inkScale = 1) {
     const media = this.mode === "video" ? this.sourceVideo : this.sourceImg;
     if (!media) return;
 
@@ -556,43 +705,85 @@ export class MediaEditor {
     ctx.drawImage(media, 0, 0, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
 
-    // Draw markup strokes using display coordinate mapping
+    // Composite markup strokes on an offscreen layer so partial eraser never punches through the photo
     const allStrokes = this.activeStroke ? [...this.strokes, this.activeStroke] : this.strokes;
+    if (!allStrokes.length) return;
+
+    if (!this.inkCanvas) {
+      this.inkCanvas = document.createElement("canvas");
+    }
+    const iw = Math.max(1, Math.round(w * inkScale));
+    const ih = Math.max(1, Math.round(h * inkScale));
+    if (this.inkCanvas.width !== iw || this.inkCanvas.height !== ih) {
+      this.inkCanvas.width = iw;
+      this.inkCanvas.height = ih;
+    }
+    const inkCtx = this.inkCanvas.getContext("2d");
+    inkCtx.setTransform(inkScale, 0, 0, inkScale, 0, 0);
+    inkCtx.clearRect(0, 0, w, h);
+
     for (const s of allStrokes) {
       if (!s.points.length) continue;
-      ctx.save();
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = Math.max(2, s.widthNorm * Math.min(w, h));
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
+      inkCtx.save();
+      const isErase = s.mode === "erase";
+      inkCtx.globalCompositeOperation = isErase ? "destination-out" : "source-over";
+      inkCtx.strokeStyle = isErase ? "#000000" : s.color;
+      inkCtx.lineWidth = Math.max(2, s.widthNorm * Math.min(w, h));
+      inkCtx.lineCap = "round";
+      inkCtx.lineJoin = "round";
+      inkCtx.beginPath();
       s.points.forEach((pt, idx) => {
         const { nx, ny } = this.sourceUVToDisplay(pt.u, pt.v);
         const px = nx * w;
         const py = ny * h;
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        if (idx === 0) inkCtx.moveTo(px, py);
+        else inkCtx.lineTo(px, py);
       });
-      ctx.stroke();
-      ctx.restore();
+      if (s.points.length === 1) {
+        const { nx, ny } = this.sourceUVToDisplay(s.points[0].u, s.points[0].v);
+        inkCtx.lineTo(nx * w + 0.01, ny * h);
+      }
+      inkCtx.stroke();
+      inkCtx.restore();
     }
+
+    ctx.drawImage(this.inkCanvas, 0, 0, w, h);
   }
 
   drawFrame() {
     const canvas = this.dom.canvas;
     const { tw, th } = this.getTransformedSize();
+    const isPortraitImg = this.mode !== "avatar" && th > tw * 1.08;
+    const isPortraitLayout = isPortraitImg && window.innerWidth > 740;
+    this.dom.modalCard?.classList.toggle("is-portrait", isPortraitLayout);
+
     const pad = 10;
-    const stageWidth = this.dom.stageEl?.clientWidth ? this.dom.stageEl.clientWidth - 20 : 0;
-    const maxW = Math.max(200, Math.min(640, (stageWidth || 640) - pad * 2));
-    const maxH = Math.max(200, Math.min(440, Math.round(window.innerHeight * 0.45) - pad * 2));
+    const maxW = isPortraitLayout
+      ? Math.max(220, Math.min(440, Math.round(window.innerWidth * 0.48) - pad * 2))
+      : Math.max(
+          220,
+          Math.min(740, Math.round(window.innerWidth * 0.94) - (window.innerWidth > 560 ? 88 : 56))
+        );
+    const maxH = isPortraitLayout
+      ? Math.max(280, Math.min(620, Math.round(window.innerHeight * 0.72) - pad * 2))
+      : Math.max(220, Math.min(500, Math.round(window.innerHeight * 0.52) - pad * 2));
     const fitScale = Math.min(maxW / tw, maxH / th, 2);
     const mediaW = Math.max(120, Math.round(tw * fitScale));
     const mediaH = Math.max(120, Math.round(th * fitScale));
     const totalW = mediaW + pad * 2;
     const totalH = mediaH + pad * 2;
-    const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
-    const backingW = Math.round(totalW * dpr);
-    const backingH = Math.round(totalH * dpr);
+    const baseDpr = clamp(window.devicePixelRatio || 1, 1, 3);
+    const nativeScale = Math.max(tw / mediaW, th / mediaH, 1);
+    let backingScale =
+      this.mode === "video"
+        ? baseDpr
+        : Math.min(3, Math.max(baseDpr, Math.min(nativeScale, this.zoom > 1.15 ? 3 : 2)));
+    const maxEdge = Math.max(totalW, totalH) * backingScale;
+    if (this.mode !== "video" && maxEdge > 2200) {
+      backingScale = Math.max(baseDpr, 2200 / Math.max(totalW, totalH));
+    }
+    const backingW = Math.round(totalW * backingScale);
+    const backingH = Math.round(totalH * backingScale);
 
     if (canvas.width !== backingW || canvas.height !== backingH) {
       canvas.width = backingW;
@@ -605,7 +796,7 @@ export class MediaEditor {
     this.lastMediaBox = { pad, w: mediaW, h: mediaH, totalW, totalH };
 
     const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, totalW, totalH);
@@ -618,7 +809,7 @@ export class MediaEditor {
     ctx.translate(pad, pad);
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-vx * mediaW, -vy * mediaH);
-    this.drawMediaAndStrokes(ctx, mediaW, mediaH);
+    this.drawMediaAndStrokes(ctx, mediaW, mediaH, backingScale);
     ctx.restore();
 
     if (this.tool !== "crop") {
@@ -798,12 +989,21 @@ export class MediaEditor {
 
     if (this.tool === "draw") {
       this.dom.canvas.setPointerCapture?.(e.pointerId);
+      if (this.eraserMode === "line") {
+        this.activeLineErase = true;
+        this.pendingLineUndo = this.strokes.slice();
+        this.lineEraseChanged = this.eraseLinesAt(nx, ny);
+        if (this.lineEraseChanged) {
+          this.drawFrame();
+        }
+        return;
+      }
+      this.undoStack.push(this.strokes.slice());
       const uv = this.displayToSourceUV(nx, ny);
-      this.activeStroke = {
-        color: this.penColor,
-        widthNorm: this.penWidth,
-        points: [uv],
-      };
+      this.activeStroke =
+        this.eraserMode === "part"
+          ? { mode: "erase", widthNorm: this.penWidth, points: [uv] }
+          : { mode: "draw", color: this.penColor, widthNorm: this.penWidth, points: [uv] };
       this.drawFrame();
       return;
     }
@@ -867,6 +1067,14 @@ export class MediaEditor {
     }
 
     const { nx, ny } = this.getCanvasNormalizedPoint(e);
+
+    if (this.tool === "draw" && this.activeLineErase) {
+      if (this.eraseLinesAt(nx, ny)) {
+        this.lineEraseChanged = true;
+        this.drawFrame();
+      }
+      return;
+    }
 
     if (this.tool === "draw" && this.activeStroke) {
       this.activeStroke.points.push(this.displayToSourceUV(nx, ny));
@@ -946,14 +1154,29 @@ export class MediaEditor {
     }
     this.dom.canvas?.classList.remove("is-panning");
     this.panDrag = null;
+    const hadCropDrag = Boolean(this.dragMode);
+    if (this.activeLineErase) {
+      if (this.lineEraseChanged && this.pendingLineUndo) {
+        this.undoStack.push(this.pendingLineUndo);
+      }
+      this.activeLineErase = false;
+      this.pendingLineUndo = null;
+      this.lineEraseChanged = false;
+      this.syncToolbar();
+      this.drawFrame();
+    }
     if (this.activeStroke) {
       this.strokes.push(this.activeStroke);
       this.activeStroke = null;
+      this.syncToolbar();
       this.drawFrame();
     }
     this.dragMode = null;
     this.dragStart = null;
     this.cropStart = null;
+    if (hadCropDrag) {
+      this.syncToolbar();
+    }
   }
 
   hasAnyEdits() {
@@ -968,10 +1191,56 @@ export class MediaEditor {
     return (
       this.rotation !== 0 ||
       this.flipH ||
-      this.strokes.length > 0 ||
+      this.strokes.some((s) => s.mode !== "erase") ||
       !fullCrop ||
       trimmed
     );
+  }
+
+  distToSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+    const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+
+  eraseLinesAt(nx, ny) {
+    const w = Math.max(1, this.lastMediaBox.w || 320);
+    const h = Math.max(1, this.lastMediaBox.h || 240);
+    const px = nx * w;
+    const py = ny * h;
+    const eraserRadius = Math.max(6, (this.penWidth * Math.min(w, h)) / 2);
+    const beforeLen = this.strokes.length;
+    this.strokes = this.strokes.filter((s) => {
+      if (s.mode === "erase" || !s.points.length) return true;
+      const strokeRadius = Math.max(1, (s.widthNorm * Math.min(w, h)) / 2);
+      const hitDist = eraserRadius + strokeRadius;
+      if (s.points.length === 1) {
+        const d = this.sourceUVToDisplay(s.points[0].u, s.points[0].v);
+        return Math.hypot(px - d.nx * w, py - d.ny * h) > hitDist;
+      }
+      for (let i = 0; i < s.points.length - 1; i += 1) {
+        const p1 = this.sourceUVToDisplay(s.points[i].u, s.points[i].v);
+        const p2 = this.sourceUVToDisplay(s.points[i + 1].u, s.points[i + 1].v);
+        if (this.distToSegment(px, py, p1.nx * w, p1.ny * h, p2.nx * w, p2.ny * h) <= hitDist) {
+          return false;
+        }
+      }
+      return true;
+    });
+    return this.strokes.length !== beforeLen;
+  }
+
+  shouldShowHdToggle() {
+    if (this.mode !== "image" || !this.file) return false;
+    if (this.file.size <= 450_000) return true;
+    if (!this.hasAnyEdits()) return false;
+    const { tw, th } = this.getTransformedSize();
+    const cropW = Math.round(this.crop.w * tw);
+    const cropH = Math.round(this.crop.h * th);
+    return Math.max(cropW, cropH) > 1600 || this.file.type !== "image/png";
   }
 
   exportCroppedImageCanvas(maxDim = 1400) {
@@ -1109,6 +1378,7 @@ export class MediaEditor {
     this.isExporting = true;
     this.dom.applyBtn.disabled = true;
     this.dom.skipBtn.disabled = true;
+    if (this.dom.hdBtn) this.dom.hdBtn.disabled = true;
     this.dom.exportStatus.classList.remove("hidden");
 
     try {
@@ -1119,25 +1389,37 @@ export class MediaEditor {
         return;
       }
 
-      this.dom.exportStatus.textContent = "Applying edits…";
-      const out = this.exportCroppedImageCanvas(1600);
-      const mime = this.file.type === "image/png" ? "image/png" : "image/webp";
-      const blob = await new Promise((res) => out.toBlob(res, mime, 0.9));
-      const ext = mime === "image/png" ? "png" : "webp";
+      this.dom.exportStatus.textContent = this.hd ? "Applying HD edits…" : "Applying edits…";
+      const out = this.exportCroppedImageCanvas(this.hd ? Infinity : 1600);
+      let mime = "image/webp";
+      let quality = this.hd ? 0.95 : 0.9;
+      if (this.file.type === "image/png") {
+        mime = "image/png";
+        quality = undefined;
+      } else if (this.hd && /^image\/jpe?g$/i.test(this.file.type)) {
+        mime = "image/jpeg";
+        quality = 0.95;
+      }
+      const blob = await new Promise((res) => out.toBlob(res, mime, quality));
+      if (!blob) {
+        throw new Error("Could not export edited image — try Send Original.");
+      }
+      const ext = mime === "image/png" ? "png" : mime === "image/jpeg" ? "jpg" : "webp";
       const baseName = (this.file.name || "image").replace(/\.[^.]+$/, "");
       const editedFile = new File([blob], `${baseName}-edited.${ext}`, { type: mime });
-      this.closeWithResult({ kind: "file", file: editedFile });
+      this.closeWithResult({ kind: "file", file: editedFile, hd: this.hd });
     } catch (err) {
       this.isExporting = false;
       this.dom.applyBtn.disabled = false;
       this.dom.skipBtn.disabled = false;
+      if (this.dom.hdBtn) this.dom.hdBtn.disabled = false;
       this.dom.exportStatus.textContent = err instanceof Error ? err.message : "Export failed.";
     }
   }
 
   finishWithOriginal() {
     if (this.isExporting) return;
-    this.closeWithResult({ kind: "file", file: this.file });
+    this.closeWithResult({ kind: "file", file: this.file, hd: this.hd });
   }
 
   cancel() {
@@ -1148,6 +1430,9 @@ export class MediaEditor {
     const resolver = this.resolvePromise;
     this.resolvePromise = null;
     this.isOpen = false;
+    this.cropMenuOpen = false;
+    this.drawMenuOpen = false;
+    this.dom.modalCard?.classList.remove("is-portrait");
     this.dom.modal.classList.add("hidden");
     this.cleanupMedia();
     if (resolver) resolver(result);

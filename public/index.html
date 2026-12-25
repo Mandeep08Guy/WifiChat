@@ -75,6 +75,16 @@
               <button type="button" class="palette-btn" data-theme="plum"><span>Mulberry</span></button>
               <button type="button" class="palette-btn" data-theme="sepia"><span>Sepia</span></button>
               <button type="button" class="palette-btn" data-theme="mono"><span>E-Ink</span></button>
+              <button type="button" class="palette-btn wifzy-only" data-theme="electric"><span>Aurora</span></button>
+              <button type="button" class="palette-btn wifzy-only" data-theme="citrus"><span>Sunset</span></button>
+              <button type="button" class="palette-btn wifzy-only" data-theme="berry"><span>Sakura</span></button>
+              <button type="button" class="palette-btn wifzy-only" data-theme="lagoon"><span>Lagoon</span></button>
+              <button type="button" class="palette-btn wifzy-only" data-theme="candy"><span>Candy</span></button>
+              <button type="button" class="palette-btn wifzy-secret-theme" data-theme="gold"><span>Gold</span></button>
+              <button type="button" class="palette-btn wifzy-forest-theme" data-theme="forest"><span>Forest</span></button>
+              <button type="button" class="palette-btn wifzy-ocean-theme" data-theme="ocean"><span>Ocean</span></button>
+              <button type="button" class="palette-btn wifzy-space-theme" data-theme="space"><span>Space</span></button>
+              <button type="button" class="palette-btn wifzy-ember-theme" data-theme="ember"><span>Ember</span></button>
             </div>
             <div class="drawer-divider"></div>
             <button id="openInfoBtn" class="drawer-info-row" type="button">
@@ -528,6 +538,11 @@
                     <span class="hand-option-title">Custom</span>
                     <span id="customMsgTtlOptionSub" class="hand-option-sub">1 to 15 min</span>
                   </button>
+                  <button type="button" class="hand-dropdown-option span-full" role="option" aria-selected="false"
+                    data-msg-ttl-choice="room">
+                    <span class="hand-option-title">Delete with room</span>
+                    <span class="hand-option-sub">Keep until room is deleted</span>
+                  </button>
                 </div>
               </div>
               <div id="customMsgTtlWrap" class="custom-ttl-wrap hidden">
@@ -654,7 +669,18 @@
   <!-- MODAL 6: Media Lightbox (Images & Videos) -->
   <div id="imageLightbox" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="lightbox-wrap">
-      <button id="closeLightboxBtn" class="modal-close-x lightbox-close" type="button" aria-label="Close">×</button>
+      <div class="lightbox-actions">
+        <button id="downloadLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-download" type="button"
+          aria-label="Download" title="Download">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 21h14" />
+          </svg>
+        </button>
+        <button id="closeLightboxBtn" class="modal-close-x lightbox-action-btn" type="button" aria-label="Close">×</button>
+      </div>
       <img id="lightboxImg" alt="Shared preview" class="hidden" />
       <video id="lightboxVideo" controls playsinline class="hidden"></video>
     </div>
@@ -664,71 +690,183 @@
   <div id="mediaEditorModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
     aria-labelledby="editorModalTitle">
     <div class="modal-card editor-modal-card">
-      <button id="editorCloseBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
-      <h2 id="editorModalTitle" class="hand-title">Edit Image</h2>
-
-      <div class="editor-stage">
-        <canvas id="editorCanvas"></canvas>
-      </div>
-
-      <!-- Video Trim Controls -->
-      <div id="editorVideoTrimBar" class="editor-trim-bar hidden">
-        <button id="editorPlayPauseBtn" class="pill-chip-btn" type="button">Play</button>
-        <div class="trim-sliders">
-          <input id="editorTrimStart" type="range" min="0" max="10" step="0.1" value="0" aria-label="Trim start" />
-          <input id="editorTrimEnd" type="range" min="0" max="10" step="0.1" value="10" aria-label="Trim end" />
-        </div>
-        <span id="editorTrimLabel" class="trim-time-label">0:00 – 0:00</span>
-      </div>
-
-      <!-- Main Tool Row -->
-      <div class="editor-toolbar">
-        <div class="editor-tool-group">
-          <button id="editorToolCropBtn" class="pill-chip-btn active" type="button">Crop</button>
-          <button id="editorToolPanBtn" class="pill-chip-btn" type="button" title="Drag to pan when zoomed">Pan</button>
-          <button id="editorToolDrawBtn" class="pill-chip-btn" type="button">Markup</button>
-          <button id="editorRotateBtn" class="pill-chip-btn" type="button" title="Rotate 90 degrees">Rotate</button>
-          <button id="editorFlipBtn" class="pill-chip-btn" type="button" title="Flip horizontally">Flip</button>
-          <button id="editorUndoBtn" class="pill-chip-btn" type="button" title="Undo last stroke">Undo</button>
-          <button id="editorResetBtn" class="pill-chip-btn subtle" type="button">Reset</button>
-        </div>
-
-        <div class="editor-tool-group editor-zoom-group">
-          <button id="editorZoomOutBtn" class="pill-chip-btn" type="button" title="Zoom out"
-            aria-label="Zoom out">−</button>
-          <button id="editorZoomResetBtn" class="pill-chip-btn subtle editor-zoom-readout" type="button"
-            title="Reset zoom (1x)">100%</button>
-          <button id="editorZoomInBtn" class="pill-chip-btn" type="button" title="Zoom in"
-            aria-label="Zoom in">+</button>
-        </div>
-
-        <div id="editorAspectRow" class="editor-tool-group">
-          <button class="pill-chip-btn editor-aspect-btn active" data-aspect="free" type="button">Free</button>
-          <button class="pill-chip-btn editor-aspect-btn" data-aspect="1:1" type="button">1:1</button>
-          <button class="pill-chip-btn editor-aspect-btn" data-aspect="4:3" type="button">4:3</button>
-          <button class="pill-chip-btn editor-aspect-btn" data-aspect="16:9" type="button">16:9</button>
+      <div class="editor-header">
+        <h2 id="editorModalTitle" class="hand-title">Edit Image</h2>
+        <div class="editor-header-actions">
+          <button id="editorHdBtn" class="pill-chip-btn editor-hd-btn" type="button" aria-pressed="false"
+            title="Send full quality without compression (applies to sent file)">HD</button>
+          <button id="editorCloseBtn" class="modal-close-x inline" type="button" aria-label="Close">×</button>
         </div>
       </div>
 
-      <!-- Markup Sub-bar -->
-      <div id="editorDrawSubbar" class="editor-draw-subbar hidden">
-        <div id="editorColorRow" class="editor-color-row"></div>
-        <label class="editor-size-wrap">
-          <span>Size</span>
-          <select id="editorSizeSelect" class="editor-size-select">
-            <option value="0.004">Thin</option>
-            <option value="0.008" selected>Medium</option>
-            <option value="0.016">Thick</option>
-          </select>
-        </label>
-      </div>
+      <div class="editor-body">
+        <div class="editor-stage">
+          <canvas id="editorCanvas"></canvas>
+        </div>
 
-      <p id="editorExportStatus" class="editor-export-status hidden"></p>
+        <div class="editor-controls">
+          <!-- Video Trim Controls -->
+          <div id="editorVideoTrimBar" class="editor-trim-bar hidden">
+            <button id="editorPlayPauseBtn" class="pill-chip-btn" type="button">Play</button>
+            <div class="trim-sliders">
+              <input id="editorTrimStart" type="range" min="0" max="10" step="0.1" value="0" aria-label="Trim start" />
+              <input id="editorTrimEnd" type="range" min="0" max="10" step="0.1" value="10" aria-label="Trim end" />
+            </div>
+            <span id="editorTrimLabel" class="trim-time-label">0:00 – 0:00</span>
+          </div>
 
-      <div class="modal-btn-row">
-        <button id="editorCancelBtn" class="btn-secondary" type="button">Cancel</button>
-        <button id="editorSkipBtn" class="btn-secondary" type="button">Send Original</button>
-        <button id="editorApplyBtn" class="btn-primary" type="button">Apply &amp; Send</button>
+          <!-- Grouped Toolbar -->
+          <div class="editor-toolbar">
+            <div class="editor-control-block editor-mode-block">
+              <span class="editor-group-label">Mode</span>
+              <div class="editor-segmented" role="group" aria-label="Editing mode">
+                <div class="editor-crop-wrap">
+                  <button id="editorToolCropBtn" class="editor-seg-btn active" type="button" title="Crop"
+                    aria-haspopup="menu" aria-expanded="false" aria-controls="editorAspectRow">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+                      <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+                    </svg>
+                    <span>Crop</span>
+                    <svg class="editor-crop-caret" viewBox="0 0 24 24" width="12" height="12" fill="none"
+                      stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"
+                      aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+                  <div id="editorAspectRow" class="editor-crop-dropdown hidden" role="menu" aria-label="Aspect ratio">
+                    <button class="editor-aspect-opt editor-aspect-btn active" data-aspect="free" type="button"
+                      role="menuitem">Free</button>
+                    <button class="editor-aspect-opt editor-aspect-btn" data-aspect="1:1" type="button"
+                      role="menuitem">1:1</button>
+                    <button class="editor-aspect-opt editor-aspect-btn" data-aspect="4:3" type="button"
+                      role="menuitem">4:3</button>
+                    <button class="editor-aspect-opt editor-aspect-btn" data-aspect="16:9" type="button"
+                      role="menuitem">16:9</button>
+                  </div>
+                </div>
+                <button id="editorToolPanBtn" class="editor-seg-btn" type="button" title="Pan when zoomed">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 9l-3 3 3 3" />
+                    <path d="M9 5l3-3 3 3" />
+                    <path d="M15 19l-3 3-3-3" />
+                    <path d="M19 9l3 3-3 3" />
+                    <path d="M2 12h20" />
+                    <path d="M12 2v20" />
+                  </svg>
+                  <span>Pan</span>
+                </button>
+                <div class="editor-crop-wrap editor-markup-wrap">
+                  <button id="editorToolDrawBtn" class="editor-seg-btn" type="button" title="Draw markup"
+                    aria-haspopup="menu" aria-expanded="false" aria-controls="editorDrawSubbar">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
+                    <span>Markup</span>
+                    <span id="editorMarkupColorDot" class="editor-markup-live-dot" aria-hidden="true"></span>
+                    <svg class="editor-crop-caret editor-markup-caret" viewBox="0 0 24 24" width="12" height="12"
+                      fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                      stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+                  <div id="editorDrawSubbar" class="editor-crop-dropdown editor-markup-popover hidden" role="menu"
+                    aria-label="Markup color and brush size">
+                    <div class="editor-popover-section">
+                      <span class="editor-popover-label">Color</span>
+                      <div id="editorColorRow" class="editor-color-row"></div>
+                    </div>
+                    <div class="editor-popover-section">
+                      <div class="editor-popover-head">
+                        <span class="editor-popover-label">Brush</span>
+                        <span class="editor-brush-preview-wrap" aria-hidden="true">
+                          <span id="editorBrushPreview" class="editor-brush-preview"></span>
+                        </span>
+                      </div>
+                      <input id="editorBrushSlider" class="editor-brush-slider" type="range" min="0.002" max="0.045"
+                        step="0.001" value="0.008" aria-label="Brush thickness" />
+                    </div>
+                    <div class="editor-popover-section editor-eraser-section">
+                      <button id="editorEraserBtn" class="editor-eraser-btn" type="button" aria-pressed="false"
+                        title="Toggle eraser (part / whole line)">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21" />
+                          <path d="M22 21H7" />
+                          <path d="m5 11 9 9" />
+                        </svg>
+                        <span class="editor-eraser-label">Eraser</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="editor-control-block editor-adjust-block">
+              <span class="editor-group-label">Adjust</span>
+              <div class="editor-icon-group" role="group" aria-label="Transform and history">
+                <button id="editorRotateBtn" class="editor-icon-btn" type="button" title="Rotate 90°"
+                  aria-label="Rotate 90 degrees">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-9-9c2.5 0 4.8 1 6.5 2.6L21 8" />
+                    <path d="M21 3v5h-5" />
+                  </svg>
+                </button>
+                <button id="editorFlipBtn" class="editor-icon-btn" type="button" title="Flip horizontally"
+                  aria-label="Flip horizontally">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v18" />
+                    <path d="m8 7-5 5 5 5V7Z" />
+                    <path d="m16 7 5 5-5 5V7Z" />
+                  </svg>
+                </button>
+                <button id="editorUndoBtn" class="editor-icon-btn" type="button" title="Undo last stroke"
+                  aria-label="Undo last stroke">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 14 4 9l5-5" />
+                    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                  </svg>
+                </button>
+                <button id="editorResetBtn" class="editor-icon-btn subtle" type="button" title="Reset all edits"
+                  aria-label="Reset all edits">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="editor-control-block editor-zoom-block">
+              <span class="editor-group-label">Zoom</span>
+              <div class="editor-zoom-group" role="group" aria-label="Zoom controls">
+                <button id="editorZoomOutBtn" class="editor-zoom-btn" type="button" title="Zoom out"
+                  aria-label="Zoom out">−</button>
+                <button id="editorZoomResetBtn" class="editor-zoom-readout" type="button"
+                  title="Reset zoom (100%)">100%</button>
+                <button id="editorZoomInBtn" class="editor-zoom-btn" type="button" title="Zoom in"
+                  aria-label="Zoom in">+</button>
+              </div>
+            </div>
+          </div>
+
+          <p id="editorExportStatus" class="editor-export-status hidden"></p>
+
+          <div class="modal-btn-row editor-footer-btns">
+            <button id="editorCancelBtn" class="btn-secondary" type="button">Cancel</button>
+            <button id="editorSkipBtn" class="btn-secondary" type="button">Send Original</button>
+            <button id="editorApplyBtn" class="btn-primary" type="button">Apply &amp; Send</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -818,6 +956,85 @@
 
       <div class="modal-btn-row">
         <button id="infoGotItBtn" class="btn-primary" type="button">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 11: Custom Zip File Name -->
+  <div id="zipNameModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+    aria-labelledby="zipNameModalTitle">
+    <div class="modal-card zip-name-modal-card">
+      <button id="closeZipNameModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
+      <h2 id="zipNameModalTitle" class="hand-title">Name your zip</h2>
+      <p id="zipNameSubtitle" class="modal-desc zip-name-subtitle"></p>
+      <div class="field-group">
+        <div class="zip-name-input-box">
+          <input id="zipNameInput" class="zip-name-input" type="text" maxlength="64" autocomplete="off"
+            spellcheck="false" placeholder="Wifzy-Batch" aria-label="Zip file name" />
+          <span class="zip-name-ext">.zip</span>
+        </div>
+      </div>
+      <div class="modal-btn-row">
+        <button id="cancelZipNameBtn" class="btn-secondary" type="button">Cancel</button>
+        <button id="confirmZipNameBtn" class="btn-primary" type="button">Zip &amp; Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 12: Wifzy-only Search & AI Launcher (/search) -->
+  <div id="aiSearchModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+    aria-labelledby="aiSearchModalTitle">
+    <div class="modal-card ai-search-modal-card">
+      <button id="closeAiSearchModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
+      <h2 id="aiSearchModalTitle" class="hand-title">Search</h2>
+      <div class="field-group">
+        <div class="zip-name-input-box ai-search-input-box">
+          <textarea id="aiSearchInput" class="zip-name-input ai-search-textarea" rows="1" maxlength="500"
+            autocomplete="off" placeholder="Search or ask anything…" aria-label="Search query"></textarea>
+        </div>
+      </div>
+
+      <div class="ai-search-section">
+        <span class="ai-search-label">Search</span>
+        <div class="ai-search-grid" role="radiogroup" aria-label="Search engines">
+          <button type="button" class="ai-engine-btn" data-search-engine="google" role="radio"
+            aria-checked="false">Google</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="bing" role="radio"
+            aria-checked="false">Bing</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="duckduckgo" role="radio"
+            aria-checked="false">DuckDuckGo</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="brave" role="radio"
+            aria-checked="false">Brave</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="youtube" role="radio"
+            aria-checked="false">YouTube</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="reddit" role="radio"
+            aria-checked="false">Reddit</button>
+        </div>
+      </div>
+
+      <div class="ai-search-section">
+        <span class="ai-search-label">AI</span>
+        <div class="ai-search-grid" role="radiogroup" aria-label="AI chatbots">
+          <button type="button" class="ai-engine-btn active" data-search-engine="chatgpt" role="radio"
+            aria-checked="true">ChatGPT</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="gemini" role="radio"
+            aria-checked="false">Gemini</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="claude" role="radio"
+            aria-checked="false">Claude</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="perplexity" role="radio"
+            aria-checked="false">Perplexity</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="grok" role="radio"
+            aria-checked="false">Grok</button>
+          <button type="button" class="ai-engine-btn" data-search-engine="copilot" role="radio"
+            aria-checked="false">Copilot</button>
+        </div>
+      </div>
+
+      <p id="aiSearchHint" class="ai-search-hint"></p>
+
+      <div class="modal-btn-row">
+        <button id="cancelAiSearchBtn" class="btn-secondary" type="button">Cancel</button>
+        <button id="confirmAiSearchBtn" class="btn-primary" type="button">Open</button>
       </div>
     </div>
   </div>

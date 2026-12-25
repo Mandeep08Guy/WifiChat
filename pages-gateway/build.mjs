@@ -47,6 +47,11 @@ const descText = `${cfg.brand} (${cfg.altBrand}) — free online clipboard, loca
 const ogDescText = `${cfg.brand} (${cfg.altBrand}) is a free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing app (no login or app). Send text, screenshots, videos, folders, and files up to 200 MB.`;
 
 html = html
+  .replace(/<html\b([^>]*)>/, (match, attrs) =>
+    /\bdata-site=/.test(attrs)
+      ? match.replace(/\bdata-site="[^"]*"/, `data-site="${target}"`)
+      : `<html${attrs} data-site="${target}">`
+  )
   .replace(/<title>[\s\S]*?<\/title>/, `<title>${titleText}</title>`)
   .replace(
     /<meta name="application-name" content="[^"]*" \/>/,
@@ -103,7 +108,8 @@ html = html
   .replace(/How (?:Wifzy|WifiChat) works/g, `How ${cfg.brand} works`)
   .replace(/How (?:Wifzy|WifiChat) Works/g, `How ${cfg.brand} Works`)
   .replace(/alt="(?:Wifzy|WifiChat) logo"/g, `alt="${cfg.brand} logo"`)
-  .replace(/<h1>(?:Wifzy|WifiChat)<\/h1>/g, `<h1>${cfg.brand}</h1>`);
+  .replace(/<h1>(?:Wifzy|WifiChat)<\/h1>/g, `<h1>${cfg.brand}</h1>`)
+  .replace(/placeholder="(?:Wifzy|WifiChat)-Batch"/g, `placeholder="${cfg.brand}-Batch"`);
 
 // Update JSON-LD and recompute exact CSP SHA-256 hash
 const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);

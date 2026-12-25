@@ -122,6 +122,7 @@ export class RoomDirectory extends DurableObject<Env> {
   }
 
   private getStoredMessageTtlMs(room: Partial<StoredRoomRecord>): number {
+    if (room.messageTtlMs === 0) return 0;
     const rawMsgTtl = this.getStoredTtlMs(
       room.messageTtlMs,
       DEFAULT_MESSAGE_TTL_MS,
@@ -349,17 +350,22 @@ export class RoomDirectory extends DurableObject<Env> {
 
     let messageTtlMs = Math.min(DEFAULT_MESSAGE_TTL_MS, idleTtlMs);
     if (input.messageTtlMs !== undefined) {
-      if (
+      if (input.messageTtlMs === 0) {
+        messageTtlMs = 0;
+      } else if (
         typeof input.messageTtlMs !== "number" ||
         !Number.isFinite(input.messageTtlMs) ||
         input.messageTtlMs < MIN_MESSAGE_TTL_MS ||
         input.messageTtlMs > MAX_MESSAGE_TTL_MS
       ) {
-        throw new Error("Message auto-delete timer must be between 1 minute and 5 hours.");
-      }
-      messageTtlMs = Math.round(input.messageTtlMs);
-      if (messageTtlMs > idleTtlMs) {
-        throw new Error("Message auto-delete timer cannot exceed the room idle timer.");
+        throw new Error(
+          "Message auto-delete timer must be between 1 minute and 5 hours, or delete with the room."
+        );
+      } else {
+        messageTtlMs = Math.round(input.messageTtlMs);
+        if (messageTtlMs > idleTtlMs) {
+          throw new Error("Message auto-delete timer cannot exceed the room idle timer.");
+        }
       }
     }
 
