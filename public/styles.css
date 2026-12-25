@@ -2385,37 +2385,68 @@ html[data-site="wifzy"][data-theme="ember"] .composer-pill:focus-within {
 .chat-feed .msg-row.wifzy-bounce-active,
 .chat-feed .chat-empty-hint.wifzy-bounce-active,
 .wifzy-bounce-active {
-  animation: wifzyBubbleBounce 0.72s cubic-bezier(0.34, 1.56, 0.64, 1) var(--bdelay, 0s) 2;
+  transform-origin: center bottom;
+  animation: wifzyBubbleBounce 0.78s cubic-bezier(0.32, 1.48, 0.58, 1) var(--bdelay, 0s) 2;
 }
 
-.chat-feed .msg-row.wifzy-gravity-fallen,
-.chat-feed .chat-empty-hint.wifzy-gravity-fallen,
-.wifzy-gravity-fallen {
-  position: relative;
-  z-index: 3;
+.wifzy-gravity-stage {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.wifzy-gravity-ghost {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.wifzy-gravity-proxy {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  margin: 0 !important;
+  pointer-events: auto !important;
   cursor: grab;
   touch-action: none;
-  animation: wifzyGravityDrop var(--g-dur, 0.62s) cubic-bezier(0.55, 0.05, 0.85, 0.3) var(--g-delay, 0s) 1 forwards;
+  animation: none !important;
+  transform-origin: center center;
   will-change: transform;
-}
-
-.chat-feed .msg-row.wifzy-gravity-bounce,
-.chat-feed .chat-empty-hint.wifzy-gravity-bounce,
-.wifzy-gravity-bounce {
-  position: relative;
-  z-index: 3;
-  cursor: grab;
-  touch-action: none;
-  animation: wifzyGravityBounce 0.78s cubic-bezier(0.34, 1.56, 0.64, 1) var(--bdelay, 0s) 1 both;
-  will-change: transform;
-}
-
-.chat-feed .msg-row.is-gravity-dragging,
-.chat-feed .chat-empty-hint.is-gravity-dragging {
-  cursor: grabbing;
   user-select: none;
-  z-index: 8;
-  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.28));
+  -webkit-user-select: none;
+}
+
+.wifzy-gravity-proxy.is-airborne {
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.24));
+}
+
+.wifzy-gravity-proxy.is-gravity-dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.34));
+}
+
+.wifzy-gravity-dust {
+  position: fixed;
+  width: var(--ds, 5px);
+  height: var(--ds, 5px);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--emerald-400) 68%, #ffffff);
+  opacity: 0.78;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1);
+  animation: wifzyGravityDustOut 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes wifzyGravityDustOut {
+  0% {
+    transform: translate(-50%, -50%) translate(0, 0) scale(1);
+    opacity: 0.82;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate(var(--ddx, 24px), var(--ddy, -22px)) scale(0.18);
+    opacity: 0;
+  }
 }
 
 @keyframes wifzyGravityBounce {
@@ -2467,19 +2498,25 @@ html[data-site="wifzy"][data-theme="ember"] .composer-pill:focus-within {
 
 @keyframes wifzyBubbleBounce {
   0% {
-    transform: translateY(0) scale(1) rotate(0deg);
+    transform: translateY(0) scale(1, 1) rotate(0deg);
   }
-  32% {
-    transform: translateY(-28px) scale(1.04, 0.98) rotate(var(--btilt, 4.5deg));
+  13% {
+    transform: translateY(4px) scale(1.06, 0.88) rotate(0deg);
+  }
+  34% {
+    transform: translateY(var(--bh, -36px)) scale(0.95, 1.08) rotate(var(--btilt, 4.8deg));
   }
   58% {
-    transform: translateY(8px) scale(0.97, 1.03) rotate(calc(var(--btilt, 4.5deg) * -0.6));
+    transform: translateY(6px) scale(1.05, 0.91) rotate(calc(var(--btilt, 4.8deg) * -0.58));
   }
-  78% {
-    transform: translateY(-10px) scale(1.02, 0.99) rotate(calc(var(--btilt, 4.5deg) * 0.35));
+  76% {
+    transform: translateY(calc(var(--bh, -36px) * 0.32)) scale(0.98, 1.03) rotate(calc(var(--btilt, 4.8deg) * 0.3));
+  }
+  90% {
+    transform: translateY(2px) scale(1.02, 0.97) rotate(0deg);
   }
   100% {
-    transform: translateY(0) scale(1) rotate(0deg);
+    transform: translateY(0) scale(1, 1) rotate(0deg);
   }
 }
 

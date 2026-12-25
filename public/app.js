@@ -1614,26 +1614,98 @@ function launchWifzyFlowers() {
 }
 
 let wifzyGravityActive = false;
-let wifzyGravityFloorContent = null;
-let wifzyGravityLeftCount = 0;
-let wifzyGravityRightCount = 0;
+let wifzyGravityStageEl = null;
 let wifzyGravityRoomKey = null;
-let wifzyGravityPrevScrollTop = null;
 let wifzyGravityCleanupTimer = null;
-const wifzyGravityOrigins = new WeakMap();
-const wifzyGravityPhysics = new Map();
-const wifzyGravitySavedState = new Map();
+let wifzyGravityNextZ = 10;
+const wifzyGravityBodiesByEl = new Map();
+const wifzyGravityBodiesById = new Map();
+let wifzyGravityRaf = 0;
+let wifzyGravityLastT = 0;
 let wifzyGravityDragState = null;
+let wifzyGravX = 0;
+let wifzyGravY = 1850;
+let wifzyBounceCombo = 0;
+let wifzyBounceComboTimer = null;
+let wifzyBounceCleanupTimer = null;
+let wifzyTiltBound = false;
 
-function nextWifzyGravitySideIdx(el) {
-  if (el.classList.contains("incoming")) {
-    const idx = wifzyGravityLeftCount;
-    wifzyGravityLeftCount += 1;
-    return idx;
+function getWifzyGravityBounds() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const topBar = document.querySelector(".top-bar");
+  const bottomDock = document.querySelector(".bottom-dock");
+  const topRect = topBar?.getBoundingClientRect();
+  const botRect = bottomDock?.getBoundingClientRect();
+  const left = 6;
+  const right = Math.max(left + 120, vw - 6);
+  const top = Math.max(6, Math.round((topRect?.bottom || 58) + 6));
+  const bottom = Math.max(top + 140, Math.round((botRect?.top || vh - 76) - 8));
+  const screenBottom = Math.max(bottom, vh - 6);
+  const dockLeft = Math.round(botRect?.left ?? left);
+  const dockRight = Math.round(botRect?.right ?? right);
+  return { left, right, top, bottom, screenBottom, dockLeft, dockRight, width: right - left, height: bottom - top };
+}
+
+function isWifzyBodyInSidePocket(b, bounds) {
+  const hasLeftPocket = bounds.dockLeft - bounds.left >= 120;
+  const hasRightPocket = bounds.right - bounds.dockRight >= 120;
+  const cx = b.x + b.w * 0.5;
+  return (hasLeftPocket && cx < bounds.dockLeft + 24) || (hasRightPocket && cx > bounds.dockRight - 24);
+}
+
+function getWifzyGravityFloor(b, bounds, includeLift = true) {
+  const shelfY = isWifzyBodyInSidePocket(b, bounds) ? bounds.screenBottom : bounds.bottom;
+  const lift = includeLift ? (b.stackLift || 0) : 0;
+  return Math.max(bounds.top, shelfY - b.h - lift);
+}
+
+function getWifzyGravityStage() {
+  if (!wifzyGravityStageEl || !wifzyGravityStageEl.isConnected) {
+    wifzyGravityStageEl = document.createElement("div");
+    wifzyGravityStageEl.id = "wifzyGravityStage";
+    wifzyGravityStageEl.className = "wifzy-gravity-stage";
+    document.body.appendChild(wifzyGravityStageEl);
   }
-  const idx = wifzyGravityRightCount;
-  wifzyGravityRightCount += 1;
-  return idx;
+  return wifzyGravityStageEl;
+}
+
+function handleWifzyDeviceTilt(e) {
+  if (!IS_WIFZY || !wifzyGravityActive) return;
+  if (typeof e.gamma !== "number" || typeof e.beta !== "number") return;
+  const gammaRad = Math.max(-50, Math.min(50, e.gamma)) * (Math.PI / 180);
+  const targetGx = Math.sin(gammaRad) * 900;
+  const targetGy = Math.max(820, Math.cos(gammaRad) * 1850);
+  const nextGx = wifzyGravX + (targetGx - wifzyGravX) * 0.25;
+  const nextGy = wifzyGravY + (targetGy - wifzyGravY) * 0.25;
+  const woke = Math.abs(targetGx - wifzyGravX) > 210;
+  wifzyGravX = nextGx;
+  wifzyGravY = nextGy;
+  if (woke) wakeAllWifzyGravityBodies();
+}
+
+function setWifzyTiltActive() {
+  // Keep gravity strictly vertical so resting piles never wake or drift on hand tremor
+}
+
+function spawnWifzyGravityDust(vpX, vpY, count = 4, power = 1) {
+  if (!IS_WIFZY || !wifzyGravityActive || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const stage = getWifzyGravityStage();
+  if (stage.querySelectorAll(".wifzy-gravity-dust").length >= 24) return;
+  for (let i = 0; i < count; i += 1) {
+    const p = document.createElement("span");
+    p.className = "wifzy-gravity-dust";
+    const size = 3 + Math.random() * 4 * Math.min(1.3, power);
+    const dx = (Math.random() - 0.5) * (36 + 44 * power);
+    const dy = -(6 + Math.random() * (22 + 22 * power));
+    p.style.left = `${vpX.toFixed(1)}px`;
+    p.style.top = `${vpY.toFixed(1)}px`;
+    p.style.setProperty("--ds", `${size.toFixed(1)}px`);
+    p.style.setProperty("--ddx", `${dx.toFixed(1)}px`);
+    p.style.setProperty("--ddy", `${dy.toFixed(1)}px`);
+    stage.appendChild(p);
+    setTimeout(() => p.remove(), 380);
+  }
 }
 
 function getWifzyGravityRoomKey() {
@@ -1641,389 +1713,427 @@ function getWifzyGravityRoomKey() {
   return `${state.mode}:${state.roomCode || "public"}`;
 }
 
-function saveWifzyGravityStateBeforeRender() {
-  if (!IS_WIFZY || !wifzyGravityActive || !els.chatFeed) return;
-  if (getWifzyGravityRoomKey() !== wifzyGravityRoomKey) {
-    stopAllWifzyGravityPhysics();
-    wifzyGravityActive = false;
-    wifzyGravityFloorContent = null;
-    wifzyGravityLeftCount = 0;
-    wifzyGravityRightCount = 0;
-    wifzyGravityRoomKey = null;
-    wifzyGravityPrevScrollTop = null;
-    wifzyGravitySavedState.clear();
-    return;
+function computeWifzyGravityMass(w, h) {
+  const area = Math.max(4000, w * h);
+  return Math.max(0.75, Math.min(2.6, Math.sqrt(area / 19000)));
+}
+
+function applyWifzyProxyTransform(body) {
+  const sq =
+    Math.abs(body.sx - 1) > 0.004 || Math.abs(body.sy - 1) > 0.004
+      ? ` scale(${body.sx.toFixed(3)}, ${body.sy.toFixed(3)})`
+      : "";
+  body.el.style.transform = `translate3d(${body.x.toFixed(1)}px, ${body.y.toFixed(1)}px, 0) rotate(${body.gr.toFixed(1)}deg)${sq}`;
+}
+
+function stopWifzyGravityLoop() {
+  if (wifzyGravityRaf) {
+    cancelAnimationFrame(wifzyGravityRaf);
+    wifzyGravityRaf = 0;
   }
-  stopAllWifzyGravityPhysics();
-  wifzyGravityPrevScrollTop = els.chatFeed.scrollTop;
-  els.chatFeed.querySelectorAll(".msg-row[data-msg-id]").forEach((el) => {
-    if (!el.classList.contains("wifzy-gravity-fallen") && !el.classList.contains("wifzy-gravity-bounce")) return;
-    const msgId = el.dataset.msgId;
-    if (!msgId) return;
-    let gx = parseFloat(el.style.getPropertyValue("--g-x")) || 0;
-    let gy = parseFloat(el.style.getPropertyValue("--g-y")) || 0;
-    let gr = parseFloat(el.style.getPropertyValue("--g-r")) || 0;
-    const cs = getComputedStyle(el);
-    if (!el.style.transform && cs.transform && cs.transform !== "none") {
-      try {
-        const m = new DOMMatrixReadOnly(cs.transform);
-        gx = m.m41;
-        gy = m.m42;
-        gr = (Math.atan2(m.b, m.a) * 180) / Math.PI;
-      } catch {}
-    }
-    wifzyGravitySavedState.set(msgId, { gx, gy, gr });
+}
+
+function ensureWifzyGravityLoop() {
+  if (wifzyGravityRaf || !wifzyGravityActive || wifzyGravityBodiesByEl.size === 0) return;
+  wifzyGravityLastT = performance.now();
+  wifzyGravityRaf = requestAnimationFrame(stepWifzyGravityWorld);
+}
+
+function wakeAllWifzyGravityBodies() {
+  wifzyGravityBodiesByEl.forEach((b) => {
+    b.sleeping = false;
+    b.sleepFrames = 0;
   });
+  ensureWifzyGravityLoop();
+}
+
+function spawnWifzyGravityProxy(sourceRow, { vx = 0, vy = 40, vr = 0 } = {}) {
+  const rect = sourceRow.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const cardEl = sourceRow.querySelector(".msg-bubble, .msg-file-card, .msg-image-card, .msg-tombstone");
+  const cardRect = cardEl?.getBoundingClientRect() || rect;
+  const padL = Math.max(0, cardRect.left - rect.left);
+  const padT = Math.max(0, cardRect.top - rect.top);
+  const cw = Math.max(24, cardRect.width || rect.width);
+  const ch = Math.max(20, cardRect.height || rect.height);
+  const stage = getWifzyGravityStage();
+  const clone = sourceRow.cloneNode(true);
+  clone.removeAttribute("id");
+  clone.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
+  clone.querySelectorAll("video").forEach((v) => v.pause?.());
+  clone.classList.remove("wifzy-bounce-active", "wifzy-gravity-ghost", "wifzy-gravity-returning");
+  clone.classList.add("wifzy-gravity-proxy");
+  clone.style.animation = "none";
+  clone.style.opacity = "";
+  clone.style.transition = "";
+  clone.style.width = `${rect.width.toFixed(1)}px`;
+  clone.style.height = `${rect.height.toFixed(1)}px`;
+  clone.style.maxWidth = "none";
+  clone.style.zIndex = String((wifzyGravityNextZ += 1));
+
+  sourceRow.classList.add("wifzy-gravity-ghost");
+  stage.appendChild(clone);
+
+  const mass = computeWifzyGravityMass(cw, ch);
+  const restitution = Math.max(0.32, Math.min(0.48, 0.48 - (mass - 0.75) * 0.08));
+  const body = {
+    el: clone,
+    sourceRow,
+    msgId: sourceRow.dataset.msgId || null,
+    x: rect.left,
+    y: rect.top,
+    w: rect.width,
+    h: rect.height,
+    padL,
+    padT,
+    cw,
+    ch,
+    gr: 0,
+    vx,
+    vy,
+    vr,
+    sx: 1,
+    sy: 1,
+    mass,
+    restitution,
+    supported: false,
+    sleeping: false,
+    sleepFrames: 0,
+    dragging: false,
+    airborne: false,
+    lastDustT: 0,
+  };
+  wifzyGravityBodiesByEl.set(clone, body);
+  if (body.msgId) wifzyGravityBodiesById.set(body.msgId, body);
+  applyWifzyProxyTransform(body);
+  return body;
+}
+
+function destroyWifzyGravityImmediate() {
+  stopWifzyGravityLoop();
+  setWifzyTiltActive(false);
+  if (wifzyGravityCleanupTimer) {
+    clearTimeout(wifzyGravityCleanupTimer);
+    wifzyGravityCleanupTimer = null;
+  }
+  if (wifzyGravityDragState) {
+    wifzyGravityDragState = null;
+  }
+  wifzyGravityActive = false;
+  wifzyGravityRoomKey = null;
+  wifzyGravityBodiesByEl.clear();
+  wifzyGravityBodiesById.clear();
+  if (wifzyGravityStageEl) {
+    wifzyGravityStageEl.remove();
+    wifzyGravityStageEl = null;
+  }
+  els.chatFeed?.querySelectorAll(".wifzy-gravity-ghost").forEach((el) => {
+    el.classList.remove("wifzy-gravity-ghost");
+  });
+}
+
+function saveWifzyGravityStateBeforeRender() {
+  if (!IS_WIFZY || !wifzyGravityActive) return;
+  if (getWifzyGravityRoomKey() !== wifzyGravityRoomKey) {
+    destroyWifzyGravityImmediate();
+  }
 }
 
 function reapplyWifzyGravityAfterRender() {
   if (!IS_WIFZY || !wifzyGravityActive || !els.chatFeed) return;
   if (getWifzyGravityRoomKey() !== wifzyGravityRoomKey) {
-    wifzyGravityActive = false;
-    wifzyGravityFloorContent = null;
-    wifzyGravityLeftCount = 0;
-    wifzyGravityRightCount = 0;
-    wifzyGravityRoomKey = null;
-    wifzyGravityPrevScrollTop = null;
-    wifzyGravitySavedState.clear();
+    destroyWifzyGravityImmediate();
     return;
   }
-  if (wifzyGravityPrevScrollTop != null) {
-    els.chatFeed.scrollTop = wifzyGravityPrevScrollTop;
-    wifzyGravityPrevScrollTop = null;
-  }
-  const feedRect = els.chatFeed.getBoundingClientRect();
-  const scrollTop = els.chatFeed.scrollTop;
-  const padBottom = 8;
-  // Refresh true floor from un-transformed freshly rendered rows
-  const prevFloor = wifzyGravityFloorContent;
-  const freshFloor = els.chatFeed.scrollHeight - padBottom;
-  const floorDelta = prevFloor != null && freshFloor > prevFloor ? freshFloor - prevFloor : 0;
-  wifzyGravityFloorContent = prevFloor == null ? freshFloor : Math.max(prevFloor, freshFloor);
-
   const rows = Array.from(els.chatFeed.querySelectorAll(".msg-row[data-msg-id]"));
-  const freshToDrop = [];
-  const settleBatch = [];
-  // First measure all un-transformed origins cleanly
-  const measured = rows.map((el) => {
-    const r = el.getBoundingClientRect();
-    const elBottomContent = r.bottom - feedRect.top + scrollTop;
-    wifzyGravityOrigins.set(el, {
-      left: r.left - feedRect.left,
-      right: r.right - feedRect.left,
-      topContent: elBottomContent - r.height,
-      bottomContent: elBottomContent,
-      w: r.width,
-      h: r.height,
-    });
-    return { el, r, elBottomContent };
+  const seenIds = new Set();
+  const bounds = getWifzyGravityBounds();
+  let spawned = false;
+
+  rows.forEach((row) => {
+    const msgId = row.dataset.msgId;
+    if (!msgId) return;
+    seenIds.add(msgId);
+    const existing = wifzyGravityBodiesById.get(msgId);
+    if (existing) {
+      row.classList.add("wifzy-gravity-ghost");
+      existing.sourceRow = row;
+    } else {
+      const r = row.getBoundingClientRect();
+      if (r.height > 0 && r.bottom > bounds.top - 80 && r.top < bounds.bottom + 80) {
+        const vx = row.classList.contains("outgoing")
+          ? -(40 + Math.random() * 140)
+          : row.classList.contains("incoming")
+            ? 40 + Math.random() * 140
+            : (Math.random() - 0.5) * 140;
+        const vr = (Math.random() < 0.5 ? -1 : 1) * (15 + Math.random() * 30);
+        spawnWifzyGravityProxy(row, { vx, vy: 60, vr });
+        spawned = true;
+      }
+    }
   });
 
-  measured.forEach(({ el, r, elBottomContent }) => {
-    const msgId = el.dataset.msgId;
-    const saved = msgId ? wifzyGravitySavedState.get(msgId) : null;
-    if (saved) {
-      el.style.animation = "none";
-      el.classList.add("wifzy-gravity-fallen");
-      const maxGy = Math.max(0, wifzyGravityFloorContent - elBottomContent);
-      const willDrop = saved.gy < maxGy - 64;
-      if (floorDelta > 0 && Math.abs(saved.gx) < feedRect.width && !willDrop) {
-        // Start at old position and smoothly settle down instead of teleporting
-        applyWifzyGravityTransform(el, saved.gx, saved.gy, saved.gr);
-        saved.gy += floorDelta;
-        settleBatch.push({ el, saved });
+  // Drop proxies whose message was unsent/deleted/expired
+  wifzyGravityBodiesById.forEach((body, msgId) => {
+    if (!seenIds.has(msgId)) {
+      body.el.remove();
+      wifzyGravityBodiesByEl.delete(body.el);
+      wifzyGravityBodiesById.delete(msgId);
+    }
+  });
+
+  if (spawned) {
+    wakeAllWifzyGravityBodies();
+  }
+}
+
+function stepWifzyGravityWorld(now) {
+  wifzyGravityRaf = 0;
+  if (!wifzyGravityActive || wifzyGravityBodiesByEl.size === 0) return;
+  const dt = Math.min(0.04, Math.max(0.004, (now - wifzyGravityLastT) / 1000));
+  wifzyGravityLastT = now;
+  const bounds = getWifzyGravityBounds();
+  const bodies = Array.from(wifzyGravityBodiesByEl.values());
+  let anyAwake = false;
+
+  for (let i = 0; i < bodies.length; i += 1) {
+    const b = bodies[i];
+    b.sx += (1 - b.sx) * Math.min(1, 14 * dt);
+    b.sy += (1 - b.sy) * Math.min(1, 14 * dt);
+
+    if (b.dragging) {
+      const st = wifzyGravityDragState;
+      if (st && st.body === b) {
+        // Decay hand velocity so stopping mid-air lets the heavy side swing & settle naturally
+        st.handVx *= Math.pow(0.82, dt * 60);
+        const targetGr = -st.grabOffsetX * 78 + Math.max(-44, Math.min(44, -st.handVx * 0.032));
+        const torque = (targetGr - b.gr) * 32;
+        b.vr = (b.vr + torque * dt) * Math.pow(0.84, dt * 60);
+        b.gr += b.vr * dt;
+
+        // Keep the exact pinched edge point glued right under the cursor/finger
+        const rad = (b.gr * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const rotOffX = st.localX * cos - st.localY * sin;
+        const rotOffY = st.localX * sin + st.localY * cos;
+        b.x = st.px - b.w * 0.5 - rotOffX;
+        b.y = Math.min(getWifzyGravityFloor(b, bounds, false), st.py - b.h * 0.5 - rotOffY);
+      }
+      applyWifzyProxyTransform(b);
+      anyAwake = true;
+      continue;
+    }
+    if (b.sleeping) {
+      applyWifzyProxyTransform(b);
+      continue;
+    }
+
+    // Classic smooth ballistic gravity from 9418fa6 across the FULL viewport stage
+    b.vy += 1750 * dt;
+    b.vx *= Math.pow(0.992, dt * 60);
+    b.vr *= Math.pow(0.975, dt * 60);
+
+    const prevX = b.x;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.gr += b.vr * dt;
+
+    // Side curbs of the composer bar when a card is down inside a left/right corner pocket
+    if (b.y + b.h > bounds.bottom + 8) {
+      const prevCx = prevX + b.w * 0.5;
+      const curCx = b.x + b.w * 0.5;
+      const dockWallL = bounds.dockLeft + 18;
+      const dockWallR = bounds.dockRight - 18;
+      if (prevCx < dockWallL && curCx >= dockWallL) {
+        b.x = dockWallL - b.w * 0.5 - 2;
+        b.vx = -Math.abs(b.vx) * 0.56;
+        b.vr *= -0.5;
+      } else if (prevCx > dockWallR && curCx <= dockWallR) {
+        b.x = dockWallR - b.w * 0.5 + 2;
+        b.vx = Math.abs(b.vx) * 0.56;
+        b.vr *= -0.5;
+      }
+    }
+
+    const maxX = Math.max(bounds.left, bounds.right - b.w);
+    const maxY = getWifzyGravityFloor(b, bounds, true);
+
+    if (b.x < bounds.left) {
+      const hitV = Math.abs(b.vx);
+      b.x = bounds.left;
+      b.vx = hitV * 0.56;
+      b.vr *= -0.5;
+      if (hitV > 260 && now - b.lastDustT > 95) {
+        b.lastDustT = now;
+        b.sx = 0.92;
+        b.sy = 1.07;
+        spawnWifzyGravityDust(bounds.left + 2, b.y + b.h * 0.5, 3, hitV / 800);
+      }
+    } else if (b.x > maxX) {
+      const hitV = Math.abs(b.vx);
+      b.x = maxX;
+      b.vx = -hitV * 0.56;
+      b.vr *= -0.5;
+      if (hitV > 260 && now - b.lastDustT > 95) {
+        b.lastDustT = now;
+        b.sx = 0.92;
+        b.sy = 1.07;
+        spawnWifzyGravityDust(bounds.right - 2, b.y + b.h * 0.5, 3, hitV / 800);
+      }
+    }
+
+    if (b.y >= maxY) {
+      const hitV = Math.abs(b.vy);
+      b.y = maxY;
+      if (hitV > 95) {
+        b.vy = -hitV * 0.42;
+        b.vx *= 0.82;
+        b.vr *= 0.65;
+        const sq = Math.min(0.11, hitV / 5000);
+        b.sx = Math.max(b.sx, 1 + sq);
+        b.sy = Math.min(b.sy, 1 - sq);
+        if (hitV > 280 && now - b.lastDustT > 95) {
+          b.lastDustT = now;
+          const dustY = isWifzyBodyInSidePocket(b, bounds) ? bounds.screenBottom - 2 : bounds.bottom - 2;
+          spawnWifzyGravityDust(b.x + b.w * 0.5, dustY, 4, hitV / 750);
+        }
       } else {
-        applyWifzyGravityTransform(el, saved.gx, saved.gy, saved.gr);
-      }
-      // Never leave a card frozen mid-air if renderFeed() interrupted a fall or upward throw
-      if (willDrop) {
-        launchWifzyGravityThrow(el, 0, 0, 0);
-      }
-    } else if (
-      r.height > 0 &&
-      ((r.bottom > feedRect.top - 80 && r.top < feedRect.bottom + 80) ||
-        elBottomContent >= wifzyGravityFloorContent - feedRect.height - 80)
-    ) {
-      freshToDrop.push({ el, r, elBottomContent });
-    }
-  });
-
-  if (settleBatch.length > 0) {
-    requestAnimationFrame(() => {
-      settleBatch.forEach(({ el, saved }) => {
-        if (!el.isConnected || el.classList.contains("is-gravity-dragging")) return;
-        el.style.transition = "transform 0.28s cubic-bezier(0.35, 0.05, 0.7, 0.4)";
-        applyWifzyGravityTransform(el, saved.gx, saved.gy, saved.gr);
-      });
-      setTimeout(() => {
-        settleBatch.forEach(({ el }) => {
-          if (el.isConnected && !el.classList.contains("wifzy-gravity-returning")) {
-            el.style.transition = "";
-          }
-        });
-      }, 330);
-    });
-  }
-
-  // Newly arrived messages while /gravity is active tumble right onto the pile too
-  freshToDrop.forEach(({ el, r, elBottomContent }) => {
-    const sideIdx = nextWifzyGravitySideIdx(el);
-    const stackLift = Math.min(28, (sideIdx % 3) * 12);
-    const dropY = Math.max(0, Math.round(wifzyGravityFloorContent - elBottomContent - stackLift));
-    const minDx = Math.round(feedRect.left - r.left);
-    const maxDx = Math.round(feedRect.right - r.right);
-    let rawDx = 0;
-    if (el.classList.contains("outgoing")) {
-      rawDx = Math.round(-Math.random() * Math.min(96, feedRect.width * 0.14) + Math.random() * 14);
-    } else if (el.classList.contains("incoming")) {
-      rawDx = Math.round(Math.random() * Math.min(96, feedRect.width * 0.14) - Math.random() * 14);
-    }
-    const driftX = Math.max(minDx, Math.min(maxDx, rawDx));
-    const tilt = (sideIdx % 2 === 0 ? 1 : -1) * (4 + Math.random() * 14);
-    const dur = Math.max(0.42, Math.min(0.82, 0.34 + dropY / 1050));
-    el.style.setProperty("--g-x", `${driftX}px`);
-    el.style.setProperty("--g-y", `${dropY}px`);
-    el.style.setProperty("--g-r", `${tilt.toFixed(1)}deg`);
-    el.style.setProperty("--g-delay", "0s");
-    el.style.setProperty("--g-dur", `${dur.toFixed(3)}s`);
-    void el.offsetWidth;
-    el.classList.add("wifzy-gravity-fallen");
-  });
-}
-
-function stopWifzyGravityPhysics(el) {
-  const rafId = wifzyGravityPhysics.get(el);
-  if (rafId != null) {
-    cancelAnimationFrame(rafId);
-    wifzyGravityPhysics.delete(el);
-  }
-}
-
-function stopAllWifzyGravityPhysics() {
-  wifzyGravityPhysics.forEach((rafId) => cancelAnimationFrame(rafId));
-  wifzyGravityPhysics.clear();
-  if (wifzyGravityDragState) {
-    const st = wifzyGravityDragState;
-    wifzyGravityDragState = null;
-    st.el.classList.remove("is-gravity-dragging");
-  }
-}
-
-function applyWifzyGravityTransform(el, gx, gy, gr) {
-  el.style.setProperty("--g-x", `${gx.toFixed(1)}px`);
-  el.style.setProperty("--g-y", `${gy.toFixed(1)}px`);
-  el.style.setProperty("--g-r", `${gr.toFixed(1)}deg`);
-  el.style.transform = `translate(${gx.toFixed(1)}px, ${gy.toFixed(1)}px) rotate(${gr.toFixed(1)}deg)`;
-}
-
-function launchWifzyGravityThrow(el, vx, vy, vr) {
-  if (!els.chatFeed || !el.isConnected) return;
-  stopWifzyGravityPhysics(el);
-  const feedRect = els.chatFeed.getBoundingClientRect();
-  const origin = wifzyGravityOrigins.get(el) || {
-    left: 0,
-    right: el.offsetWidth || 200,
-    topContent: 0,
-    bottomContent: wifzyGravityFloorContent || els.chatFeed.scrollHeight - 8,
-    w: el.offsetWidth || 200,
-    h: el.offsetHeight || 60,
-  };
-  let gx = parseFloat(el.style.getPropertyValue("--g-x")) || 0;
-  let gy = parseFloat(el.style.getPropertyValue("--g-y")) || 0;
-  let gr = parseFloat(el.style.getPropertyValue("--g-r")) || 0;
-  const maxGy =
-    wifzyGravityFloorContent != null
-      ? Math.max(0, wifzyGravityFloorContent - origin.bottomContent)
-      : 600;
-  let lastT = performance.now();
-
-  function tick(now) {
-    if (!wifzyGravityActive || !el.isConnected || el.classList.contains("is-gravity-dragging")) {
-      wifzyGravityPhysics.delete(el);
-      return;
-    }
-    const dt = Math.min(0.04, Math.max(0.004, (now - lastT) / 1000));
-    lastT = now;
-
-    vy += 1750 * dt;
-    vx *= Math.pow(0.992, dt * 60);
-    vr *= Math.pow(0.975, dt * 60);
-
-    gx += vx * dt;
-    gy += vy * dt;
-    gr += vr * dt;
-
-    // Keep thrown messages strictly inside #chatFeed (ricochet off all four walls)
-    const curLeft = origin.left + gx;
-    const curRight = origin.right + gx;
-    if (curLeft < 0) {
-      gx += -curLeft;
-      vx = Math.abs(vx) * 0.56;
-      vr *= -0.5;
-    } else if (curRight > feedRect.width) {
-      gx -= curRight - feedRect.width;
-      vx = -Math.abs(vx) * 0.56;
-      vr *= -0.5;
-    }
-
-    if (gy >= maxGy) {
-      gy = maxGy;
-      if (Math.abs(vy) > 95) {
-        vy = -vy * 0.42;
-        vx *= 0.82;
-        vr *= 0.65;
-      } else {
-        vy = 0;
-        vx *= 0.78;
-        vr *= 0.7;
+        b.vy = 0;
+        b.vx *= 0.78;
+        b.vr *= 0.7;
       }
     }
 
-    applyWifzyGravityTransform(el, gx, gy, gr);
+    const speed = Math.hypot(b.vx, b.vy);
+    const airborne = b.y < maxY - 18 && speed > 45;
+    if (airborne !== b.airborne) {
+      b.airborne = airborne;
+      b.el.classList.toggle("is-airborne", airborne);
+    }
 
-    const settled = gy >= maxGy - 0.5 && Math.abs(vy) < 18 && Math.abs(vx) < 16 && Math.abs(vr) < 8;
+    const settled =
+      b.y >= maxY - 0.5 &&
+      Math.abs(b.vy) < 18 &&
+      Math.abs(b.vx) < 16 &&
+      Math.abs(b.vr) < 8 &&
+      Math.abs(b.sx - 1) < 0.01 &&
+      Math.abs(b.sy - 1) < 0.01;
     if (settled) {
-      wifzyGravityPhysics.delete(el);
-      return;
+      b.vx = 0;
+      b.vy = 0;
+      b.vr = 0;
+      b.sx = 1;
+      b.sy = 1;
+      b.sleeping = true;
+      b.airborne = false;
+      b.el.classList.remove("is-airborne");
+    } else {
+      anyAwake = true;
     }
 
-    wifzyGravityPhysics.set(el, requestAnimationFrame(tick));
+    applyWifzyProxyTransform(b);
   }
 
-  wifzyGravityPhysics.set(el, requestAnimationFrame(tick));
+  if (anyAwake) {
+    wifzyGravityRaf = requestAnimationFrame(stepWifzyGravityWorld);
+  }
 }
 
 function restoreWifzyGravity() {
-  if (!els.chatFeed) return;
-  stopAllWifzyGravityPhysics();
-  wifzyGravityActive = false;
-  wifzyGravityFloorContent = null;
-  wifzyGravityLeftCount = 0;
-  wifzyGravityRightCount = 0;
-  wifzyGravityRoomKey = null;
-  wifzyGravitySavedState.clear();
+  if (!wifzyGravityActive && !wifzyGravityStageEl) return;
+  stopWifzyGravityLoop();
+  setWifzyTiltActive(false);
   if (wifzyGravityCleanupTimer) {
     clearTimeout(wifzyGravityCleanupTimer);
     wifzyGravityCleanupTimer = null;
   }
-  const fallen = Array.from(els.chatFeed.querySelectorAll(".wifzy-gravity-fallen, .wifzy-gravity-bounce"));
-  if (fallen.length === 0) return;
-  fallen.forEach((el, idx) => {
-    const cs = getComputedStyle(el);
-    const tf = cs.transform && cs.transform !== "none" ? cs.transform : "translate(0px, 0px) rotate(0deg)";
-    el.style.animation = "none";
-    el.style.opacity = "";
-    el.style.transform = tf;
-    el.style.transition = "";
-    el.style.transitionDelay = `${Math.min(0.24, idx * 0.025).toFixed(3)}s`;
-    el.classList.remove("wifzy-gravity-fallen", "wifzy-gravity-bounce", "is-gravity-dragging");
-    void el.offsetWidth;
-    el.classList.add("wifzy-gravity-returning");
+  if (wifzyGravityDragState) {
+    wifzyGravityDragState = null;
+  }
+  const bodies = Array.from(wifzyGravityBodiesByEl.values());
+  wifzyGravityActive = false;
+  wifzyGravityRoomKey = null;
+  wifzyGravityBodiesByEl.clear();
+  wifzyGravityBodiesById.clear();
+
+  if (bodies.length === 0) {
+    destroyWifzyGravityImmediate();
+    return;
+  }
+
+  bodies.forEach((b, idx) => {
+    const delay = Math.min(0.22, idx * 0.022);
+    const home = b.sourceRow?.isConnected ? b.sourceRow.getBoundingClientRect() : null;
+    b.el.classList.remove("is-gravity-dragging", "is-airborne");
+    b.el.style.pointerEvents = "none";
+    b.el.style.transition = `transform 0.52s cubic-bezier(0.22, 1.24, 0.36, 1) ${delay.toFixed(3)}s, opacity 0.25s ease ${delay.toFixed(3)}s`;
+    if (home && home.width > 0 && home.height > 0 && home.bottom > -120 && home.top < window.innerHeight + 120) {
+      b.el.style.transform = `translate3d(${home.left.toFixed(1)}px, ${home.top.toFixed(1)}px, 0) rotate(0deg)`;
+    } else {
+      b.el.style.transform = `translate3d(${b.x.toFixed(1)}px, ${(b.y - 40).toFixed(1)}px, 0) rotate(0deg) scale(0.92)`;
+      b.el.style.opacity = "0";
+    }
   });
+
   wifzyGravityCleanupTimer = setTimeout(() => {
     wifzyGravityCleanupTimer = null;
-    els.chatFeed?.querySelectorAll(".wifzy-gravity-returning").forEach((el) => {
-      el.classList.remove("wifzy-gravity-returning");
-      el.style.animation = "none";
-      el.style.transform = "";
-      el.style.transitionDelay = "";
-      el.style.removeProperty("--g-x");
-      el.style.removeProperty("--g-y");
-      el.style.removeProperty("--g-r");
-      el.style.removeProperty("--g-delay");
-      el.style.removeProperty("--g-dur");
+    if (wifzyGravityStageEl) {
+      wifzyGravityStageEl.remove();
+      wifzyGravityStageEl = null;
+    }
+    els.chatFeed?.querySelectorAll(".wifzy-gravity-ghost").forEach((el) => {
+      el.classList.remove("wifzy-gravity-ghost");
     });
-  }, 940);
+  }, 780);
 }
 
 function toggleWifzyGravity(forceRestore = false) {
   if (!IS_WIFZY || !els.chatFeed) return;
-  if (wifzyGravityActive && !els.chatFeed.querySelector(".wifzy-gravity-fallen, .wifzy-gravity-bounce")) {
-    wifzyGravityActive = false;
-    wifzyGravityFloorContent = null;
-    wifzyGravityLeftCount = 0;
-    wifzyGravityRightCount = 0;
-  }
   if (forceRestore) {
     restoreWifzyGravity();
     return;
   }
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-
-  const feedRect = els.chatFeed.getBoundingClientRect();
-  const scrollTop = els.chatFeed.scrollTop;
-  const allTargets = Array.from(els.chatFeed.querySelectorAll(".msg-row, .chat-empty-hint"));
-  const unfallenVisible = allTargets
-    .filter(
-      (el) => !el.classList.contains("wifzy-gravity-fallen") && !el.classList.contains("wifzy-gravity-bounce")
-    )
-    .map((el) => ({ el, r: el.getBoundingClientRect() }))
-    .filter(({ r }) => r.height > 0 && r.bottom > feedRect.top - 80 && r.top < feedRect.bottom + 80)
-    .reverse(); // Bottom-most messages drop first so upper cards pile gently on top
-
-  if (unfallenVisible.length === 0) {
-    // /gravity only drops messages — use /antigravity, /rise, /clear, or /clean to restore
-    return;
-  }
-
   if (wifzyGravityCleanupTimer) {
-    clearTimeout(wifzyGravityCleanupTimer);
-    wifzyGravityCleanupTimer = null;
+    destroyWifzyGravityImmediate();
   }
 
-  // Capture the true bottom floor of the entire chat feed once (before any row is transformed)
-  if (!wifzyGravityActive || wifzyGravityFloorContent === null) {
-    wifzyGravityFloorContent = els.chatFeed.scrollHeight - 8;
-    wifzyGravityLeftCount = 0;
-    wifzyGravityRightCount = 0;
-    wifzyGravityRoomKey = getWifzyGravityRoomKey();
-    wifzyGravitySavedState.clear();
-  }
-
-  wifzyGravityActive = true;
-  wifzyGravityViewportWidth = window.innerWidth;
-  unfallenVisible.forEach(({ el, r }, i) => {
-    const sideIdx = nextWifzyGravitySideIdx(el);
-    el.classList.remove("wifzy-gravity-returning", "wifzy-gravity-bounce", "wifzy-bounce-active");
-    el.style.animation = "";
-    el.style.opacity = "";
-    el.style.transform = "";
-    el.style.transition = "";
-    el.style.transitionDelay = "";
-    const elBottomContent = r.bottom - feedRect.top + scrollTop;
-    wifzyGravityOrigins.set(el, {
-      left: r.left - feedRect.left,
-      right: r.right - feedRect.left,
-      topContent: elBottomContent - r.height,
-      bottomContent: elBottomContent,
-      w: r.width,
-      h: r.height,
-    });
-    const stackLift = Math.min(28, (sideIdx % 3) * 12);
-    const dropY = Math.max(0, Math.round(wifzyGravityFloorContent - elBottomContent - stackLift));
-    // Keep messages on their own side (incoming left, outgoing right) with gentle natural scatter
-    const minDx = Math.round(feedRect.left - r.left);
-    const maxDx = Math.round(feedRect.right - r.right);
-    let rawDx = 0;
-    if (el.classList.contains("outgoing")) {
-      rawDx = Math.round(-Math.random() * Math.min(96, feedRect.width * 0.14) + Math.random() * 14);
-    } else if (el.classList.contains("incoming")) {
-      rawDx = Math.round(Math.random() * Math.min(96, feedRect.width * 0.14) - Math.random() * 14);
-    } else {
-      rawDx = Math.round((Math.random() - 0.5) * 60);
-    }
-    const driftX = Math.max(minDx, Math.min(maxDx, rawDx));
-    const tilt = (sideIdx % 2 === 0 ? 1 : -1) * (4 + Math.random() * 14);
-    const delay = Math.min(0.42, i * 0.04);
-    const dur = Math.max(0.44, Math.min(1.08, 0.36 + dropY / 1050));
-    el.style.setProperty("--g-x", `${driftX}px`);
-    el.style.setProperty("--g-y", `${dropY}px`);
-    el.style.setProperty("--g-r", `${tilt.toFixed(1)}deg`);
-    el.style.setProperty("--g-delay", `${delay.toFixed(3)}s`);
-    el.style.setProperty("--g-dur", `${dur.toFixed(3)}s`);
-    void el.offsetWidth;
-    el.classList.add("wifzy-gravity-fallen");
+  const bounds = getWifzyGravityBounds();
+  const rows = Array.from(els.chatFeed.querySelectorAll(".msg-row, .chat-empty-hint")).filter((el) => {
+    if (el.classList.contains("wifzy-gravity-ghost")) return false;
+    const r = el.getBoundingClientRect();
+    return r.height > 0 && r.bottom > bounds.top - 40 && r.top < bounds.bottom + 40;
   });
+
+  if (rows.length === 0) return;
+
+  if (!wifzyGravityActive) {
+    wifzyGravityActive = true;
+    wifzyGravityRoomKey = getWifzyGravityRoomKey();
+    wifzyGravityViewportWidth = window.innerWidth;
+    setWifzyTiltActive(true);
+  }
+
+  // Classic organic same-side piles with gentle scatter + natural tilt (zero collisions!)
+  rows.reverse().forEach((row, i) => {
+    const isOutgoing = row.classList.contains("outgoing");
+    const isIncoming = row.classList.contains("incoming");
+    const sideSpread = Math.min(180, bounds.width * 0.22);
+    const vx = isOutgoing
+      ? -Math.random() * sideSpread + Math.random() * 26
+      : isIncoming
+        ? Math.random() * sideSpread - Math.random() * 26
+        : (Math.random() - 0.5) * 120;
+    const vy = Math.max(0, 60 - i * 16);
+    const vr = (i % 2 === 0 ? 1 : -1) * (8 + Math.random() * 16);
+    const body = spawnWifzyGravityProxy(row, { vx, vy, vr });
+    if (body) {
+      body.stackLift = (i % 3) * 10;
+    }
+  });
+
+  wakeAllWifzyGravityBodies();
 }
 
 let wifzyGravityViewportWidth = window.innerWidth;
@@ -2035,36 +2145,47 @@ window.addEventListener("resize", () => {
   }
 });
 
-els.chatFeed?.addEventListener("pointerdown", (e) => {
+document.addEventListener("pointerdown", (e) => {
   if (!IS_WIFZY || !wifzyGravityActive || e.button > 0) return;
-  if (e.target.closest("button, a, input, textarea, select, [role='button'], .msg-menu-btn, .msg-copy-btn")) return;
-  const el = e.target.closest(".wifzy-gravity-fallen, .wifzy-gravity-bounce");
-  if (!el || !els.chatFeed.contains(el)) return;
-  const cs = getComputedStyle(el);
-  let gx = parseFloat(el.style.getPropertyValue("--g-x")) || 0;
-  let gy = parseFloat(el.style.getPropertyValue("--g-y")) || 0;
-  let gr = parseFloat(el.style.getPropertyValue("--g-r")) || 0;
-  if (!el.style.transform && cs.transform && cs.transform !== "none") {
-    const m = new DOMMatrixReadOnly(cs.transform);
-    gx = m.m41;
-    gy = m.m42;
-    gr = (Math.atan2(m.b, m.a) * 180) / Math.PI;
-  }
-  stopWifzyGravityPhysics(el);
+  const proxy = e.target?.closest?.(".wifzy-gravity-proxy");
+  if (!proxy) return;
+  const body = wifzyGravityBodiesByEl.get(proxy);
+  if (!body) return;
+  e.preventDefault();
+  proxy.style.zIndex = String((wifzyGravityNextZ += 1));
+  const rect = proxy.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const dpx = e.clientX - cx;
+  const dpy = e.clientY - cy;
+  // Un-rotate grab offset into local card coordinates so grabbing a tilted card never jumps
+  const rad = (-body.gr * Math.PI) / 180;
+  const localX = dpx * Math.cos(rad) - dpy * Math.sin(rad);
+  const localY = dpx * Math.sin(rad) + dpy * Math.cos(rad);
+  const grabOffsetX = Math.max(-1, Math.min(1, localX / Math.max(40, body.w * 0.5)));
+  body.vx = 0;
+  body.vy = 0;
+  body.vr = 0;
+  body.sleeping = false;
+  body.dragging = true;
+  proxy.classList.remove("is-airborne");
+  proxy.classList.add("is-gravity-dragging");
+  try {
+    proxy.setPointerCapture(e.pointerId);
+  } catch {}
+  wakeAllWifzyGravityBodies();
   wifzyGravityDragState = {
-    el,
+    body,
     pointerId: e.pointerId,
-    sx: e.clientX,
-    sy: e.clientY,
-    startGx: gx,
-    startGy: gy,
-    startGr: gr,
-    curGx: gx,
-    curGy: gy,
-    curGr: gr,
-    moved: false,
+    px: e.clientX,
+    py: e.clientY,
+    localX,
+    localY,
+    grabOffsetX,
+    handVx: 0,
     samples: [{ x: e.clientX, y: e.clientY, t: performance.now() }],
   };
+  ensureWifzyGravityLoop();
 });
 
 document.addEventListener(
@@ -2072,45 +2193,26 @@ document.addEventListener(
   (e) => {
     const st = wifzyGravityDragState;
     if (!st || e.pointerId !== st.pointerId) return;
-    const dx = e.clientX - st.sx;
-    const dy = e.clientY - st.sy;
-    if (!st.moved) {
-      if (Math.hypot(dx, dy) < 6) return;
-      st.moved = true;
-      st.el.style.animation = "none";
-      st.el.classList.add("is-gravity-dragging");
-      try {
-        st.el.setPointerCapture(e.pointerId);
-      } catch {}
-    }
     const now = performance.now();
+    st.px = e.clientX;
+    st.py = e.clientY;
     st.samples.push({ x: e.clientX, y: e.clientY, t: now });
-    while (st.samples.length > 2 && now - st.samples[0].t > 110) {
+    while (st.samples.length > 2 && now - st.samples[0].t > 100) {
       st.samples.shift();
     }
     let instVx = 0;
+    let instVy = 0;
     if (st.samples.length >= 2) {
       const a = st.samples[st.samples.length - 2];
       const b = st.samples[st.samples.length - 1];
       const dt = Math.max(1, b.t - a.t) / 1000;
       instVx = (b.x - a.x) / dt;
+      instVy = (b.y - a.y) / dt;
     }
-    let nextGx = st.startGx + dx;
-    let nextGy = st.startGy + dy;
-    const origin = wifzyGravityOrigins.get(st.el);
-    if (origin && els.chatFeed) {
-      const feedRect = els.chatFeed.getBoundingClientRect();
-      nextGx = Math.max(-origin.left, Math.min(feedRect.width - origin.right, nextGx));
-      const maxGy =
-        wifzyGravityFloorContent != null
-          ? Math.max(0, wifzyGravityFloorContent - origin.bottomContent)
-          : nextGy;
-      nextGy = Math.min(maxGy, nextGy);
-    }
-    st.curGx = nextGx;
-    st.curGy = nextGy;
-    st.curGr = st.startGr + Math.max(-18, Math.min(18, instVx * 0.012));
-    applyWifzyGravityTransform(st.el, st.curGx, st.curGy, st.curGr);
+    st.handVx = Math.max(-1800, Math.min(1800, instVx));
+    st.body.vx = st.handVx;
+    st.body.vy = Math.max(-1800, Math.min(1800, instVy));
+    ensureWifzyGravityLoop();
   },
   { passive: true }
 );
@@ -2119,10 +2221,11 @@ function finishWifzyGravityDrag(e) {
   const st = wifzyGravityDragState;
   if (!st || (e && e.pointerId !== st.pointerId)) return;
   wifzyGravityDragState = null;
-  if (!st.moved) return;
-  st.el.classList.remove("is-gravity-dragging");
+  const b = st.body;
+  b.dragging = false;
+  b.el.classList.remove("is-gravity-dragging");
   const now = performance.now();
-  while (st.samples.length > 2 && now - st.samples[0].t > 120) {
+  while (st.samples.length > 2 && now - st.samples[0].t > 110) {
     st.samples.shift();
   }
   let vx = 0;
@@ -2134,58 +2237,74 @@ function finishWifzyGravityDrag(e) {
     vx = Math.max(-2200, Math.min(2200, (last.x - first.x) / dt));
     vy = Math.max(-2200, Math.min(2200, (last.y - first.y) / dt));
   }
-  const suppressClick = (ce) => {
-    ce.preventDefault();
-    ce.stopPropagation();
-  };
-  st.el.addEventListener("click", suppressClick, { capture: true, once: true });
-  setTimeout(() => st.el.removeEventListener("click", suppressClick, { capture: true }), 80);
-  launchWifzyGravityThrow(st.el, vx, vy, vx * 0.08);
+  b.vx = vx;
+  b.vy = vy;
+  b.vr = Math.max(-280, Math.min(280, b.vr * 0.55 + vx * 0.08 + st.grabOffsetX * (-vy * 0.05)));
+  b.sleeping = false;
+  b.sleepFrames = 0;
+  ensureWifzyGravityLoop();
 }
 
 document.addEventListener("pointerup", finishWifzyGravityDrag);
 document.addEventListener("pointercancel", finishWifzyGravityDrag);
 
 function launchWifzyBounce() {
-  if (!IS_WIFZY) return;
-  const targets = els.chatFeed?.querySelectorAll(".msg-row, .chat-empty-hint");
-  if (!targets || targets.length === 0) return;
-  if (wifzyGravityActive) {
-    // Bounce the fallen pile right where they landed instead of snapping back up & re-dropping
-    const fallen = Array.from(targets).filter(
-      (el) => el.classList.contains("wifzy-gravity-fallen") || el.classList.contains("wifzy-gravity-bounce")
-    );
-    if (fallen.length > 0) {
-      fallen.forEach((el, idx) => {
-        stopWifzyGravityPhysics(el);
-        const gx = el.style.getPropertyValue("--g-x") || "0px";
-        const gy = el.style.getPropertyValue("--g-y") || "0px";
-        const gr = el.style.getPropertyValue("--g-r") || "0deg";
-        el.style.transform = `translate(${gx}, ${gy}) rotate(${gr})`;
-        el.style.setProperty("--bdelay", `${Math.min(idx * 0.045, 0.32).toFixed(2)}s`);
-        el.style.animation = "none";
-        el.classList.remove("wifzy-gravity-fallen", "wifzy-gravity-bounce");
-        void el.offsetWidth;
-        el.style.animation = "";
-        el.classList.add("wifzy-gravity-bounce");
-      });
-      return;
+  if (!IS_WIFZY || !els.chatFeed) return;
+  if (wifzyGravityActive && wifzyGravityBodiesByEl.size > 0) {
+    wifzyBounceCombo = Math.min(3, wifzyBounceCombo + 1);
+    clearTimeout(wifzyBounceComboTimer);
+    wifzyBounceComboTimer = setTimeout(() => {
+      wifzyBounceCombo = 0;
+    }, 1500);
+    const boost = 1 + (wifzyBounceCombo - 1) * 0.14;
+    const bounds = getWifzyGravityBounds();
+
+    for (let k = 0; k < 4; k += 1) {
+      spawnWifzyGravityDust(bounds.left + bounds.width * (0.16 + k * 0.22), bounds.bottom - 2, 4, 1);
     }
+
+    wifzyGravityBodiesByEl.forEach((b) => {
+      if (b.dragging) return;
+      const lighter = 1 / Math.pow(b.mass, 0.32);
+      b.vx += (Math.random() - 0.5) * 680 * boost;
+      b.vy = -(560 + Math.random() * 440) * lighter * boost;
+      b.vr = (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 140) * boost;
+      b.sx = 0.9;
+      b.sy = 1.12;
+      b.sleeping = false;
+      b.sleepFrames = 0;
+    });
+    ensureWifzyGravityLoop();
+    return;
   }
-  targets.forEach((el, idx) => {
-    el.style.setProperty("--btilt", `${idx % 2 === 0 ? 4.5 : -4.5}deg`);
-    el.style.setProperty("--bdelay", `${Math.min(idx * 0.05, 0.35).toFixed(2)}s`);
+
+  const targets = els.chatFeed.querySelectorAll(".msg-row, .chat-empty-hint");
+  if (!targets || targets.length === 0) return;
+  wifzyBounceCombo = Math.min(3, wifzyBounceCombo + 1);
+  clearTimeout(wifzyBounceComboTimer);
+  wifzyBounceComboTimer = setTimeout(() => {
+    wifzyBounceCombo = 0;
+  }, 1500);
+  const amp = 1 + (wifzyBounceCombo - 1) * 0.22;
+  const rows = Array.from(targets).reverse();
+  rows.forEach((el, idx) => {
+    const tilt = (idx % 2 === 0 ? 1 : -1) * (4.5 * amp);
+    el.style.setProperty("--btilt", `${tilt.toFixed(1)}deg`);
+    el.style.setProperty("--bh", `${Math.round(-34 * amp)}px`);
+    el.style.setProperty("--bdelay", `${Math.min(idx * 0.04, 0.36).toFixed(2)}s`);
     el.style.animation = "";
     el.classList.remove("wifzy-bounce-active");
     void el.offsetWidth;
     el.classList.add("wifzy-bounce-active");
   });
-  setTimeout(() => {
-    targets.forEach((el) => {
+  clearTimeout(wifzyBounceCleanupTimer);
+  wifzyBounceCleanupTimer = setTimeout(() => {
+    wifzyBounceCleanupTimer = null;
+    rows.forEach((el) => {
       el.classList.remove("wifzy-bounce-active");
       el.style.animation = "none";
     });
-  }, 2100);
+  }, 2000);
 }
 
 function getWifzyPublicSubtitle() {
