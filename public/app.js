@@ -260,6 +260,11 @@ const els = {
   infoModal: document.getElementById("infoModal"),
   closeInfoModalBtn: document.getElementById("closeInfoModalBtn"),
   infoGotItBtn: document.getElementById("infoGotItBtn"),
+  wifzySecretsBtn: document.getElementById("wifzySecretsBtn"),
+  wifzySecretsModal: document.getElementById("wifzySecretsModal"),
+  closeWifzySecretsModalBtn: document.getElementById("closeWifzySecretsModalBtn"),
+  wifzySecretsDoneBtn: document.getElementById("wifzySecretsDoneBtn"),
+  secretCmdBtns: Array.from(document.querySelectorAll(".secret-cmd-btn[data-secret-cmd]")),
   roomStatusPill: document.getElementById("roomStatusPill"),
   privateLockIcon: document.getElementById("privateLockIcon"),
   roomStatusTitle: document.getElementById("roomStatusTitle"),
@@ -1077,37 +1082,123 @@ function clearAllWifzyFx({ keepStuck = false } = {}) {
 }
 
 let wifzyHoverRaf = 0;
-let wifzyLastPointer = null;
-document.addEventListener(
-  "pointermove",
-  (e) => {
-    if (!IS_WIFZY || !wifzyFxLayer || wifzyFxLayer.children.length === 0) return;
-    wifzyLastPointer = { x: e.clientX, y: e.clientY };
-    if (wifzyHoverRaf) return;
-    wifzyHoverRaf = requestAnimationFrame(() => {
-      wifzyHoverRaf = 0;
-      const pt = wifzyLastPointer;
-      if (!pt || !wifzyFxLayer) return;
-      const items = wifzyFxLayer.querySelectorAll(
-        ".wifzy-fx-item:not([data-clearing='1']):not(.wifzy-rain-drop):not(.wifzy-micro-drop)"
-      );
-      items.forEach((el) => {
-        const r = el.getBoundingClientRect();
-        const pad = 16;
+let wifzyPendingFxHits = [];
+const wifzyLastTouchPts = new Map();
+
+function queueWifzyFxPoint(x, y, pad = 16) {
+  if (!IS_WIFZY || !wifzyFxLayer || wifzyFxLayer.children.length === 0) return;
+  wifzyPendingFxHits.push({ x, y, pad });
+  if (wifzyHoverRaf) return;
+  wifzyHoverRaf = requestAnimationFrame(() => {
+    wifzyHoverRaf = 0;
+    const pts = wifzyPendingFxHits;
+    wifzyPendingFxHits = [];
+    if (!pts.length || !wifzyFxLayer) return;
+    const items = wifzyFxLayer.querySelectorAll(
+      ".wifzy-fx-item:not([data-clearing='1']):not(.wifzy-rain-drop):not(.wifzy-micro-drop)"
+    );
+    if (!items.length) return;
+    items.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      for (let i = 0; i < pts.length; i += 1) {
+        const pt = pts[i];
+        const padPx = pt.pad;
         if (
-          pt.x >= r.left - pad &&
-          pt.x <= r.right + pad &&
-          pt.y >= r.top - pad &&
-          pt.y <= r.bottom + pad
+          pt.x >= r.left - padPx &&
+          pt.x <= r.right + padPx &&
+          pt.y >= r.top - padPx &&
+          pt.y <= r.bottom + padPx
         ) {
           if (el.classList.contains("wifzy-glass-drop")) {
             popWifzyGlassDrop(el, { fromHover: true });
           } else {
             clearWifzyFxParticle(el, { fromHover: true });
           }
+          break;
         }
-      });
+      }
     });
+  });
+}
+
+function queueWifzyFxSegment(x0, y0, x1, y1, pad) {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist > 28) {
+    const steps = Math.min(8, Math.ceil(dist / 22));
+    for (let i = 1; i < steps; i += 1) {
+      const t = i / steps;
+      queueWifzyFxPoint(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, pad);
+    }
+  }
+  queueWifzyFxPoint(x1, y1, pad);
+}
+
+document.addEventListener(
+  "pointermove",
+  (e) => {
+    const isTouch = e.pointerType === "touch";
+    const pad = isTouch ? 26 : 16;
+    queueWifzyFxPoint(e.clientX, e.clientY, pad);
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    const pad = e.pointerType === "touch" ? 28 : 16;
+    queueWifzyFxPoint(e.clientX, e.clientY, pad);
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    if (!IS_WIFZY || !wifzyFxLayer || wifzyFxLayer.children.length === 0) return;
+    for (let i = 0; i < e.changedTouches.length; i += 1) {
+      const t = e.changedTouches[i];
+      wifzyLastTouchPts.set(t.identifier, { x: t.clientX, y: t.clientY });
+      queueWifzyFxPoint(t.clientX, t.clientY, 28);
+    }
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if (!IS_WIFZY || !wifzyFxLayer || wifzyFxLayer.children.length === 0) return;
+    for (let i = 0; i < e.touches.length; i += 1) {
+      const t = e.touches[i];
+      const prev = wifzyLastTouchPts.get(t.identifier);
+      if (prev) {
+        queueWifzyFxSegment(prev.x, prev.y, t.clientX, t.clientY, 26);
+      } else {
+        queueWifzyFxPoint(t.clientX, t.clientY, 26);
+      }
+      wifzyLastTouchPts.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchend",
+  (e) => {
+    for (let i = 0; i < e.changedTouches.length; i += 1) {
+      wifzyLastTouchPts.delete(e.changedTouches[i].identifier);
+    }
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchcancel",
+  (e) => {
+    for (let i = 0; i < e.changedTouches.length; i += 1) {
+      wifzyLastTouchPts.delete(e.changedTouches[i].identifier);
+    }
   },
   { passive: true }
 );
@@ -1890,6 +1981,7 @@ function toggleWifzyGravity(forceRestore = false) {
   }
 
   wifzyGravityActive = true;
+  wifzyGravityViewportWidth = window.innerWidth;
   unfallenVisible.forEach(({ el, r }, i) => {
     const sideIdx = nextWifzyGravitySideIdx(el);
     el.classList.remove("wifzy-gravity-returning", "wifzy-gravity-bounce", "wifzy-bounce-active");
@@ -1934,8 +2026,13 @@ function toggleWifzyGravity(forceRestore = false) {
   });
 }
 
+let wifzyGravityViewportWidth = window.innerWidth;
 window.addEventListener("resize", () => {
-  if (wifzyGravityActive) restoreWifzyGravity();
+  const w = window.innerWidth;
+  if (wifzyGravityActive && Math.abs(w - wifzyGravityViewportWidth) > 24) {
+    wifzyGravityViewportWidth = w;
+    restoreWifzyGravity();
+  }
 });
 
 els.chatFeed?.addEventListener("pointerdown", (e) => {
@@ -7102,6 +7199,18 @@ function closeInfoModal() {
   els.infoModal.classList.add("hidden");
 }
 
+function openWifzySecretsModal() {
+  if (!IS_WIFZY || !els.wifzySecretsModal) return;
+  closeAllPopovers();
+  hideMentionMenu();
+  closeInfoModal();
+  els.wifzySecretsModal.classList.remove("hidden");
+}
+
+function closeWifzySecretsModal() {
+  els.wifzySecretsModal?.classList.add("hidden");
+}
+
 els.openInfoBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   openInfoModal();
@@ -7112,12 +7221,32 @@ els.infoModal.addEventListener("click", (e) => {
   if (e.target === els.infoModal) closeInfoModal();
 });
 
+els.wifzySecretsBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  openWifzySecretsModal();
+});
+els.closeWifzySecretsModalBtn?.addEventListener("click", closeWifzySecretsModal);
+els.wifzySecretsDoneBtn?.addEventListener("click", closeWifzySecretsModal);
+els.wifzySecretsModal?.addEventListener("click", (e) => {
+  if (e.target === els.wifzySecretsModal) closeWifzySecretsModal();
+});
+els.secretCmdBtns?.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!IS_WIFZY) return;
+    const cmd = btn.dataset.secretCmd || "";
+    if (!cmd) return;
+    closeWifzySecretsModal();
+    handleWifzyComposerCommand(cmd);
+  });
+});
+
 document.addEventListener("click", (e) => {
   if (state.openingPopoverTick) return;
   if (!(e.target instanceof Node) || !e.target.isConnected) return;
   if (els.mediaEditorModal && !els.mediaEditorModal.classList.contains("hidden")) return;
   if (els.zipNameModal && !els.zipNameModal.classList.contains("hidden")) return;
   if (els.aiSearchModal && !els.aiSearchModal.classList.contains("hidden")) return;
+  if (els.wifzySecretsModal && !els.wifzySecretsModal.classList.contains("hidden")) return;
   if (!els.imageLightbox.classList.contains("hidden")) return;
   if (!els.secretWarningModal.classList.contains("hidden")) return;
   if (!els.infoModal.classList.contains("hidden")) return;
@@ -7172,6 +7301,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (els.aiSearchModal && !els.aiSearchModal.classList.contains("hidden")) {
       closeAiSearchModal();
+      return;
+    }
+    if (els.wifzySecretsModal && !els.wifzySecretsModal.classList.contains("hidden")) {
+      closeWifzySecretsModal();
       return;
     }
     if (els.zipNameModal && !els.zipNameModal.classList.contains("hidden")) {

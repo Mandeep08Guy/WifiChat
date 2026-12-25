@@ -2864,57 +2864,11 @@ function buildGoldGrainCanvas(pal, w, h) {
   const c = off.getContext("2d");
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Diagonal 24K brushed bullion gradient base
+  // Diagonal 24K smooth mirror-gold bullion gradient base
   const base = c.createLinearGradient(0, 0, w, h);
   pal.stops.forEach(([pos, col]) => base.addColorStop(pos, col));
   c.fillStyle = base;
   c.fillRect(0, 0, w, h);
-
-  // Ultra-fine horizontal brushed-metal satin micro-grain
-  for (let y = 0; y < h; y += 3) {
-    c.fillStyle = y % 6 === 0 ? pal.grainHi : pal.grainLo;
-    c.fillRect(0, y, w, 1);
-  }
-
-  // Sculpted beveled bullion wing plates framing BOTH empty sides outside the 960px column
-  const isWide = w >= 1060;
-  const wingW = isWide ? clamp((w - 960) * 0.5 + 48, 120, 380) : clamp(w * 0.14, 42, 120);
-  for (const side of [-1, 1]) {
-    const isLeft = side < 0;
-    const xOuter = isLeft ? 0 : w;
-    const xInner = isLeft ? wingW : w - wingW;
-
-    const wg = c.createLinearGradient(xOuter, 0, xInner, 0);
-    wg.addColorStop(0, pal.wingShade);
-    wg.addColorStop(0.75, pal.wingPlate);
-    wg.addColorStop(1, "rgba(0,0,0,0)");
-    c.fillStyle = wg;
-    c.beginPath();
-    c.moveTo(xOuter, 0);
-    c.lineTo(xInner, 0);
-    c.lineTo(xInner + (isLeft ? -wingW * 0.24 : wingW * 0.24), h);
-    c.lineTo(xOuter, h);
-    c.closePath();
-    c.fill();
-
-    // Crisp beveled gold ingot highlight line along angled wing edge
-    c.beginPath();
-    c.moveTo(xInner * 0.88 + xOuter * 0.12, 0);
-    c.lineTo(xInner * 0.64 + xOuter * 0.36, h);
-    c.strokeStyle = pal.wingEdge;
-    c.lineWidth = 1.4;
-    c.stroke();
-
-    // Subtle secondary inner pinstripe facet
-    c.beginPath();
-    c.moveTo(xInner * 0.72 + xOuter * 0.28, 0);
-    c.lineTo(xInner * 0.48 + xOuter * 0.52, h);
-    c.strokeStyle = pal.wingEdge;
-    c.globalAlpha = 0.42;
-    c.lineWidth = 0.9;
-    c.stroke();
-    c.globalAlpha = 1;
-  }
 
   return off;
 }
@@ -3148,10 +3102,17 @@ export function syncWifzyWorld({ isWifzy, theme, mode }) {
   }
 }
 
+let lastWorldVw = 0;
 window.addEventListener("resize", () => {
   if (!activeWorld) return;
+  const prevW = lastWorldVw || vw;
   resizeCanvases();
-  worldState = buildWorldState(activeWorld);
+  const isCoarse = Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  const widthChanged = Math.abs(vw - prevW) > 24;
+  lastWorldVw = vw;
+  if (!isCoarse || widthChanged || !worldState) {
+    worldState = buildWorldState(activeWorld);
+  }
   if (prefersReducedMotion()) renderFrame(0.016);
 });
 

@@ -1040,9 +1040,9 @@ html[data-site="wifzy"][data-theme="gold"] {
   --emerald-glow: rgba(242, 180, 24, 0.48);
   --on-accent: #1d1300;
   --text-title: #fff4c6;
-  --text-main: #fae7a4;
-  --text-muted: #dec064;
-  --text-dim: #ad8d32;
+  --text-main: #fff0b8;
+  --text-muted: #ecd178;
+  --text-dim: #cca848;
 }
 
 html[data-site="wifzy"][data-mode="light"][data-theme="gold"] {
@@ -1066,9 +1066,9 @@ html[data-site="wifzy"][data-mode="light"][data-theme="gold"] {
   --emerald-glow: rgba(184, 122, 2, 0.4);
   --on-accent: #221400;
   --text-title: #261700;
-  --text-main: #3c2500;
-  --text-muted: #664204;
-  --text-dim: #8a5c0c;
+  --text-main: #2d1a00;
+  --text-muted: #543502;
+  --text-dim: #6f4806;
 }
 
 html[data-site="wifzy"][data-theme="gold"] .btn-primary,
@@ -1113,15 +1113,15 @@ html[data-site="wifzy"][data-theme="gold"] .msg-file-card {
 html[data-site="wifzy"][data-theme="gold"] .msg-bubble,
 html[data-site="wifzy"][data-theme="gold"] .msg-file-card,
 html[data-site="wifzy"][data-theme="gold"] .msg-image-card {
+  position: relative;
   overflow: hidden;
   background-color: #2f2205;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 96'%3E%3Cpath d='M104 22 L106 31 L115 33 L106 35 L104 44 L102 35 L93 33 L102 31 Z' fill='%23fff2b0' opacity='0.52'/%3E%3Cpath d='M124 58 L125.2 63 L130 64 L125.2 65 L124 70 L122.8 65 L118 64 L122.8 63 Z' fill='%23ffdc6e' opacity='0.44'/%3E%3Cpath d='M78 72 L134 16' stroke='rgba(255,232,130,0.22)' stroke-width='1.2'/%3E%3Cpath d='M92 84 L138 38' stroke='rgba(255,232,130,0.14)' stroke-width='0.9'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(0deg, rgba(255, 224, 120, 0.045) 0 1px, transparent 1px 3px),
     linear-gradient(138deg, rgba(162, 114, 16, 0.42) 0%, rgba(255, 224, 112, 0.16) 28%, rgba(44, 30, 5, 0.2) 56%, rgba(188, 134, 18, 0.28) 82%, rgba(56, 38, 6, 0.28) 100%);
-  background-size: 132px 92px, 100% 100%, 100% 100%;
-  background-position: right 0 bottom 0, 0 0, 0 0;
-  background-repeat: no-repeat, repeat, no-repeat;
+  background-size: 132px 92px, 100% 100%;
+  background-position: right 0 bottom 0, 0 0;
+  background-repeat: no-repeat, no-repeat;
   -webkit-backdrop-filter: blur(10px) saturate(1.18);
   backdrop-filter: blur(10px) saturate(1.18);
   border: 1.5px solid rgba(255, 214, 88, 0.56);
@@ -1140,9 +1140,8 @@ html[data-site="wifzy"][data-theme="gold"] .msg-row.outgoing .msg-image-card {
   background-color: #423007;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 96'%3E%3Cpath d='M36 22 L38 31 L47 33 L38 35 L36 44 L34 35 L25 33 L34 31 Z' fill='%23fff2b0' opacity='0.52'/%3E%3Cpath d='M16 58 L17.2 63 L22 64 L17.2 65 L16 70 L14.8 65 L10 64 L14.8 63 Z' fill='%23ffdc6e' opacity='0.44'/%3E%3Cpath d='M62 72 L6 16' stroke='rgba(255,232,130,0.22)' stroke-width='1.2'/%3E%3Cpath d='M48 84 L2 38' stroke='rgba(255,232,130,0.14)' stroke-width='0.9'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(0deg, rgba(255, 224, 120, 0.05) 0 1px, transparent 1px 3px),
     linear-gradient(138deg, rgba(198, 140, 20, 0.44) 0%, rgba(255, 232, 128, 0.2) 28%, rgba(56, 38, 6, 0.2) 56%, rgba(212, 152, 22, 0.32) 82%, rgba(70, 48, 8, 0.28) 100%);
-  background-position: left 0 bottom 0, 0 0, 0 0;
+  background-position: left 0 bottom 0, 0 0;
   border-radius: 18px 18px 10px 18px;
 }
 
@@ -1152,7 +1151,6 @@ html[data-site="wifzy"][data-mode="light"][data-theme="gold"] .msg-image-card {
   background-color: #f4cb4c;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 96'%3E%3Cpath d='M104 22 L106 31 L115 33 L106 35 L104 44 L102 35 L93 33 L102 31 Z' fill='%23fffbe0' opacity='0.78'/%3E%3Cpath d='M124 58 L125.2 63 L130 64 L125.2 65 L124 70 L122.8 65 L118 64 L122.8 63 Z' fill='%23fff6cc' opacity='0.64'/%3E%3Cpath d='M78 72 L134 16' stroke='rgba(255,252,216,0.44)' stroke-width='1.3'/%3E%3Cpath d='M92 84 L138 38' stroke='rgba(154,96,4,0.18)' stroke-width='1'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(0deg, rgba(255, 250, 210, 0.14) 0 1px, transparent 1px 3px),
     linear-gradient(138deg, #fbe282 0%, #e4ad1c 26%, #fff1a8 48%, #d49610 74%, #f7d25c 100%);
   border-color: rgba(154, 96, 2, 0.56);
   box-shadow:
@@ -1168,9 +1166,8 @@ html[data-site="wifzy"][data-mode="light"][data-theme="gold"] .msg-row.outgoing 
   background-color: #eab932;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 96'%3E%3Cpath d='M36 22 L38 31 L47 33 L38 35 L36 44 L34 35 L25 33 L34 31 Z' fill='%23fffbe0' opacity='0.78'/%3E%3Cpath d='M16 58 L17.2 63 L22 64 L17.2 65 L16 70 L14.8 65 L10 64 L14.8 63 Z' fill='%23fff6cc' opacity='0.64'/%3E%3Cpath d='M62 72 L6 16' stroke='rgba(255,252,216,0.44)' stroke-width='1.3'/%3E%3Cpath d='M48 84 L2 38' stroke='rgba(154,96,4,0.18)' stroke-width='1'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(0deg, rgba(255, 250, 210, 0.14) 0 1px, transparent 1px 3px),
     linear-gradient(138deg, #f5d262 0%, #d69a12 26%, #ffe88c 48%, #c48406 74%, #f1c342 100%);
-  background-position: left 0 bottom 0, 0 0, 0 0;
+  background-position: left 0 bottom 0, 0 0;
 }
 
 /* Soft diagonal mirror-gold specular sheen gliding seamlessly inside rounded gold cards */
@@ -1191,11 +1188,60 @@ html[data-site="wifzy"][data-theme="gold"] .msg-image-card::before {
   );
   transform: translateX(-110%);
   animation: wifzyGoldSheenSweep 7.2s ease-in-out infinite;
+  z-index: 0;
+}
+
+html[data-site="wifzy"][data-theme="gold"] .msg-bubble > *,
+html[data-site="wifzy"][data-theme="gold"] .msg-file-card > *,
+html[data-site="wifzy"][data-theme="gold"] .msg-image-card > * {
+  position: relative;
+  z-index: 1;
 }
 
 @keyframes wifzyGoldSheenSweep {
   0%, 58% { transform: translateX(-110%); }
   100% { transform: translateX(120%); }
+}
+
+/* Invisible ink micro-halo strictly behind text in special worlds so card artwork stays untouched */
+html[data-site="wifzy"][data-theme="gold"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 4px rgba(14, 8, 0, 0.72), 0 0 1px rgba(14, 8, 0, 0.55);
+}
+
+html[data-site="wifzy"][data-mode="light"][data-theme="gold"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 2px rgba(255, 250, 214, 0.68), 0 0 6px rgba(255, 244, 178, 0.42);
+}
+
+html[data-site="wifzy"][data-theme="forest"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 4px rgba(4, 12, 5, 0.76), 0 0 1px rgba(4, 12, 5, 0.58);
+}
+
+html[data-site="wifzy"][data-mode="light"][data-theme="forest"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 2px rgba(246, 252, 238, 0.72), 0 0 5px rgba(238, 246, 224, 0.42);
+}
+
+html[data-site="wifzy"][data-theme="ocean"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 4px rgba(2, 14, 20, 0.76), 0 0 1px rgba(2, 14, 20, 0.58);
+}
+
+html[data-site="wifzy"][data-mode="light"][data-theme="ocean"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 2px rgba(242, 252, 253, 0.72), 0 0 5px rgba(226, 245, 248, 0.42);
+}
+
+html[data-site="wifzy"][data-theme="space"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 4px rgba(5, 7, 18, 0.78), 0 0 1px rgba(5, 7, 18, 0.58);
+}
+
+html[data-site="wifzy"][data-mode="light"][data-theme="space"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 2px rgba(248, 250, 255, 0.74), 0 0 5px rgba(236, 240, 252, 0.42);
+}
+
+html[data-site="wifzy"][data-theme="ember"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 4px rgba(14, 5, 2, 0.8), 0 0 1px rgba(14, 5, 2, 0.6);
+}
+
+html[data-site="wifzy"][data-mode="light"][data-theme="ember"] :is(.msg-bubble, .msg-file-card, .msg-image-card) :is(.msg-sender, .msg-text, .msg-time, .file-name-text, .file-size-text) {
+  text-shadow: 0 1px 2px rgba(255, 248, 240, 0.72), 0 0 5px rgba(250, 232, 214, 0.42);
 }
 
 html[data-site="wifzy"][data-theme="gold"] .room-status-pill,
@@ -1291,9 +1337,9 @@ html[data-site="wifzy"][data-theme="forest"] {
   --emerald-glow: rgba(76, 124, 72, 0.24);
   --on-accent: #0c160d;
   --text-title: #e3ebde;
-  --text-main: #c6d6be;
-  --text-muted: #8ea688;
-  --text-dim: #5e735a;
+  --text-main: #dce8d4;
+  --text-muted: #aec4a6;
+  --text-dim: #88a080;
 }
 
 html[data-site="wifzy"][data-mode="light"][data-theme="forest"] {
@@ -1317,9 +1363,9 @@ html[data-site="wifzy"][data-mode="light"][data-theme="forest"] {
   --emerald-glow: rgba(56, 100, 52, 0.2);
   --on-accent: #f3f7ef;
   --text-title: #1e2d1b;
-  --text-main: #2d4029;
-  --text-muted: #53694d;
-  --text-dim: #73876c;
+  --text-main: #21321d;
+  --text-muted: #41583c;
+  --text-dim: #586f52;
 }
 
 html[data-site="wifzy"][data-theme="forest"] .btn-primary,
@@ -1514,9 +1560,9 @@ html[data-site="wifzy"][data-theme="ocean"] {
   --emerald-glow: rgba(53, 137, 156, 0.26);
   --on-accent: #04151c;
   --text-title: #dceff2;
-  --text-main: #bddbe0;
-  --text-muted: #7da6b0;
-  --text-dim: #4f737d;
+  --text-main: #d4eaee;
+  --text-muted: #9bc1ca;
+  --text-dim: #749aa5;
 }
 
 html[data-site="wifzy"][data-mode="light"][data-theme="ocean"] {
@@ -1540,9 +1586,9 @@ html[data-site="wifzy"][data-mode="light"][data-theme="ocean"] {
   --emerald-glow: rgba(34, 111, 130, 0.2);
   --on-accent: #f0f9fa;
   --text-title: #10323c;
-  --text-main: #1b4552;
-  --text-muted: #406e7a;
-  --text-dim: #668e99;
+  --text-main: #123642;
+  --text-muted: #305c69;
+  --text-dim: #497480;
 }
 
 html[data-site="wifzy"][data-theme="ocean"] .btn-primary,
@@ -1720,9 +1766,9 @@ html[data-site="wifzy"][data-theme="space"] {
   --emerald-glow: rgba(112, 127, 176, 0.24);
   --on-accent: #0d1020;
   --text-title: #ebeefa;
-  --text-main: #ccd3ea;
-  --text-muted: #8f98ba;
-  --text-dim: #5d6485;
+  --text-main: #dfe5f6;
+  --text-muted: #adb6d4;
+  --text-dim: #848eb2;
 }
 
 html[data-site="wifzy"][data-mode="light"][data-theme="space"] {
@@ -1746,9 +1792,9 @@ html[data-site="wifzy"][data-mode="light"][data-theme="space"] {
   --emerald-glow: rgba(70, 87, 148, 0.2);
   --on-accent: #f6f8fd;
   --text-title: #181e3b;
-  --text-main: #273056;
-  --text-muted: #525c86;
-  --text-dim: #7780a6;
+  --text-main: #1d2547;
+  --text-muted: #414b75;
+  --text-dim: #5a648f;
 }
 
 html[data-site="wifzy"][data-theme="space"] .btn-primary,
@@ -1926,9 +1972,9 @@ html[data-site="wifzy"][data-theme="ember"] {
   --emerald-glow: rgba(184, 86, 34, 0.28);
   --on-accent: #1c0b04;
   --text-title: #f5e6d8;
-  --text-main: #e4cab4;
-  --text-muted: #b08a6c;
-  --text-dim: #7c5d47;
+  --text-main: #f0dcc9;
+  --text-muted: #cca789;
+  --text-dim: #a58064;
 }
 
 html[data-site="wifzy"][data-mode="light"][data-theme="ember"] {
@@ -1952,9 +1998,9 @@ html[data-site="wifzy"][data-mode="light"][data-theme="ember"] {
   --emerald-glow: rgba(166, 73, 24, 0.2);
   --on-accent: #fdf6ef;
   --text-title: #33190c;
-  --text-main: #4a2614;
-  --text-muted: #784c33;
-  --text-dim: #9c6e54;
+  --text-main: #3a1c0d;
+  --text-muted: #633b24;
+  --text-dim: #7e5238;
 }
 
 html[data-site="wifzy"][data-theme="ember"] .btn-primary,
@@ -2299,6 +2345,40 @@ html[data-site="wifzy"][data-theme="ember"] .composer-pill:focus-within {
   }
   100% {
     transform: scale(1) rotate(360deg);
+  }
+}
+
+@keyframes wifzyBarrelRollMobile {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  22% {
+    transform: scale(0.56) rotate(45deg);
+  }
+  78% {
+    transform: scale(0.56) rotate(315deg);
+  }
+  100% {
+    transform: scale(1) rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .chat-workspace.wifzy-barrel-roll {
+    animation-name: wifzyBarrelRollMobile;
+  }
+
+  .wifzy-score-dock {
+    top: 60px;
+    gap: 6px;
+    max-width: calc(100vw - 20px);
+    flex-wrap: nowrap;
+  }
+
+  .wifzy-score-pill {
+    padding: 4px 9px 4px 8px;
+    font-size: 0.72rem;
+    white-space: nowrap;
   }
 }
 
@@ -6165,6 +6245,158 @@ html[data-site="wifzy"][data-theme="gold"] .ai-engine-btn.active {
   color: var(--text-muted);
   min-height: 1.2em;
   margin-top: -2px;
+}
+
+/* ==================== Wifzy-only Hidden Notes Trigger & Modal ==================== */
+html:not([data-site="wifzy"]) #wifzySecretsModal {
+  display: none !important;
+}
+
+.info-modal-footer {
+  align-items: center;
+}
+
+.wifzy-secrets-dot {
+  margin-right: auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 0.18s ease, transform 0.18s ease, color 0.18s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.wifzy-secrets-dot:hover,
+.wifzy-secrets-dot:focus-visible {
+  opacity: 1;
+  color: var(--text-title);
+  background: var(--bg-card-hover);
+  border-color: var(--border-card);
+  box-shadow: var(--neu-raised-sm);
+  transform: scale(1.06);
+}
+
+.wifzy-secrets-dot:active {
+  box-shadow: var(--neu-pressed-sm);
+  transform: scale(0.96);
+}
+
+.wifzy-secrets-dot:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.wifzy-secrets-modal-card {
+  max-width: 520px;
+}
+
+.secrets-subtitle {
+  margin-top: 2px;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+}
+
+.secrets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  margin-bottom: 10px;
+}
+
+.secrets-group {
+  padding: 12px 13px;
+}
+
+.secrets-group-note {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin: -2px 0 8px;
+}
+
+.secrets-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.secret-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-raised-sm);
+  color: var(--text-main);
+  text-align: left;
+}
+
+.secret-cmd-btn {
+  cursor: pointer;
+  transition: background 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.secret-cmd-btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.secret-cmd-btn:active {
+  box-shadow: var(--neu-pressed-sm);
+}
+
+.secret-row.is-static {
+  background: transparent;
+  box-shadow: none;
+  border-style: dashed;
+}
+
+.secret-cmd-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.secret-cmd-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-title);
+  background: var(--neu-inset);
+  border: var(--neu-border);
+  border-radius: 8px;
+  padding: 1px 7px;
+  line-height: 1.45;
+}
+
+.secret-alias {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.secret-desc {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wifzy-secrets-dot,
+  .secret-cmd-btn {
+    transition: none;
+  }
 }
 
 .msg-action-menu {

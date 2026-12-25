@@ -954,7 +954,12 @@
         </section>
       </div>
 
-      <div class="modal-btn-row">
+      <div class="modal-btn-row info-modal-footer">
+        <button id="wifzySecretsBtn" class="wifzy-secrets-dot wifzy-only" type="button" aria-label="Notes">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <circle cx="12" cy="12" r="7.5" />
+          </svg>
+        </button>
         <button id="infoGotItBtn" class="btn-primary" type="button">Got it</button>
       </div>
     </div>
@@ -1035,6 +1040,172 @@
       <div class="modal-btn-row">
         <button id="cancelAiSearchBtn" class="btn-secondary" type="button">Cancel</button>
         <button id="confirmAiSearchBtn" class="btn-primary" type="button">Open</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 13: Wifzy-only hidden notes -->
+  <div id="wifzySecretsModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+    aria-labelledby="wifzySecretsModalTitle">
+    <div class="modal-card wifzy-secrets-modal-card">
+      <button id="closeWifzySecretsModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
+      <h2 id="wifzySecretsModalTitle" class="hand-title lg">Easter Eggs</h2>
+      <p class="modal-desc secrets-subtitle">Type any command in chat or tap one below to run it.</p>
+
+      <div class="secrets-list">
+        <section class="info-guide-card secrets-group">
+          <h3>Secret Worlds</h3>
+          <p class="secrets-group-note">Unlocks and saves to your palette menu.</p>
+          <div class="secrets-rows">
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/gold">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/gold</code>
+                <span class="secret-alias">/secret · /unlock</span>
+              </span>
+              <span class="secret-desc">24K Gold world + gold rain</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/green">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/green</code>
+                <span class="secret-alias">/forest · /jungle</span>
+              </span>
+              <span class="secret-desc">Rainforest world</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/ocean">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/ocean</code>
+                <span class="secret-alias">/sea · /deep · /abyss</span>
+              </span>
+              <span class="secret-desc">Deep reef world</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/space">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/space</code>
+                <span class="secret-alias">/cosmos · /galaxy · /stars</span>
+              </span>
+              <span class="secret-desc">Cosmos world</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/ember">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/ember</code>
+                <span class="secret-alias">/fire · /campfire · /hearth</span>
+              </span>
+              <span class="secret-desc">Hearth fire world</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="info-guide-card secrets-group">
+          <h3>Effects &amp; Weather</h3>
+          <div class="secrets-rows">
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/bubble">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/bubble</code>
+                <span class="secret-alias">/float · /bubbles · /sparkle</span>
+              </span>
+              <span class="secret-desc">Bubbles from top (hover / swipe pops)</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/rain">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/rain</code>
+              </span>
+              <span class="secret-desc">Angled rain + glass drops (hover / swipe pops)</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/flowers">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/flowers</code>
+                <span class="secret-alias">/flower · /petals · /bloom</span>
+              </span>
+              <span class="secret-desc">Theme-colored flowers (hover / swipe scatters)</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/pop">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/pop</code>
+                <span class="secret-alias">/party</span>
+              </span>
+              <span class="secret-desc">Next theme + confetti burst</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/disco">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/disco</code>
+              </span>
+              <span class="secret-desc">Disco light sweep + confetti</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/roll">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/roll</code>
+                <span class="secret-alias">/barrelroll</span>
+              </span>
+              <span class="secret-desc">Spins the screen</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/clear">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/clear</code>
+              </span>
+              <span class="secret-desc">Stops active effects (keeps stuck drops)</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/clean">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/clean</code>
+              </span>
+              <span class="secret-desc">Clears everything &amp; resets scores</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="info-guide-card secrets-group">
+          <h3>Physics</h3>
+          <div class="secrets-rows">
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/gravity">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/gravity</code>
+              </span>
+              <span class="secret-desc">Drops messages into draggable piles</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/bounce">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/bounce</code>
+              </span>
+              <span class="secret-desc">Bounces messages (hops pile in gravity)</span>
+            </button>
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/antigravity">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/antigravity</code>
+                <span class="secret-alias">/rise</span>
+              </span>
+              <span class="secret-desc">Restores messages back in place</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="info-guide-card secrets-group">
+          <h3>Launcher &amp; Hidden Triggers</h3>
+          <div class="secrets-rows">
+            <button type="button" class="secret-row secret-cmd-btn" data-secret-cmd="/search">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">/search</code>
+                <span class="secret-alias">/search &lt;query&gt;</span>
+              </span>
+              <span class="secret-desc">Opens web &amp; AI launcher</span>
+            </button>
+            <div class="secret-row is-static">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">↑ ↑ ↓ ↓ ← → ← → B A</code>
+              </span>
+              <span class="secret-desc">Konami code unlocks Gold world (outside inputs)</span>
+            </div>
+            <div class="secret-row is-static">
+              <span class="secret-cmd-wrap">
+                <code class="secret-cmd-chip">Logo × 5</code>
+              </span>
+              <span class="secret-desc">Tap the Wifzy logo 5× quickly for pop + confetti</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="modal-btn-row">
+        <button id="wifzySecretsDoneBtn" class="btn-primary" type="button">Close</button>
       </div>
     </div>
   </div>
