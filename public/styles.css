@@ -2394,7 +2394,7 @@ html[data-site="wifzy"][data-theme="ember"] .composer-pill:focus-within {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
-  z-index: 40;
+  z-index: 125;
 }
 
 .wifzy-gravity-ghost {
@@ -2518,6 +2518,26 @@ html[data-site="wifzy"][data-theme="ember"] .composer-pill:focus-within {
   100% {
     transform: translateY(0) scale(1, 1) rotate(0deg);
   }
+}
+
+.wifzy-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 120;
+}
+
+html.wifzy-snow-hover,
+html.wifzy-snow-hover * {
+  cursor: grab !important;
+}
+
+html.wifzy-snow-dragging,
+html.wifzy-snow-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 /* Wifzy-only /rain & /flowers overlays (theme-colored) */

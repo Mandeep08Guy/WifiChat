@@ -35,6 +35,7 @@ const pointer = {
   lastY: -9999,
   lastT: 0,
   inside: false,
+  hasMoved: false,
   nx: 0,
   ny: 0,
 };
@@ -2954,9 +2955,9 @@ function drawGold(dt) {
     bgCtx.restore();
   }
 
-  // 2. Warm studio spotlight tracking softly with cursor movement
-  const sx = pointer.inside ? pointer.x : vw * (0.5 + Math.sin(elapsed * 0.22) * 0.18);
-  const sy = pointer.inside ? pointer.y : vh * (0.35 + Math.cos(elapsed * 0.18) * 0.12);
+  // 2. Warm studio spotlight tracking softly with cursor movement (holds last spot on tab leave)
+  const sx = pointer.hasMoved ? pointer.x : vw * (0.5 + Math.sin(elapsed * 0.22) * 0.18);
+  const sy = pointer.hasMoved ? pointer.y : vh * (0.35 + Math.cos(elapsed * 0.18) * 0.12);
   const sr = Math.max(vw, vh) * 0.42;
   const sg = bgCtx.createRadialGradient(sx, sy, 12, sx, sy, sr);
   sg.addColorStop(0, `rgba(${pal.spot}, ${pal.spotAlpha.toFixed(3)})`);
@@ -3116,32 +3117,81 @@ window.addEventListener("resize", () => {
   if (prefersReducedMotion()) renderFrame(0.016);
 });
 
+function updateWorldPointer(x, y) {
+  const now = performance.now();
+  if (pointer.inside && pointer.lastT) {
+    const dt = Math.max(4, now - pointer.lastT) / 1000;
+    pointer.vx = clamp((x - pointer.lastX) / dt, -1400, 1400);
+    pointer.vy = clamp((y - pointer.lastY) / dt, -1400, 1400);
+  }
+  pointer.x = x;
+  pointer.y = y;
+  pointer.lastX = x;
+  pointer.lastY = y;
+  pointer.lastT = now;
+  pointer.inside = true;
+  pointer.hasMoved = true;
+  pointer.nx = vw > 0 ? (x / vw - 0.5) * 2 : 0;
+  pointer.ny = vh > 0 ? (y / vh - 0.5) * 2 : 0;
+}
+
 document.addEventListener(
   "pointermove",
   (e) => {
-    const now = performance.now();
-    if (pointer.inside && pointer.lastT) {
-      const dt = Math.max(4, now - pointer.lastT) / 1000;
-      pointer.vx = clamp((e.clientX - pointer.lastX) / dt, -1400, 1400);
-      pointer.vy = clamp((e.clientY - pointer.lastY) / dt, -1400, 1400);
-    }
-    pointer.x = e.clientX;
-    pointer.y = e.clientY;
-    pointer.lastX = e.clientX;
-    pointer.lastY = e.clientY;
-    pointer.lastT = now;
-    pointer.inside = true;
-    pointer.nx = vw > 0 ? (e.clientX / vw - 0.5) * 2 : 0;
-    pointer.ny = vh > 0 ? (e.clientY / vh - 0.5) * 2 : 0;
+    updateWorldPointer(e.clientX, e.clientY);
   },
   { passive: true }
 );
 
 document.addEventListener("pointerleave", () => {
   pointer.inside = false;
-  pointer.nx = 0;
-  pointer.ny = 0;
+  pointer.vx = 0;
+  pointer.vy = 0;
 });
+
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    pointer.vx = 0;
+    pointer.vy = 0;
+    pointer.inside = false;
+    updateWorldPointer(t.clientX, t.clientY);
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    updateWorldPointer(t.clientX, t.clientY);
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchend",
+  (e) => {
+    if (e.touches && e.touches.length > 0) return;
+    pointer.inside = false;
+    pointer.vx = 0;
+    pointer.vy = 0;
+  },
+  { passive: true }
+);
+
+document.addEventListener(
+  "touchcancel",
+  () => {
+    pointer.inside = false;
+    pointer.vx = 0;
+    pointer.vy = 0;
+  },
+  { passive: true }
+);
 
 document.addEventListener(
   "pointerdown",

@@ -992,6 +992,7 @@ function clearAllWifzyFx({ keepStuck = false } = {}) {
   cancelWifzyBubbleSpawners();
   cancelWifzyRainSpawners();
   cancelWifzyFlowerSpawners();
+  stopWifzySnow({ melt: !keepStuck });
   if (wifzyGravityActive) {
     restoreWifzyGravity();
   }
@@ -1552,12 +1553,47 @@ function createThemeFlowerSvg() {
   return svg;
 }
 
+const WIFZY_MAX_FALLING_FLOWERS = 65;
 const WIFZY_MAX_STUCK_FLOWERS = 56;
 const wifzyFlowerTimers = new Set();
+const wifzyFlowerIntervals = new Set();
+let wifzyFlowerIdx = 0;
 
 function cancelWifzyFlowerSpawners() {
   wifzyFlowerTimers.forEach((id) => clearTimeout(id));
   wifzyFlowerTimers.clear();
+  wifzyFlowerIntervals.forEach((id) => clearInterval(id));
+  wifzyFlowerIntervals.clear();
+}
+
+function spawnWifzyFallingFlower(layer, delayMs = null) {
+  const existing = layer.querySelectorAll(".wifzy-flower-bit:not([data-clearing='1'])");
+  if (existing.length >= WIFZY_MAX_FALLING_FLOWERS) return;
+  const idx = wifzyFlowerIdx;
+  wifzyFlowerIdx += 1;
+  const bit = document.createElement("span");
+  bit.className = `wifzy-flower-bit wifzy-fx-item${idx % 2 === 0 ? " is-deep" : ""}`;
+  const size = 16 + Math.round(Math.random() * 22);
+  const dir = idx % 2 === 0 ? 1 : -1;
+  const durMs = 5200 + Math.round(Math.random() * 3800);
+  const resolvedDelay = delayMs === null ? Math.round(Math.random() * 3200) : delayMs;
+  bit.style.setProperty("--flx", `${2 + Math.round(Math.random() * 96)}%`);
+  bit.style.setProperty("--fls", `${size}px`);
+  bit.style.setProperty("--flsway", `${dir * (20 + Math.round(Math.random() * 40))}px`);
+  bit.style.setProperty("--flrot0", `${Math.round((Math.random() - 0.5) * 60)}deg`);
+  bit.style.setProperty("--flrot1", `${dir * (110 + Math.round(Math.random() * 90))}deg`);
+  bit.style.setProperty("--flrot2", `${dir * (220 + Math.round(Math.random() * 140))}deg`);
+  bit.style.setProperty("--fld", `${(durMs / 1000).toFixed(2)}s`);
+  bit.style.setProperty("--fldelay", `${(resolvedDelay / 1000).toFixed(2)}s`);
+  bit.appendChild(createThemeFlowerSvg());
+  layer.appendChild(bit);
+  setTimeout(() => {
+    bit.remove();
+    if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+      wifzyFxLayer.remove();
+      wifzyFxLayer = null;
+    }
+  }, resolvedDelay + durMs + 160);
 }
 
 function spawnWifzyStuckFlower(layer, isDeep = false) {
@@ -1582,27 +1618,27 @@ function spawnWifzyStuckFlower(layer, isDeep = false) {
 
 function launchWifzyFlowers() {
   if (!IS_WIFZY) return;
+  cancelWifzyFlowerSpawners();
   showWifzyScorePill("flowers");
   const layer = getWifzyFxLayer();
-  for (let i = 0; i < 70; i += 1) {
-    const bit = document.createElement("span");
-    bit.className = `wifzy-flower-bit wifzy-fx-item${i % 2 === 0 ? " is-deep" : ""}`;
-    const size = 16 + Math.round(Math.random() * 22);
-    const dir = i % 2 === 0 ? 1 : -1;
-    bit.style.setProperty("--flx", `${2 + Math.round(Math.random() * 96)}%`);
-    bit.style.setProperty("--fls", `${size}px`);
-    bit.style.setProperty("--flsway", `${dir * (20 + Math.round(Math.random() * 40))}px`);
-    bit.style.setProperty("--flrot0", `${Math.round((Math.random() - 0.5) * 60)}deg`);
-    bit.style.setProperty("--flrot1", `${dir * (110 + Math.round(Math.random() * 90))}deg`);
-    bit.style.setProperty("--flrot2", `${dir * (220 + Math.round(Math.random() * 140))}deg`);
-    bit.style.setProperty("--fld", `${(5.2 + Math.random() * 3.8).toFixed(2)}s`);
-    bit.style.setProperty("--fldelay", `${(Math.random() * 4.5).toFixed(2)}s`);
-    bit.appendChild(createThemeFlowerSvg());
-    layer.appendChild(bit);
+  // Immediate starter cascade pouring smoothly from top
+  for (let i = 0; i < 42; i += 1) {
+    spawnWifzyFallingFlower(layer, null);
   }
-  // Also let a bunch of blossoms gradually land and collect on the screen
-  for (let i = 0; i < 20; i += 1) {
-    const delay = 1100 + Math.round(Math.random() * 4200);
+  // Keep spawning fresh falling flowers continuously until /clear or /clean
+  const fallIv = setInterval(() => {
+    if (!IS_WIFZY) {
+      clearInterval(fallIv);
+      wifzyFlowerIntervals.delete(fallIv);
+      return;
+    }
+    spawnWifzyFallingFlower(getWifzyFxLayer(), 0);
+  }, 260);
+  wifzyFlowerIntervals.add(fallIv);
+
+  // Initial cluster of clinging blossoms landing shortly after flowers arrive
+  for (let i = 0; i < 14; i += 1) {
+    const delay = 1100 + Math.round(Math.random() * 3100);
     const tid = setTimeout(() => {
       wifzyFlowerTimers.delete(tid);
       if (!IS_WIFZY) return;
@@ -1610,8 +1646,2254 @@ function launchWifzyFlowers() {
     }, delay);
     wifzyFlowerTimers.add(tid);
   }
+
+  // Keep letting fresh blossoms settle on the screen (capped cleanly at 56) until /clear or /clean
+  const stuckIv = setInterval(() => {
+    if (!IS_WIFZY) {
+      clearInterval(stuckIv);
+      wifzyFlowerIntervals.delete(stuckIv);
+      return;
+    }
+    spawnWifzyStuckFlower(getWifzyFxLayer(), Math.random() < 0.5);
+  }, 950);
+  wifzyFlowerIntervals.add(stuckIv);
+
   trimWifzyFxOverflow(layer);
 }
+
+/* ==================== Wifzy-only /snow (Piling Drift, Snowballs & Snowmen) ==================== */
+const WIFZY_SNOW_BINS = 92;
+const WIFZY_SNOW_SIDE_BINS = 24;
+const WIFZY_SNOW_FLOOR_BINS = 112;
+const WIFZY_SNOW_MAX_DRIFT = 66;
+const WIFZY_SNOW_MAX_FLOOR_DRIFT = 58;
+const WIFZY_SNOW_MAX_MOUND = 112;
+const WIFZY_SNOW_MAX_FLAKES = 104;
+const WIFZY_SNOW_MIN_BALL_AREA = 75;
+const WIFZY_SNOW_OVERROLL_R = 43;
+let wifzySnowActive = false;
+let wifzySnowSpawning = false;
+let wifzySnowMelting = false;
+let wifzySnowMeltAlpha = 1;
+let wifzySnowCanvas = null;
+let wifzySnowCtx = null;
+let wifzySnowRaf = 0;
+let wifzySnowLastT = 0;
+let wifzySnowElapsed = 0;
+let wifzySnowFlakes = [];
+let wifzySnowBalls = [];
+let wifzySnowCollapses = [];
+let wifzySnowPuffs = [];
+let wifzySnowDriftMain = new Float32Array(WIFZY_SNOW_BINS);
+let wifzySnowDriftSide = new Float32Array(WIFZY_SNOW_SIDE_BINS);
+let wifzySnowDriftFloor = new Float32Array(WIFZY_SNOW_FLOOR_BINS);
+let wifzySnowDrag = null;
+let wifzySnowStarterTimer = null;
+let wifzySnowPointer = { x: 0, y: 0, active: false };
+let wifzySnowElemCaps = new WeakMap();
+let wifzySnowTopEls = [];
+let wifzySnowMsgEls = [];
+let wifzySnowTargetsAt = 0;
+let wifzySnowLastScrollTop = null;
+let wifzySnowLastHoverEl = null;
+let wifzySnowHoverCooldown = new WeakMap();
+let wifzySnowDuneSeed = Math.random() * 6.28;
+let wifzySnowNextId = 1;
+
+function getWifzySnowBinCap(baseMax, idx, bins, seed = 0) {
+  const t = bins > 1 ? idx / (bins - 1) : 0.5;
+  // Asymmetric rolling wind-dune envelope so deep snowbanks stay natural hills instead of a flat tabletop slab!
+  const wave =
+    0.66 +
+    0.22 * Math.sin(t * Math.PI * 2.15 + seed) +
+    0.13 * Math.cos(t * Math.PI * 4.1 - seed * 1.35) +
+    0.07 * Math.sin(t * Math.PI * 6.7 + seed * 2.1);
+  return baseMax * Math.max(0.42, Math.min(1.06, wave));
+}
+
+function getWifzySnowElementRadius(el, rect, fallback = 17) {
+  if (!el || !rect) return fallback;
+  const maxR = Math.max(0, Math.min(rect.width * 0.5, rect.height * 0.5));
+  try {
+    const cs = getComputedStyle(el);
+    const tl = parseFloat(cs.borderTopLeftRadius);
+    const tr = parseFloat(cs.borderTopRightRadius);
+    const r = Number.isFinite(tl) && Number.isFinite(tr) ? (tl + tr) * 0.5 : Number.isFinite(tl) ? tl : fallback;
+    return Math.max(0, Math.min(maxR, r));
+  } catch {
+    return Math.min(maxR, fallback);
+  }
+}
+
+function getWifzySnowCornerDrop(offsetFromEdge, ledgeWidth, cornerR = 16) {
+  const r = Math.max(0, Math.min(cornerR, ledgeWidth * 0.5));
+  if (r <= 1 || offsetFromEdge >= r) return 0;
+  const d = Math.max(0, r - offsetFromEdge);
+  return r - Math.sqrt(Math.max(0, r * r - d * d));
+}
+
+function getWifzySnowDockMetrics() {
+  const pill = document.querySelector("#composerPill") || document.querySelector(".composer-pill");
+  const priv = document.querySelector("#openPrivateChatsBtn") || document.querySelector(".private-chats-btn");
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const pr = pill?.getBoundingClientRect();
+  const br = priv?.getBoundingClientRect();
+  const mainLeft = pr ? pr.left + 1 : 16;
+  const mainRight = pr ? pr.right - 1 : vw - 16;
+  const mainTop = pr ? pr.top + 1 : vh - 68;
+  const mainWidth = Math.max(60, mainRight - mainLeft);
+  const mainRadius = pr ? Math.max(0, getWifzySnowElementRadius(pill, pr, 18) - 1) : 17;
+  const main = {
+    id: "main",
+    left: mainLeft,
+    right: mainRight,
+    width: mainWidth,
+    top: mainTop,
+    radius: mainRadius,
+    drift: wifzySnowDriftMain,
+    bins: WIFZY_SNOW_BINS,
+    maxDrift: vw < 640 ? 52 : WIFZY_SNOW_MAX_DRIFT,
+    duneSeed: wifzySnowDuneSeed,
+  };
+  let side = null;
+  if (br && br.width > 24 && br.height > 20) {
+    side = {
+      id: "side",
+      left: br.left + 1,
+      right: br.right - 1,
+      width: Math.max(24, br.right - br.left - 2),
+      top: br.top + 1,
+      radius: Math.max(0, getWifzySnowElementRadius(priv, br, 18) - 1),
+      drift: wifzySnowDriftSide,
+      bins: WIFZY_SNOW_SIDE_BINS,
+      maxDrift: vw < 640 ? 38 : 46,
+      duneSeed: wifzySnowDuneSeed + 2.3,
+    };
+  }
+  const floor = {
+    id: "floor",
+    isFloor: true,
+    left: 0,
+    right: vw,
+    width: Math.max(120, vw),
+    top: vh + 1,
+    radius: 0,
+    drift: wifzySnowDriftFloor,
+    bins: WIFZY_SNOW_FLOOR_BINS,
+    maxDrift: vw < 640 ? 40 : WIFZY_SNOW_MAX_FLOOR_DRIFT,
+    duneSeed: wifzySnowDuneSeed + 4.1,
+  };
+  const ledges = side ? [main, side] : [main];
+  const allLedges = side ? [main, side, floor] : [main, floor];
+  const cutouts = [];
+  if (pr && pr.width > 10) cutouts.push(pr);
+  if (br && br.width > 10 && br.height > 10) cutouts.push(br);
+  return { main, side, floor, ledges, allLedges, cutouts, screenBottom: vh - 4 };
+}
+
+function getWifzySnowLedgeAt(x, m, edgePad = 0, includeFloor = true) {
+  for (let i = 0; i < m.ledges.length; i += 1) {
+    const l = m.ledges[i];
+    if (x >= l.left - edgePad && x <= l.right + edgePad) {
+      const clampedX = Math.max(l.left, Math.min(l.right, x));
+      const idx = Math.max(0, Math.min(l.bins - 1, Math.round(((clampedX - l.left) / l.width) * (l.bins - 1))));
+      return { ledge: l, idx, h: l.drift[idx] || 0 };
+    }
+  }
+  if (includeFloor && m.floor) {
+    const f = m.floor;
+    const clampedX = Math.max(f.left, Math.min(f.right, x));
+    const idx = Math.max(0, Math.min(f.bins - 1, Math.round(((clampedX - f.left) / f.width) * (f.bins - 1))));
+    return { ledge: f, idx, h: f.drift[idx] || 0 };
+  }
+  return null;
+}
+
+function isPointInsideCutouts(px, py, m) {
+  for (let i = 0; i < m.cutouts.length; i += 1) {
+    const c = m.cutouts[i];
+    if (px >= c.left && px <= c.right && py >= c.top && py <= c.bottom) return true;
+  }
+  return false;
+}
+
+function getWifzySnowDriftAt(x, m, edgePad = 0) {
+  const hit = getWifzySnowLedgeAt(x, m, edgePad);
+  return hit ? hit.h : 0;
+}
+
+function getWifzySnowRefYForBall(b, m) {
+  if (!b || !m) return m?.main?.top ?? 0;
+  const root = getWifzySnowBallRoot(b);
+  if (root.onFloor && m.floor) return m.floor.top;
+  return root.y;
+}
+
+function getWifzySnowLedgeAtForY(x, refY, m, edgePad = 0) {
+  // Keep balls/pointers below the composer dock top rim on the bottom floor — never teleport upward through the pill!
+  const belowDock = m.floor && refY > m.main.top + 18;
+  if (belowDock) {
+    const f = m.floor;
+    const clampedX = Math.max(f.left, Math.min(f.right, x));
+    const idx = Math.max(0, Math.min(f.bins - 1, Math.round(((clampedX - f.left) / f.width) * (f.bins - 1))));
+    return { ledge: f, idx, h: f.drift[idx] || 0 };
+  }
+  return getWifzySnowLedgeAt(x, m, edgePad, true);
+}
+
+function getWifzySnowSurfaceY(x, m, edgePad = 4) {
+  const hit = getWifzySnowLedgeAt(x, m, edgePad, true);
+  if (hit) {
+    if (hit.ledge.isFloor) {
+      return hit.ledge.top - hit.h * 0.78;
+    }
+    const edgeDist = Math.min(Math.max(0, x - hit.ledge.left), Math.max(0, hit.ledge.right - x));
+    const cornerDrop = getWifzySnowCornerDrop(edgeDist, hit.ledge.width, hit.ledge.radius);
+    return hit.ledge.top + cornerDrop * 0.45 - hit.h * 0.78;
+  }
+  return m.screenBottom;
+}
+
+function getWifzySnowSurfaceYForY(x, refY, m, edgePad = 4) {
+  const hit = getWifzySnowLedgeAtForY(x, refY, m, edgePad);
+  if (hit) {
+    if (hit.ledge.isFloor) {
+      return hit.ledge.top - hit.h * 0.78;
+    }
+    const edgeDist = Math.min(Math.max(0, x - hit.ledge.left), Math.max(0, hit.ledge.right - x));
+    const cornerDrop = getWifzySnowCornerDrop(edgeDist, hit.ledge.width, hit.ledge.radius);
+    return hit.ledge.top + cornerDrop * 0.45 - hit.h * 0.78;
+  }
+  return m.screenBottom;
+}
+
+function scoopWifzySnowArea(x, wantArea, contactR, m, forcedLedge = null) {
+  const hit = forcedLedge
+    ? {
+        ledge: forcedLedge,
+        idx: Math.max(0, Math.min(forcedLedge.bins - 1, Math.round(((Math.max(forcedLedge.left, Math.min(forcedLedge.right, x)) - forcedLedge.left) / forcedLedge.width) * (forcedLedge.bins - 1)))),
+      }
+    : getWifzySnowLedgeAt(x, m, 8);
+  if (!hit || wantArea <= 0) return 0;
+  const { ledge, idx: centerIdx } = hit;
+  const dx = ledge.width / Math.max(1, ledge.bins - 1);
+  const span = Math.max(2, Math.min(12, Math.round(Math.max(14, contactR) / dx)));
+  let remaining = wantArea;
+  let scoopedArea = 0;
+
+  // Two quick passes ensure empty bins don't leave wasted scoop capacity or spiky slivers
+  for (let pass = 0; pass < 2 && remaining > 0.2; pass += 1) {
+    let wSum = 0;
+    const weights = [];
+    for (let d = -span; d <= span; d += 1) {
+      const idx = centerIdx + d;
+      if (idx < 0 || idx >= ledge.bins || ledge.drift[idx] <= 0.01) continue;
+      const w = 1 - Math.abs(d) / (span + 1);
+      weights.push([idx, w]);
+      wSum += w;
+    }
+    if (wSum <= 0) break;
+    let passTaken = 0;
+    for (let i = 0; i < weights.length; i += 1) {
+      const [idx, w] = weights[i];
+      const takeH = Math.min(ledge.drift[idx], (remaining * (w / wSum)) / dx);
+      if (takeH > 0) {
+        ledge.drift[idx] -= takeH;
+        const area = takeH * dx;
+        scoopedArea += area;
+        passTaken += area;
+      }
+    }
+    remaining -= passTaken;
+    if (passTaken <= 0.1) break;
+  }
+  return scoopedArea;
+}
+
+function moundWifzySnowArea(x, addArea, sigmaPx, m, refY = null) {
+  const hit = refY !== null ? getWifzySnowLedgeAtForY(x, refY, m, 18) : getWifzySnowLedgeAt(x, m, 18);
+  if (!hit || addArea <= 0) return false;
+  const { ledge } = hit;
+  const dx = ledge.width / Math.max(1, ledge.bins - 1);
+  const maxAllowed = Math.max(WIFZY_SNOW_MAX_MOUND, (ledge.maxDrift || WIFZY_SNOW_MAX_DRIFT) + 22);
+  const sigma = Math.max(14, Math.min(ledge.width * 0.28, sigmaPx));
+  const spread = Math.max(2, Math.ceil((sigma * 2.8) / dx));
+  const clampedX = Math.max(ledge.left, Math.min(ledge.right, x));
+  const centerIdx = Math.round(((clampedX - ledge.left) / ledge.width) * (ledge.bins - 1));
+
+  // Compute exact normalized weight sum over in-bounds bins so zero snow volume is lost at edges!
+  const entries = [];
+  let wSum = 0;
+  for (let d = -spread; d <= spread; d += 1) {
+    const idx = centerIdx + d;
+    if (idx < 0 || idx >= ledge.bins) continue;
+    const binX = ledge.left + (idx / Math.max(1, ledge.bins - 1)) * ledge.width;
+    const dist = binX - clampedX;
+    const g = Math.exp(-(dist * dist) / (2 * sigma * sigma));
+    entries.push([idx, g]);
+    wSum += g * dx;
+  }
+  if (wSum <= 0) return false;
+  for (let i = 0; i < entries.length; i += 1) {
+    const [idx, g] = entries[i];
+    const addH = (addArea * g) / wSum;
+    ledge.drift[idx] = Math.min(maxAllowed, ledge.drift[idx] + addH);
+  }
+  return true;
+}
+
+function addWifzySnowPuff(x, y, count = 6, power = 1, spreadX = 1) {
+  if (wifzySnowPuffs.length > 96) return;
+  for (let i = 0; i < count; i += 1) {
+    const crumb = Math.random() < 0.45;
+    wifzySnowPuffs.push({
+      x: x + (Math.random() - 0.5) * 8 * spreadX,
+      y: y + (Math.random() - 0.5) * 6,
+      vx: (Math.random() - 0.5) * 165 * power * spreadX,
+      vy: -(28 + Math.random() * 135 * power),
+      r: crumb ? 1.5 + Math.random() * 2.4 : 2 + Math.random() * 3.2,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 9,
+      crumb,
+      life: 1,
+      decay: 1.35 + Math.random() * 1.15,
+    });
+  }
+}
+
+function getOrCreateWifzySnowElemCap(el, rect, isTopBar) {
+  let cap = wifzySnowElemCaps.get(el);
+  const vw = window.innerWidth;
+  const maxDrift = isTopBar ? (vw < 640 ? 9 : 12) : (vw < 640 ? 11 : 14);
+  const desiredBins = isTopBar
+    ? Math.max(18, Math.min(28, Math.round(rect.width / 5)))
+    : Math.max(18, Math.min(32, Math.round(rect.width / 10)));
+  if (!cap) {
+    cap = {
+      drift: new Float32Array(desiredBins),
+      bins: desiredBins,
+      maxDrift,
+      duneSeed: Math.random() * 6.28,
+      radius: Math.max(0, getWifzySnowElementRadius(el, rect, isTopBar ? rect.height * 0.5 : 18) - 0.5),
+      lastW: rect.width,
+      lastH: rect.height,
+      isTopBar,
+    };
+    wifzySnowElemCaps.set(el, cap);
+  } else {
+    cap.maxDrift = maxDrift;
+    if (Math.abs(cap.lastW - rect.width) > 1 || Math.abs(cap.lastH - rect.height) > 1) {
+      cap.radius = Math.max(0, getWifzySnowElementRadius(el, rect, isTopBar ? rect.height * 0.5 : 18) - 0.5);
+      cap.lastW = rect.width;
+      cap.lastH = rect.height;
+    }
+  }
+  return cap;
+}
+
+function refreshWifzySnowUiTargets(force = false) {
+  const now = performance.now();
+  if (!force && now - wifzySnowTargetsAt < 260) return;
+  wifzySnowTargetsAt = now;
+
+  wifzySnowTopEls = Array.from(
+    document.querySelectorAll(
+      ".top-bar #themeMenuBtn, .top-bar #roomStatusPill, .top-bar #backToPublicBtn, .top-bar #deleteActiveRoomBtn, .top-bar #notificationsBtn, .top-bar #profileTriggerBtn"
+    )
+  ).filter((el) => !el.classList.contains("hidden") && el.getBoundingClientRect().width > 12);
+
+  const feed = document.querySelector("#chatFeed");
+  if (!feed) {
+    wifzySnowMsgEls = [];
+    return;
+  }
+  const fr = feed.getBoundingClientRect();
+  wifzySnowMsgEls = Array.from(feed.querySelectorAll(".msg-bubble, .chat-empty-hint")).filter((el) => {
+    const row = el.closest(".msg-row") || el;
+    if (row.classList.contains("wifzy-gravity-ghost")) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 24 && r.height > 12 && r.bottom > fr.top && r.top < fr.bottom + 24;
+  });
+}
+
+function shakeWifzySnowElement(el, fraction = 0.5, power = 1) {
+  if (!wifzySnowActive || wifzySnowMelting || !el) return;
+  const target = el.matches?.(".msg-bubble, .chat-empty-hint, .top-bar button")
+    ? el
+    : el.querySelector?.(".msg-bubble") || el;
+  // On strong shakes (/bounce or /gravity), fling any snowballs/snowmen perched on this element into the air!
+  if (fraction >= 0.5) {
+    for (let i = 0; i < wifzySnowBalls.length; i += 1) {
+      const b = wifzySnowBalls[i];
+      if (b.anchorEl === target) {
+        b.anchorEl = null;
+        b.planted = false;
+        b.vy = -(130 + Math.random() * 140) * power;
+        b.vx = (Math.random() - 0.5) * 240 * power;
+        b.wobble = (Math.random() - 0.5) * 1.1;
+        addWifzySnowPuff(b.x, b.y, 6, 1.0, 1.2);
+      }
+    }
+  }
+  const cap = wifzySnowElemCaps.get(target);
+  if (!cap) return;
+  let maxH = 0;
+  for (let i = 0; i < cap.bins; i += 1) {
+    if (cap.drift[i] > maxH) maxH = cap.drift[i];
+  }
+  if (maxH < 1.2) return;
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const puffCount = Math.min(14, Math.max(2, Math.round(maxH * fraction * 1.15)));
+  const spanW = Math.max(12, rect.width - 16);
+  for (let p = 0; p < puffCount; p += 1) {
+    const px = rect.left + 8 + Math.random() * spanW;
+    addWifzySnowPuff(px, rect.top - maxH * 0.4, 1, 0.72 * power, 1.25);
+  }
+  const keep = Math.max(0, 1 - fraction);
+  for (let i = 0; i < cap.bins; i += 1) {
+    cap.drift[i] = cap.drift[i] * keep;
+    if (cap.drift[i] < 0.15) cap.drift[i] = 0;
+  }
+}
+
+function makeWifzySnowFlake(randomY = false) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const depth = Math.random();
+  return {
+    x: Math.random() * vw,
+    y: randomY ? Math.random() * vh : -10 - Math.random() * 48,
+    r: 1.0 + depth * 2.1,
+    vy: 46 + depth * 58,
+    swayAmp: 9 + Math.random() * 20,
+    swayFreq: 0.65 + Math.random() * 1.05,
+    phase: Math.random() * Math.PI * 2,
+    alpha: 0.46 + depth * 0.44,
+    // Background depth layer (~32% drift behind the floating dock onto the full-width bottom floor)
+    behindDock: Math.random() < 0.32,
+    // Probabilistic upper catches so top-bar, messages, dock, and floor all gather snow naturally!
+    catchTop: Math.random() < 0.36,
+    catchMsg: Math.random() < 0.46,
+  };
+}
+
+function buildWifzySnowContour(seed, count = 16) {
+  const radii = [];
+  for (let i = 0; i < count; i += 1) {
+    const a = (i / count) * Math.PI * 2;
+    const lump =
+      1 +
+      Math.sin(a * 2 + seed * 1.3) * 0.032 +
+      Math.cos(a * 3 - seed * 2.1) * 0.026 +
+      Math.sin(a * 5 + seed * 3.7) * 0.015;
+    radii.push(lump);
+  }
+  return radii;
+}
+
+function setWifzySnowCursorState(state) {
+  const root = document.documentElement;
+  if (state === "dragging") {
+    root.classList.remove("wifzy-snow-hover");
+    root.classList.add("wifzy-snow-dragging");
+  } else if (state === "hover") {
+    root.classList.remove("wifzy-snow-dragging");
+    root.classList.add("wifzy-snow-hover");
+  } else {
+    root.classList.remove("wifzy-snow-hover", "wifzy-snow-dragging");
+  }
+}
+
+function ensureWifzySnowCanvas() {
+  if (!wifzySnowCanvas || !wifzySnowCanvas.isConnected) {
+    wifzySnowCanvas = document.createElement("canvas");
+    wifzySnowCanvas.id = "wifzySnowCanvas";
+    wifzySnowCanvas.className = "wifzy-snow-canvas";
+    wifzySnowCanvas.setAttribute("aria-hidden", "true");
+    document.body.appendChild(wifzySnowCanvas);
+    wifzySnowCtx = wifzySnowCanvas.getContext("2d");
+  }
+  resizeWifzySnowCanvas();
+}
+
+function resizeWifzySnowCanvas() {
+  if (!wifzySnowCanvas || !wifzySnowCtx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  wifzySnowCanvas.width = Math.max(1, Math.round(w * dpr));
+  wifzySnowCanvas.height = Math.max(1, Math.round(h * dpr));
+  wifzySnowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function getWifzySnowBallRoot(ball) {
+  let root = ball;
+  let guard = 0;
+  while (root.parent && guard < 6) {
+    root = root.parent;
+    guard += 1;
+  }
+  return root;
+}
+
+function getWifzySnowBallTier(ball) {
+  let tier = 1;
+  let cur = ball.parent;
+  let guard = 0;
+  while (cur && guard < 6) {
+    tier += 1;
+    cur = cur.parent;
+    guard += 1;
+  }
+  return tier;
+}
+
+function getWifzySnowStackCount(ball) {
+  let cur = getWifzySnowBallRoot(ball);
+  let count = 1;
+  let guard = 0;
+  while (cur.child && guard < 6) {
+    count += 1;
+    cur = cur.child;
+    guard += 1;
+  }
+  return count;
+}
+
+function detachWifzySnowBallFromParent(ball) {
+  if (ball.parent) {
+    if (ball.parent.child === ball) ball.parent.child = null;
+    ball.parent = null;
+  }
+}
+
+function collapseWifzySnowStack(ball, dir = 1, m = getWifzySnowDockMetrics(), mode = "mound") {
+  const root = getWifzySnowBallRoot(ball);
+  const stack = [];
+  let cur = root;
+  let guard = 0;
+  while (cur && guard < 6) {
+    stack.push(cur);
+    const next = cur.child;
+    cur.parent = null;
+    cur.child = null;
+    cur.teeterTimer = 0;
+    cur.teeterDir = 0;
+    cur = next;
+    guard += 1;
+  }
+
+  let totalArea = 0;
+  let maxR = 10;
+  const moundX = root.x;
+  stack.forEach((b) => {
+    totalArea += Math.PI * b.r * b.r;
+    if (b.r > maxR) maxR = b.r;
+    addWifzySnowPuff(b.x, b.y, 4, 0.9, 1.2);
+  });
+
+  const refY = getWifzySnowRefYForBall(root, m);
+  const hitLedge = getWifzySnowLedgeAtForY(moundX, refY, m, 18);
+  if (mode === "mound" && hitLedge) {
+    // Smoothly slump the stack down while pouring its EXACT 2D snow area into the drift underneath!
+    const sigmaPx = Math.min(58, Math.max(22, maxR * 1.55));
+    const stackCount = stack.length;
+    wifzySnowCollapses.push({
+      x: moundX,
+      refY,
+      totalArea,
+      depositedArea: 0,
+      sigmaPx,
+      t: 0,
+      duration: 0.62,
+      puffAccum: 0,
+      dir,
+      balls: stack.map((b, idx) => ({
+        startX: b.x,
+        startY: b.y,
+        r: b.r,
+        contour: b.contour,
+        tier: idx + 1,
+        stackCount,
+        facing: b.isSnowmanFacing,
+        lookX: b.lookX || 0,
+        lookY: b.lookY || 0,
+        dxDrift: dir * (idx === 0 ? -4 : idx === 1 ? 8 : 16) + (Math.random() - 0.5) * 6,
+      })),
+    });
+    const idSet = new Set(stack.map((b) => b.id));
+    wifzySnowBalls = wifzySnowBalls.filter((b) => !idSet.has(b.id));
+    if (wifzySnowDrag && idSet.has(wifzySnowDrag.ball.id)) {
+      wifzySnowDrag = null;
+      setWifzySnowCursorState("none");
+    }
+    return;
+  }
+
+  // Off-ledge scatter fallback: shatter a single over-rolled ball, or fling multi-ball stacks apart!
+  if (mode === "mound" && stack.length === 1) {
+    const solo = stack[0];
+    addWifzySnowPuff(solo.x, solo.y, 18, 1.35, 1.45);
+    wifzySnowBalls = wifzySnowBalls.filter((b) => b.id !== solo.id);
+    if (wifzySnowDrag && wifzySnowDrag.ball.id === solo.id) {
+      wifzySnowDrag = null;
+      setWifzySnowCursorState("none");
+    }
+    return;
+  }
+  stack.forEach((b, idx) => {
+    const spreadDir = idx === 0 ? -dir : idx % 2 === 1 ? dir : -dir;
+    b.vx = spreadDir * (120 + idx * 80 + Math.random() * 65);
+    b.vy = -(140 + idx * 45 + Math.random() * 60);
+    b.wobble = spreadDir * 0.85;
+    b.sx = 1.09;
+    b.sy = 0.89;
+  });
+}
+
+function createWifzySnowBall(x, y, r = 12, vx = 0, vy = 0) {
+  const seed = Math.random() * 100;
+  const facing = Math.random() < 0.5 ? -1 : 1;
+  const ball = {
+    id: wifzySnowNextId++,
+    x,
+    y,
+    r,
+    vx,
+    vy,
+    sx: 1,
+    sy: 1,
+    wobble: 0,
+    parent: null,
+    child: null,
+    teeterTimer: 0,
+    teeterDir: 0,
+    celebrateTimer: 0,
+    seed,
+    contour: buildWifzySnowContour(seed, 16),
+    isSnowmanFacing: facing,
+    lookX: facing * 0.34,
+    lookY: 0,
+    planted: false,
+    onFloor: false,
+    anchorEl: null,
+    anchorOffsetX: 0,
+    anchorOffsetY: 0,
+  };
+  wifzySnowBalls.push(ball);
+  return ball;
+}
+
+function findWifzySnowBallAt(px, py, m = null) {
+  for (let i = wifzySnowBalls.length - 1; i >= 0; i -= 1) {
+    const b = wifzySnowBalls[i];
+    if (m) {
+      const root = getWifzySnowBallRoot(b);
+      if (!root.anchorEl) {
+        const hit = getWifzySnowLedgeAtForY(b.x, getWifzySnowRefYForBall(root, m), m, 2);
+        if (hit && hit.h > 8) {
+          const edgeDist = hit.ledge.isFloor ? 999 : Math.min(Math.max(0, b.x - hit.ledge.left), Math.max(0, hit.ledge.right - b.x));
+          const rimY = hit.ledge.isFloor ? hit.ledge.top : hit.ledge.top + getWifzySnowCornerDrop(edgeDist, hit.ledge.width, hit.ledge.radius);
+          const snowTopY = rimY - hit.h;
+          // Skip deeply buried balls (let users scoop fresh snow on top while peeking heads stay grabbable!)
+          if (b.y - b.r * 0.45 > snowTopY + 6) continue;
+        }
+      }
+    }
+    if (Math.hypot(px - b.x, py - b.y) <= b.r + 12) {
+      return b;
+    }
+  }
+  return null;
+}
+
+function findWifzySnowUpperCapAt(px, py, allowMargin = 2) {
+  // Check top-bar pills, Wifzy card, and message cards strictly along their top snow rim so clicks inside stay safe!
+  const candidates = [];
+  for (let i = 0; i < wifzySnowTopEls.length; i += 1) candidates.push({ el: wifzySnowTopEls[i], isTop: true });
+  for (let i = 0; i < wifzySnowMsgEls.length; i += 1) candidates.push({ el: wifzySnowMsgEls[i], isTop: false });
+  for (let i = 0; i < candidates.length; i += 1) {
+    const { el, isTop } = candidates[i];
+    if (!el.isConnected) continue;
+    const cap = wifzySnowElemCaps.get(el);
+    if (!cap) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 52 || r.height < 14) continue;
+    if (px < r.left + 4 || px > r.right - 4) continue;
+    const idx = Math.max(0, Math.min(cap.bins - 1, Math.round(((px - r.left) / r.width) * (cap.bins - 1))));
+    const h = cap.drift[idx] || 0;
+    if (h >= 1.6 && py >= r.top - h - 10 && py <= r.top + allowMargin) {
+      return { el, rect: r, cap, idx, h, isTop };
+    }
+  }
+  return null;
+}
+
+function scoopWifzySnowCapArea(cap, x, rect, wantArea, contactR) {
+  if (!cap || wantArea <= 0 || rect.width <= 0) return 0;
+  const dx = rect.width / Math.max(1, cap.bins - 1);
+  const centerIdx = Math.max(0, Math.min(cap.bins - 1, Math.round(((x - rect.left) / rect.width) * (cap.bins - 1))));
+  const span = Math.max(2, Math.min(8, Math.round(Math.max(12, contactR) / dx)));
+  let remaining = wantArea;
+  let scooped = 0;
+  for (let pass = 0; pass < 2 && remaining > 0.2; pass += 1) {
+    let wSum = 0;
+    const weights = [];
+    for (let d = -span; d <= span; d += 1) {
+      const idx = centerIdx + d;
+      if (idx < 0 || idx >= cap.bins || cap.drift[idx] <= 0.01) continue;
+      const w = 1 - Math.abs(d) / (span + 1);
+      weights.push([idx, w]);
+      wSum += w;
+    }
+    if (wSum <= 0) break;
+    let taken = 0;
+    for (let i = 0; i < weights.length; i += 1) {
+      const [idx, w] = weights[i];
+      const takeH = Math.min(cap.drift[idx], (remaining * (w / wSum)) / dx);
+      if (takeH > 0) {
+        cap.drift[idx] -= takeH;
+        const area = takeH * dx;
+        scooped += area;
+        taken += area;
+      }
+    }
+    remaining -= taken;
+    if (taken <= 0.1) break;
+  }
+  return scooped;
+}
+
+function isPointInWifzySnowStrip(px, py, m) {
+  // Check composer / Private button rims first
+  const hit = getWifzySnowLedgeAt(px, m, 2, false);
+  if (hit && hit.h >= 1.8) {
+    const edgeDist = Math.min(Math.max(0, px - hit.ledge.left), Math.max(0, hit.ledge.right - px));
+    const cornerDrop = getWifzySnowCornerDrop(edgeDist, hit.ledge.width, hit.ledge.radius);
+    const rimY = hit.ledge.top + cornerDrop;
+    if (py >= rimY - hit.h - 10 && py <= rimY + 7) return true;
+  }
+  // Also allow sculpting straight from the full-width bottom floor snowbank (outside UI pills!)
+  if (m.floor && !isPointInsideCutouts(px, py, m)) {
+    const f = m.floor;
+    const idx = Math.max(0, Math.min(f.bins - 1, Math.round(((px - f.left) / f.width) * (f.bins - 1))));
+    const fh = f.drift[idx] || 0;
+    if (fh >= 2.2 && py >= f.top - fh - 10 && py <= f.top) return true;
+  }
+  return false;
+}
+
+function traceOrganicSnowBall(ctx, r, contour, flatBottom = 0) {
+  const n = contour.length;
+  const pts = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2;
+    const rad = r * contour[i];
+    let px = Math.cos(a) * rad * 1.03;
+    let py = Math.sin(a) * rad * 0.98;
+    if (flatBottom > 0 && py > r * 0.62) {
+      py = r * 0.62 + (py - r * 0.62) * (1 - flatBottom);
+    }
+    pts.push([px, py]);
+  }
+  ctx.beginPath();
+  const last = pts[n - 1];
+  ctx.moveTo((last[0] + pts[0][0]) * 0.5, (last[1] + pts[0][1]) * 0.5);
+  for (let i = 0; i < n; i += 1) {
+    const cur = pts[i];
+    const next = pts[(i + 1) % n];
+    ctx.quadraticCurveTo(cur[0], cur[1], (cur[0] + next[0]) * 0.5, (cur[1] + next[1]) * 0.5);
+  }
+  ctx.closePath();
+}
+
+function drawWifzySnowLedge(ctx, ledge, isLight, cutouts = null) {
+  const { left, right, width, top, radius, drift, bins, isFloor, isMiniCap } = ledge;
+  let maxH = 0;
+  for (let i = 0; i < bins; i += 1) {
+    if (drift[i] > maxH) maxH = drift[i];
+  }
+  if (maxH < 0.7) return;
+
+  const rimYAt = (x) => {
+    if (isFloor) return top;
+    const edgeDist = Math.min(Math.max(0, x - left), Math.max(0, right - x));
+    return top + getWifzySnowCornerDrop(edgeDist, width, radius);
+  };
+  const topPts = [];
+  const botPts = [];
+  const lipPhase = ledge.id === "side" ? 1.9 : isMiniCap ? (ledge.phase || 0.7) : 0.4;
+  const cr = isFloor ? 0 : Math.max(0, Math.min(radius || 0, width * 0.5));
+  // Helper to sample exact drift height at any normalized t in [0, 1]
+  const sampleDrift = (t) => {
+    const fIdx = Math.max(0, Math.min(bins - 1, t * (bins - 1)));
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(bins - 1, i0 + 1);
+    const frac = fIdx - i0;
+    return drift[i0] * (1 - frac) + drift[i1] * frac;
+  };
+  // Dense samples along left & right corner arcs so rounded cards/messages/circles NEVER chord-cut diagonally!
+  const sampleTs = [];
+  if (!isFloor && cr > 2) {
+    const arcSegs = 10;
+    const tCorner = Math.min(0.49, cr / width);
+    for (let i = 0; i < arcSegs; i += 1) sampleTs.push((i / arcSegs) * tCorner);
+    const midCount = Math.max(4, bins - 2);
+    for (let i = 0; i <= midCount; i += 1) sampleTs.push(tCorner + (i / midCount) * (1 - 2 * tCorner));
+    for (let i = 1; i <= arcSegs; i += 1) sampleTs.push(1 - tCorner + (i / arcSegs) * tCorner);
+  } else {
+    for (let i = 0; i < bins; i += 1) sampleTs.push(i / (bins - 1));
+  }
+  const nPts = sampleTs.length;
+  for (let i = 0; i < nPts; i += 1) {
+    const t = sampleTs[i];
+    const x = left + t * width;
+    const rimY = rimYAt(x);
+    const edgeDist = Math.min(x - left, right - x);
+    // Hug the exact computed corner arc of buttons, pills, and cards cleanly (no boxy overhang!)
+    const fadeSpan = Math.max(1, Math.min(cr || 12, width * 0.48));
+    const endFade = isFloor ? 1 : edgeDist < fadeSpan ? Math.sin((edgeDist / fadeSpan) * Math.PI * 0.5) : 1;
+    const h = sampleDrift(t) * endFade;
+    topPts.push([x, rimY - h]);
+    if (isFloor) {
+      botPts.push([x, top + 8]);
+    } else if (isMiniCap) {
+      const lipWave = 0.8 + 0.2 * Math.sin(t * Math.PI * 3.1 + lipPhase);
+      const lip = h > 0.6 ? Math.min(3.4, (0.9 + h * 0.14) * lipWave) * endFade : 0;
+      botPts.push([x, rimY + lip]);
+    } else {
+      // Gentle organic scalloped blanket overhang spilling slightly down the top rim when deep (never covers text!)
+      const lipWave = 0.78 + 0.22 * Math.sin(t * Math.PI * (ledge.id === "side" ? 2.5 : 5.2) + lipPhase);
+      const lip = h > 0.8 ? Math.min(10.5, (1.6 + h * 0.16) * lipWave) * Math.min(1, endFade * 1.35) : 0;
+      botPts.push([x, rimY + lip]);
+    }
+  }
+
+  const traceDriftPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(topPts[0][0], topPts[0][1]);
+    for (let i = 0; i < nPts - 1; i += 1) {
+      const [x0, y0] = topPts[i];
+      const [x1, y1] = topPts[i + 1];
+      ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
+    }
+    ctx.lineTo(topPts[nPts - 1][0], topPts[nPts - 1][1]);
+    // Exact polyline along the dense bottom corner arcs so cards/messages match CSS border-radius sub-pixel!
+    for (let i = nPts - 1; i >= 0; i -= 1) {
+      ctx.lineTo(botPts[i][0], botPts[i][1]);
+    }
+    ctx.closePath();
+  };
+
+  ctx.save();
+  // Keep bottom floor snowdrift strictly behind #composerPill & #openPrivateChatsBtn so inputs never get covered!
+  if (isFloor && cutouts && cutouts.length) {
+    ctx.beginPath();
+    ctx.rect(0, 0, window.innerWidth, window.innerHeight);
+    for (let i = 0; i < cutouts.length; i += 1) {
+      const c = cutouts[i];
+      ctx.roundRect(c.left, c.top, c.width, c.height, 18);
+    }
+    ctx.clip("evenodd");
+  }
+
+  if (!isFloor) {
+    // Soft contact shadow only where snow actually rests on the bar (bare carved rims stay crisp!)
+    ctx.beginPath();
+    let penDown = false;
+    for (let i = 0; i < nPts; i += 1) {
+      if (sampleDrift(sampleTs[i]) > 0.7) {
+        const [bx, by] = botPts[i];
+        if (!penDown) {
+          ctx.moveTo(bx, by + 2.0);
+          penDown = true;
+        } else {
+          ctx.lineTo(bx, by + 2.0);
+        }
+      } else {
+        penDown = false;
+      }
+    }
+    ctx.strokeStyle = isLight ? "rgba(65, 86, 112, 0.16)" : "rgba(0, 0, 0, 0.34)";
+    ctx.lineWidth = isMiniCap ? 1.8 : maxH > 22 ? 4.2 : 3.0;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
+  // Velvety matte snowbank body hugging the pill's rounded top corners
+  traceDriftPath();
+  const grad = ctx.createLinearGradient(0, top - maxH, 0, top + 10);
+  if (isLight) {
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.62, "#f1f5f9");
+    grad.addColorStop(1, "#d5dfeb");
+  } else {
+    grad.addColorStop(0, "#f9f9f7");
+    grad.addColorStop(0.55, "#ebebea");
+    grad.addColorStop(1, "#cfd4dc");
+  }
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Wind-sculpted inner shadow dune ridge when snow builds up deep (gives lush 3D blanket depth!)
+  if (maxH > 13) {
+    const duneAlpha = Math.min(1, (maxH - 13) / 28);
+    ctx.save();
+    traceDriftPath();
+    ctx.clip();
+
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < nPts; i += 1) {
+      const t = sampleTs[i];
+      const [tx, ty] = topPts[i];
+      const [, by] = botPts[i];
+      const depth = by - ty;
+      // Diagonal sweeping ridge curve across the snowbank
+      const ridgeFrac = 0.28 + 0.34 * Math.sin(t * Math.PI * 1.45 + 0.5) + 0.12 * Math.cos(t * Math.PI * 2.6 - 0.6);
+      const ry = ty + depth * Math.max(0.18, Math.min(0.84, ridgeFrac));
+      if (!started) {
+        ctx.moveTo(tx, ry);
+        started = true;
+      } else {
+        ctx.lineTo(tx, ry);
+      }
+    }
+    for (let i = nPts - 1; i >= 0; i -= 1) {
+      ctx.lineTo(botPts[i][0], botPts[i][1] + 4);
+    }
+    ctx.closePath();
+
+    const dGrad = ctx.createLinearGradient(0, top - maxH * 0.72, 0, top + 10);
+    if (isLight) {
+      dGrad.addColorStop(0, `rgba(182, 198, 218, ${0.26 * duneAlpha})`);
+      dGrad.addColorStop(1, `rgba(148, 170, 196, ${0.14 * duneAlpha})`);
+    } else {
+      dGrad.addColorStop(0, `rgba(182, 188, 198, ${0.28 * duneAlpha})`);
+      dGrad.addColorStop(1, `rgba(142, 150, 162, ${0.18 * duneAlpha})`);
+    }
+    ctx.fillStyle = dGrad;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (isLight) {
+    ctx.beginPath();
+    ctx.moveTo(topPts[0][0], topPts[0][1]);
+    for (let i = 0; i < nPts - 1; i += 1) {
+      const [x0, y0] = topPts[i];
+      const [x1, y1] = topPts[i + 1];
+      ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
+    }
+    ctx.lineTo(topPts[nPts - 1][0], topPts[nPts - 1][1]);
+    ctx.strokeStyle = "rgba(116, 138, 162, 0.36)";
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawWifzySnowTwigArms(ctx, r, spread = 1) {
+  ctx.save();
+  ctx.strokeStyle = "#6c4d35";
+  ctx.lineWidth = Math.max(1.5, r * 0.095);
+  ctx.lineCap = "round";
+  for (const s of [-1, 1]) {
+    const x0 = s * r * 0.84;
+    const y0 = -r * 0.08;
+    const x1 = s * r * (1.58 * spread);
+    const y1 = -r * (0.58 + (s === 1 ? 0.08 : 0));
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.1, r * 0.068);
+    ctx.beginPath();
+    ctx.moveTo(x0 + (x1 - x0) * 0.68, y0 + (y1 - y0) * 0.68);
+    ctx.lineTo(x1 + s * r * 0.14, y1 - r * 0.24);
+    ctx.moveTo(x0 + (x1 - x0) * 0.72, y0 + (y1 - y0) * 0.72);
+    ctx.lineTo(x1 + s * r * 0.24, y1 + r * 0.08);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.5, r * 0.095);
+  }
+  ctx.restore();
+}
+
+function drawWifzySnowHeadDetails(ctx, r, lookX, lookY, fallbackFacing) {
+  // Smooth 3D spherical parallax so eyes & carrot nose genuinely follow the cursor!
+  const cx = lookX * r * 0.30;
+  const cy = -r * 0.14 + lookY * r * 0.17;
+  const eyeGap = r * (0.21 - Math.abs(lookX) * 0.045);
+  const eyeR = Math.max(1.25, r * 0.105);
+  const leftScale = lookX > 0 ? 1 - lookX * 0.18 : 1;
+  const rightScale = lookX < 0 ? 1 + lookX * 0.18 : 1;
+
+  // Tiny matte charcoal eyes
+  ctx.fillStyle = "#26282e";
+  ctx.beginPath();
+  ctx.arc(cx - eyeGap, cy, eyeR * leftScale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx + eyeGap, cy, eyeR * rightScale, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cute tiny orange carrot nose pointing right toward the cursor!
+  const baseX = cx * 1.04;
+  const baseY = r * 0.03 + lookY * r * 0.18;
+  const carrotDirX = Math.abs(lookX) < 0.16 ? fallbackFacing * 0.28 : lookX;
+  const tipX = baseX + carrotDirX * r * 0.56;
+  const tipY = baseY + lookY * r * 0.24 + r * 0.04;
+  const dx = tipX - baseX;
+  const dy = tipY - baseY;
+  const len = Math.hypot(dx, dy) || 1;
+  const px = (-dy / len) * (r * 0.085);
+  const py = (dx / len) * (r * 0.085);
+  ctx.fillStyle = "#e66f34";
+  ctx.beginPath();
+  ctx.moveTo(baseX + px, baseY + py);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(baseX - px, baseY - py);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawWifzySnowScarf(ctx, r, face, sway) {
+  ctx.save();
+  // Cozy wrapped terracotta-red knitted scarf tucked around the neck seam
+  const bandH = Math.max(4.6, r * 0.34);
+  const bandW = r * 1.44;
+  ctx.fillStyle = "#dc5b3e";
+  ctx.beginPath();
+  ctx.roundRect(-bandW * 0.5, -r * 0.96, bandW, bandH, bandH * 0.45);
+  ctx.fill();
+
+  // Subtle folded shadow stripe
+  ctx.fillStyle = "#b8442c";
+  ctx.beginPath();
+  ctx.roundRect(-bandW * 0.46, -r * 0.96 + bandH * 0.58, bandW * 0.92, bandH * 0.26, 2);
+  ctx.fill();
+
+  // Hanging scarf tail gently swaying in the winter breeze
+  const tx = face * r * 0.26;
+  const ty = -r * 0.72;
+  const tw = Math.max(4.2, r * 0.3);
+  const tl = Math.max(10, r * 0.78);
+  ctx.translate(tx, ty);
+  ctx.rotate(face * 0.12 + sway * 0.08);
+  ctx.fillStyle = "#dc5b3e";
+  ctx.beginPath();
+  ctx.roundRect(-tw * 0.5, 0, tw, tl, 2.5);
+  ctx.fill();
+  ctx.fillStyle = "#f2a488";
+  ctx.fillRect(-tw * 0.5 + 0.5, tl - 3.2, tw - 1, 1.5);
+  ctx.restore();
+}
+
+function drawWifzySnowBall(ctx, b, isLight) {
+  const tier = getWifzySnowBallTier(b);
+  const stackCount = getWifzySnowStackCount(b);
+  const isTwoBall = stackCount === 2;
+  const isThreeBall = stackCount >= 3;
+  const isHead = (isTwoBall && tier === 2) || (isThreeBall && tier === 3);
+  const isArmTorso = (isTwoBall && tier === 1) || (isThreeBall && tier === 2);
+  const root = getWifzySnowBallRoot(b);
+
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  const teeterAngle =
+    b.teeterTimer > 0
+      ? Math.sin(wifzySnowElapsed * 38) * 0.25 * (1.2 - b.teeterTimer * 1.8) + b.teeterDir * (0.36 - b.teeterTimer)
+      : 0;
+  const isStrainActive = wifzySnowDrag?.ball === b || Math.abs(b.vx) > 18;
+  const strainAmt = b.teeterTimer <= 0 && isStrainActive && b.r > 37 ? Math.min(1, (b.r - 37) / (WIFZY_SNOW_OVERROLL_R - 37)) : 0;
+  const strainShake = strainAmt > 0 ? Math.sin(wifzySnowElapsed * 44 + b.seed) * 0.075 * strainAmt : 0;
+  const lookX = b.lookX ?? b.isSnowmanFacing * 0.34;
+  const lookY = b.lookY ?? 0;
+  const idleSway = isHead ? Math.sin(wifzySnowElapsed * 1.45 + root.seed) * 0.035 + lookX * 0.095 + lookX * lookY * 0.035 : 0;
+  const celebLift = b.celebrateTimer > 0 ? Math.sin(b.celebrateTimer * Math.PI * 3.5) * 0.075 : 0;
+  ctx.rotate(b.wobble * 0.2 + teeterAngle + strainShake + idleSway);
+  ctx.scale(b.sx + celebLift + strainAmt * 0.03, b.sy - celebLift * 0.5 - strainAmt * 0.025);
+
+  // Soft resting contact shadow tucked directly beneath the ball
+  ctx.beginPath();
+  ctx.ellipse(0, b.r * 0.78, b.r * 0.76, Math.max(2.2, b.r * 0.19), 0, 0, Math.PI * 2);
+  ctx.fillStyle = isLight ? "rgba(65, 86, 112, 0.16)" : "rgba(0, 0, 0, 0.22)";
+  ctx.fill();
+
+  // Twig arms poke out behind the body ball (already visible on a 2-ball snowman!)
+  if (isArmTorso) {
+    drawWifzySnowTwigArms(ctx, b.r, isThreeBall ? 1.05 : 0.96);
+  }
+
+  // Hand-packed organic snowball shape with velvety matte paper-white shading
+  const grad = ctx.createRadialGradient(-b.r * 0.28, -b.r * 0.34, b.r * 0.1, 0, b.r * 0.1, b.r * 1.12);
+  if (isLight) {
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.7, "#f0f4f8");
+    grad.addColorStop(1, "#d5dfe9");
+  } else {
+    grad.addColorStop(0, "#f9f9f7");
+    grad.addColorStop(0.68, "#ececeb");
+    grad.addColorStop(1, "#d3d8df");
+  }
+  traceOrganicSnowBall(ctx, b.r, b.contour, b.parent ? 0.35 : 0.42);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  if (isLight) {
+    ctx.strokeStyle = "rgba(116, 138, 162, 0.32)";
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+  }
+
+  // 3-ball snowman cozy scarf + subtle coal buttons
+  if (isThreeBall && tier === 2) {
+    ctx.fillStyle = "#26282e";
+    for (const oy of [-0.08, 0.32]) {
+      ctx.beginPath();
+      ctx.arc(0, b.r * oy, Math.max(1.2, b.r * 0.085), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const scarfSway = Math.sin(wifzySnowElapsed * 2.2 + root.seed);
+    drawWifzySnowScarf(ctx, b.r, b.isSnowmanFacing, scarfSway);
+  }
+
+  // Cute face appears on BOTH 2-ball and 3-ball snowmen, tracking the cursor!
+  if (isHead) {
+    drawWifzySnowHeadDetails(ctx, b.r, lookX, lookY, b.isSnowmanFacing);
+  }
+
+  ctx.restore();
+}
+
+function drawWifzySnowCollapse(ctx, c, m, isLight) {
+  const p = Math.min(1, c.t / c.duration);
+  const eased = 1 - Math.pow(1 - p, 3);
+  const alpha = p < 0.5 ? 1 : Math.max(0, 1 - (p - 0.5) / 0.5);
+  const featAlpha = Math.max(0, 1 - p * 2.1);
+  const surfaceY = getWifzySnowSurfaceYForY(c.x, c.refY ?? m.main.top, m, 18);
+
+  for (let i = 0; i < c.balls.length; i += 1) {
+    const sb = c.balls[i];
+    const x = sb.startX + sb.dxDrift * eased;
+    const sinkTargetY = surfaceY + sb.r * 0.12;
+    const y = sb.startY + (sinkTargetY - sb.startY) * eased;
+    const sx = 1 + eased * 0.44;
+    const sy = Math.max(0.22, 1 - eased * 0.72);
+    const tilt = c.dir * eased * (0.28 + i * 0.18);
+
+    ctx.save();
+    ctx.globalAlpha = wifzySnowMeltAlpha * alpha;
+    ctx.translate(x, y);
+    ctx.rotate(tilt);
+    ctx.scale(sx, sy);
+
+    const isTwo = sb.stackCount === 2;
+    const isThree = sb.stackCount >= 3;
+    if (featAlpha > 0.02 && ((isTwo && sb.tier === 1) || (isThree && sb.tier === 2))) {
+      ctx.save();
+      ctx.globalAlpha = wifzySnowMeltAlpha * alpha * featAlpha;
+      drawWifzySnowTwigArms(ctx, sb.r, isThree ? 1.05 : 0.96);
+      ctx.restore();
+    }
+
+    const grad = ctx.createRadialGradient(-sb.r * 0.28, -sb.r * 0.34, sb.r * 0.1, 0, sb.r * 0.1, sb.r * 1.12);
+    if (isLight) {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.7, "#f0f4f8");
+      grad.addColorStop(1, "#d5dfe9");
+    } else {
+      grad.addColorStop(0, "#f9f9f7");
+      grad.addColorStop(0.68, "#ececeb");
+      grad.addColorStop(1, "#d3d8df");
+    }
+    traceOrganicSnowBall(ctx, sb.r, sb.contour, 0.42);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    if (isLight) {
+      ctx.strokeStyle = "rgba(116, 138, 162, 0.28)";
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+
+    if (featAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = wifzySnowMeltAlpha * alpha * featAlpha;
+      if (isThree && sb.tier === 2) {
+        drawWifzySnowScarf(ctx, sb.r, sb.facing, Math.sin(p * 10));
+      }
+      if ((isTwo && sb.tier === 2) || (isThree && sb.tier === 3)) {
+        drawWifzySnowHeadDetails(ctx, sb.r, sb.lookX, sb.lookY, sb.facing);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+function stepWifzySnow(now) {
+  wifzySnowRaf = 0;
+  if (!wifzySnowCanvas || !wifzySnowCtx) return;
+  const dt = Math.min(0.035, Math.max(0.004, (now - wifzySnowLastT) / 1000));
+  wifzySnowLastT = now;
+  wifzySnowElapsed += dt;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const m = getWifzySnowDockMetrics();
+  const isLight = document.documentElement.getAttribute("data-mode") === "light";
+  const ctx = wifzySnowCtx;
+
+  if (wifzySnowMelting) {
+    wifzySnowMeltAlpha = Math.max(0, wifzySnowMeltAlpha - dt * 2.4);
+    if (wifzySnowMeltAlpha <= 0.01) {
+      destroyWifzySnowImmediate();
+      return;
+    }
+  }
+
+  // Spawn fresh falling flakes continuously from above the top edge until /clear or /clean
+  if (wifzySnowSpawning && !wifzySnowMelting && wifzySnowFlakes.length < WIFZY_SNOW_MAX_FLAKES) {
+    if (Math.random() < Math.min(1, dt * 30)) {
+      wifzySnowFlakes.push(makeWifzySnowFlake(false));
+    }
+  }
+
+  // Refresh visible top-bar pills & message bubbles periodically + detect fast scroll shake-off!
+  refreshWifzySnowUiTargets(false);
+  const feedEl = document.querySelector("#chatFeed");
+  const feedRect = feedEl ? feedEl.getBoundingClientRect() : null;
+  if (feedEl) {
+    const st = feedEl.scrollTop;
+    if (wifzySnowLastScrollTop !== null && !wifzySnowMelting) {
+      const sDelta = Math.abs(st - wifzySnowLastScrollTop);
+      if (sDelta > 11) {
+        const frac = Math.min(0.28, (sDelta - 9) * 0.0042);
+        for (let i = 0; i < wifzySnowMsgEls.length; i += 1) {
+          if (Math.random() < 0.65) shakeWifzySnowElement(wifzySnowMsgEls[i], frac, 0.85);
+        }
+      }
+    }
+    wifzySnowLastScrollTop = st;
+  }
+
+  // Snapshot live rects once per frame for ultra-fast flake hit-tests & drawing
+  const topCaps = [];
+  for (let i = 0; i < wifzySnowTopEls.length; i += 1) {
+    const el = wifzySnowTopEls[i];
+    if (!el.isConnected) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 12 || r.height <= 12) continue;
+    topCaps.push({ el, rect: r, cap: getOrCreateWifzySnowElemCap(el, r, true) });
+  }
+  const msgCaps = [];
+  if (feedRect) {
+    for (let i = 0; i < wifzySnowMsgEls.length; i += 1) {
+      const el = wifzySnowMsgEls[i];
+      if (!el.isConnected) continue;
+      const row = el.closest(".msg-row") || el;
+      if (row.classList.contains("wifzy-gravity-ghost")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 24 || r.top > feedRect.bottom + 8 || r.bottom < feedRect.top - 16) continue;
+      msgCaps.push({ el, rect: r, cap: getOrCreateWifzySnowElemCap(el, r, false) });
+    }
+  }
+
+  // Update snowflakes & pile them onto top-bar pills, message cards, dock pills, AND bottom floor!
+  for (let i = wifzySnowFlakes.length - 1; i >= 0; i -= 1) {
+    const f = wifzySnowFlakes[i];
+    f.y += f.vy * dt;
+    f.x += Math.sin(wifzySnowElapsed * f.swayFreq + f.phase) * f.swayAmp * dt;
+    if (f.x < -16) f.x = vw + 12;
+    if (f.x > vw + 16) f.x = -12;
+
+    let landed = false;
+
+    // A) Top-bar buttons & pills (cute snowy hats!)
+    if (!f.behindDock && f.catchTop && !wifzySnowMelting) {
+      for (let ti = 0; ti < topCaps.length; ti += 1) {
+        const tc = topCaps[ti];
+        const r = tc.rect;
+        if (f.x >= r.left + 2 && f.x <= r.right - 2) {
+          const cap = tc.cap;
+          const idx = Math.max(0, Math.min(cap.bins - 1, Math.round(((f.x - r.left) / r.width) * (cap.bins - 1))));
+          const ch = cap.drift[idx] || 0;
+          if (f.y + f.r >= r.top + 1 - ch && f.y - f.r <= r.top + 8) {
+            for (let d = -2; d <= 2; d += 1) {
+              const k = idx + d;
+              if (k >= 0 && k < cap.bins) {
+                const bump = (1 - Math.abs(d) / 3) * (0.65 + f.r * 0.34);
+                const binCap = getWifzySnowBinCap(cap.maxDrift, k, cap.bins, cap.duneSeed || 0);
+                if (cap.drift[k] < binCap) {
+                  cap.drift[k] = Math.min(binCap, cap.drift[k] + bump);
+                }
+              }
+            }
+            if (f.r > 2.2 && Math.random() < 0.22) addWifzySnowPuff(f.x, r.top - ch, 1, 0.35, 0.7);
+            landed = true;
+            break;
+          }
+        }
+      }
+    }
+
+    // B) Visible message cards (soft snow dusting that scrolls with each message!)
+    if (!landed && !f.behindDock && f.catchMsg && feedRect && !wifzySnowMelting && f.y >= feedRect.top && f.y <= feedRect.bottom) {
+      for (let mi = 0; mi < msgCaps.length; mi += 1) {
+        const mc = msgCaps[mi];
+        const r = mc.rect;
+        if (f.x >= r.left + 2 && f.x <= r.right - 2) {
+          const cap = mc.cap;
+          const idx = Math.max(0, Math.min(cap.bins - 1, Math.round(((f.x - r.left) / r.width) * (cap.bins - 1))));
+          const ch = cap.drift[idx] || 0;
+          if (f.y + f.r >= r.top + 1 - ch && f.y - f.r <= r.top + 8) {
+            for (let d = -2; d <= 2; d += 1) {
+              const k = idx + d;
+              if (k >= 0 && k < cap.bins) {
+                const bump = (1 - Math.abs(d) / 3) * (0.62 + f.r * 0.32);
+                const binCap = getWifzySnowBinCap(cap.maxDrift, k, cap.bins, cap.duneSeed || 0);
+                if (cap.drift[k] < binCap) {
+                  cap.drift[k] = Math.min(binCap, cap.drift[k] + bump);
+                }
+              }
+            }
+            if (f.r > 2.2 && Math.random() < 0.18) addWifzySnowPuff(f.x, r.top - ch, 1, 0.35, 0.7);
+            landed = true;
+            break;
+          }
+        }
+      }
+    }
+
+    // C) Composer pill & Private chats button
+    const dockHit = !landed && !f.behindDock ? getWifzySnowLedgeAt(f.x, m, 0, false) : null;
+    if (dockHit) {
+      const edgeDist = Math.min(Math.max(0, f.x - dockHit.ledge.left), Math.max(0, dockHit.ledge.right - f.x));
+      const rimY = dockHit.ledge.top + getWifzySnowCornerDrop(edgeDist, dockHit.ledge.width, dockHit.ledge.radius);
+      // Only catch flakes arriving at or just above the dock snowline (don't swallow flakes already below the dock!)
+      if (f.y + f.r >= rimY - dockHit.h && f.y - f.r <= dockHit.ledge.top + 12) {
+        if (!wifzySnowMelting) {
+          const { ledge, idx } = dockHit;
+          const cap = ledge.maxDrift || WIFZY_SNOW_MAX_DRIFT;
+          const span = ledge.id === "side" ? 2 : 5;
+          for (let d = -span; d <= span; d += 1) {
+            const k = idx + d;
+            if (k >= 0 && k < ledge.bins) {
+              const bump = (1 - Math.abs(d) / (span + 1)) * (0.42 + f.r * 0.24);
+              const binCap = getWifzySnowBinCap(cap, k, ledge.bins, ledge.duneSeed || 0);
+              if (ledge.drift[k] < binCap) {
+                ledge.drift[k] = Math.min(binCap, ledge.drift[k] + bump);
+              }
+            }
+          }
+          if (f.r > 2.2 && Math.random() < 0.24) {
+            addWifzySnowPuff(f.x, rimY - dockHit.h, 1, 0.42, 0.8);
+          }
+        }
+        landed = true;
+      }
+    }
+    if (!landed && m.floor) {
+      const fl = m.floor;
+      const fx = Math.max(fl.left, Math.min(fl.right, f.x));
+      const idx = Math.max(0, Math.min(fl.bins - 1, Math.round(((fx - fl.left) / fl.width) * (fl.bins - 1))));
+      const fh = fl.drift[idx] || 0;
+      if (f.y + f.r >= fl.top - fh) {
+        if (!wifzySnowMelting) {
+          const cap = fl.maxDrift || WIFZY_SNOW_MAX_FLOOR_DRIFT;
+          const span = 5;
+          for (let d = -span; d <= span; d += 1) {
+            const k = idx + d;
+            if (k >= 0 && k < fl.bins) {
+              const bump = (1 - Math.abs(d) / (span + 1)) * (0.58 + f.r * 0.34);
+              const binCap = getWifzySnowBinCap(cap, k, fl.bins, fl.duneSeed || 0);
+              if (fl.drift[k] < binCap) {
+                fl.drift[k] = Math.min(binCap, fl.drift[k] + bump);
+              }
+            }
+          }
+          if (f.r > 2.2 && Math.random() < 0.2) {
+            addWifzySnowPuff(f.x, fl.top - fh, 1, 0.42, 0.8);
+          }
+        }
+        landed = true;
+      }
+    }
+    if (landed || f.y > vh + 18) {
+      wifzySnowFlakes.splice(i, 1);
+    }
+  }
+
+  // Natural gentle angle-of-repose relaxation across ALL ledges including top-bar & message caps!
+  if (!wifzySnowMelting) {
+    for (let li = 0; li < m.allLedges.length; li += 1) {
+      const drift = m.allLedges[li].drift;
+      const len = drift.length;
+      for (let i = 0; i < len - 1; i += 1) {
+        const diff = drift[i] - drift[i + 1];
+        const maxSlope = 5.4;
+        if (Math.abs(diff) > maxSlope) {
+          const move = (diff - Math.sign(diff) * maxSlope) * 0.22;
+          drift[i] -= move;
+          drift[i + 1] += move;
+        }
+      }
+      for (let i = 1; i < len - 1; i += 1) {
+        drift[i] = drift[i] * 0.985 + ((drift[i - 1] + drift[i + 1]) * 0.5) * 0.015;
+      }
+    }
+    const relaxCaps = (list) => {
+      for (let li = 0; li < list.length; li += 1) {
+        const drift = list[li].cap.drift;
+        const len = drift.length;
+        for (let i = 0; i < len - 1; i += 1) {
+          const diff = drift[i] - drift[i + 1];
+          if (Math.abs(diff) > 3.0) {
+            const move = (diff - Math.sign(diff) * 3.0) * 0.2;
+            drift[i] -= move;
+            drift[i + 1] += move;
+          }
+        }
+      }
+    };
+    relaxCaps(topCaps);
+    relaxCaps(msgCaps);
+  }
+
+  // Advance smooth slump collapses while pouring each stack's exact 2D snow volume into the drift!
+  for (let i = wifzySnowCollapses.length - 1; i >= 0; i -= 1) {
+    const c = wifzySnowCollapses[i];
+    c.t += dt;
+    const p = Math.min(1, c.t / c.duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const targetDeposited = c.totalArea * eased;
+    const deltaArea = targetDeposited - c.depositedArea;
+    if (deltaArea > 0.1 && !wifzySnowMelting) {
+      moundWifzySnowArea(c.x, deltaArea, c.sigmaPx, m, c.refY ?? null);
+      c.depositedArea += deltaArea;
+    }
+    c.puffAccum += dt;
+    if (p < 0.58 && c.puffAccum >= 0.085) {
+      c.puffAccum = 0;
+      addWifzySnowPuff(c.x, getWifzySnowSurfaceYForY(c.x, c.refY ?? m.main.top, m, 18) - 8, 2, 0.85, 1.5);
+    }
+    if (p >= 1) {
+      wifzySnowCollapses.splice(i, 1);
+    }
+  }
+
+  // Update snowballs (gravity, soft bounce, stacking, eye-tracking, bowling, and mound collapses!)
+  for (let i = wifzySnowBalls.length - 1; i >= 0; i -= 1) {
+    const b = wifzySnowBalls[i];
+    if (!b) continue;
+    b.sx += (1 - b.sx) * Math.min(1, 14 * dt);
+    b.sy += (1 - b.sy) * Math.min(1, 14 * dt);
+    b.wobble *= Math.pow(0.86, dt * 60);
+    if (b.celebrateTimer > 0) b.celebrateTimer = Math.max(0, b.celebrateTimer - dt);
+
+    // Smoothly turn snowman head & eyes toward the live cursor!
+    let targetLookX = b.isSnowmanFacing * 0.34;
+    let targetLookY = 0;
+    if (wifzySnowPointer.active) {
+      const dx = wifzySnowPointer.x - b.x;
+      const dy = wifzySnowPointer.y - b.y;
+      const norm = Math.max(85, Math.hypot(dx, dy));
+      targetLookX = Math.max(-1, Math.min(1, dx / norm));
+      targetLookY = Math.max(-0.85, Math.min(0.85, dy / norm));
+      if (Math.abs(targetLookX) > 0.22) {
+        b.isSnowmanFacing = targetLookX >= 0 ? 1 : -1;
+      }
+    }
+    const lookLerp = Math.min(1, 8.5 * dt);
+    b.lookX += (targetLookX - b.lookX) * lookLerp;
+    b.lookY += (targetLookY - b.lookY) * lookLerp;
+
+    if (b.teeterTimer > 0) {
+      b.teeterTimer -= dt;
+      if (b.teeterTimer <= 0) {
+        collapseWifzySnowStack(b, b.teeterDir || 1, m, "mound");
+        i = Math.min(i, wifzySnowBalls.length);
+      }
+      continue;
+    }
+
+    if (wifzySnowDrag && wifzySnowDrag.ball === b) continue;
+
+    if (b.parent) {
+      const p = b.parent;
+      // Snug seated overlap so stacked balls look packed together like real snow
+      const targetX = p.x;
+      const targetY = p.y - p.r * 0.86 - b.r * 0.72;
+      b.x += (targetX - b.x) * Math.min(1, 20 * dt);
+      b.y += (targetY - b.y) * Math.min(1, 20 * dt);
+      b.vx = 0;
+      b.vy = 0;
+      continue;
+    }
+
+    // If ball is anchored to a top-bar pill, Wifzy card, or message card, ride right along with it!
+    if (b.anchorEl) {
+      const el = b.anchorEl;
+      const row = el.closest?.(".msg-row") || el;
+      if (!el.isConnected || el.classList.contains("hidden") || row.classList.contains("wifzy-gravity-ghost")) {
+        b.anchorEl = null;
+        b.planted = false;
+        b.vy = -80;
+        b.vx = (Math.random() - 0.5) * 140;
+      } else {
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 20 || rect.height < 10) {
+          b.anchorEl = null;
+          b.planted = false;
+        } else {
+          const cap = wifzySnowElemCaps.get(el);
+          b.x = rect.left + rect.width * 0.5 + b.anchorOffsetX;
+          b.y = rect.top + 1 + b.anchorOffsetY;
+          if (cap) {
+            const idx = Math.max(0, Math.min(cap.bins - 1, Math.round(((b.x - rect.left) / rect.width) * (cap.bins - 1))));
+            const capH = cap.drift[idx] || 0;
+            const edgeDist = Math.min(Math.max(0, b.x - (rect.left + 1)), Math.max(0, (rect.right - 1) - b.x));
+            const cd = getWifzySnowCornerDrop(edgeDist, Math.max(12, rect.width - 2), cap.radius);
+            const capFloorY = rect.top + 1 + cd * 0.45 - capH * 0.78 - b.r * 0.86;
+            const hardRimY = rect.top + 1 + cd * 0.45 - b.r * 0.86;
+            if (b.y > hardRimY) {
+              b.y = hardRimY;
+              b.anchorOffsetY = b.y - (rect.top + 1);
+            } else if (capFloorY > b.y + 1.5) {
+              b.y += Math.min(capFloorY - b.y, 180 * dt);
+              b.anchorOffsetY = b.y - (rect.top + 1);
+            }
+          }
+          b.vx = 0;
+          b.vy = 0;
+          continue;
+        }
+      }
+    }
+
+    // Check planted state BEFORE applying gravity so buried/resting snowmen stay 100% locked in place
+    // (never creep downward through the composer pill!) and only un-plant if snow underneath is carved away.
+    const plantedRefY = getWifzySnowRefYForBall(b, m);
+    const floorY = getWifzySnowSurfaceYForY(b.x, plantedRefY, m, 2) - b.r * 0.86;
+    if (b.planted) {
+      const ledgeHit = getWifzySnowLedgeAtForY(b.x, plantedRefY, m, 2);
+      if (ledgeHit) {
+        const edgeDist = ledgeHit.ledge.isFloor ? 999 : Math.min(Math.max(0, b.x - ledgeHit.ledge.left), Math.max(0, ledgeHit.ledge.right - b.x));
+        const cornerDrop = ledgeHit.ledge.isFloor ? 0 : getWifzySnowCornerDrop(edgeDist, ledgeHit.ledge.width, ledgeHit.ledge.radius);
+        const hardRimY = ledgeHit.ledge.top + cornerDrop * 0.45 - b.r * 0.86;
+        if (b.y > hardRimY) b.y = hardRimY;
+      }
+      if (floorY > b.y + 1.5) {
+        b.planted = false;
+      } else {
+        b.vx = 0;
+        b.vy = 0;
+        continue;
+      }
+    }
+
+    const prevY = b.y;
+    b.vy += 1420 * dt;
+    b.vx *= Math.pow(0.986, dt * 60);
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    // Keep inside viewport left/right edges
+    if (b.x - b.r < 6) {
+      b.x = 6 + b.r;
+      b.vx = Math.abs(b.vx) * 0.42;
+    } else if (b.x + b.r > vw - 6) {
+      b.x = vw - 6 - b.r;
+      b.vx = -Math.abs(b.vx) * 0.42;
+    }
+
+    const speed = Math.hypot(b.vx, b.vy);
+    let collapsed = false;
+
+    // Check fast horizontal throw bowling over a 2- or 3-ball snowman!
+    if (speed > 260 && !b.child) {
+      for (let j = 0; j < wifzySnowBalls.length; j += 1) {
+        const other = wifzySnowBalls[j];
+        if (!other || other === b || (wifzySnowDrag && wifzySnowDrag.ball === other)) continue;
+        if (getWifzySnowStackCount(other) < 2) continue;
+        const distCenters = Math.hypot(b.x - other.x, b.y - other.y);
+        if (distCenters < b.r + other.r * 0.92 && b.y >= other.y - other.r * 1.1) {
+          collapseWifzySnowStack(other, b.vx >= 0 ? 1 : -1, m, "mound");
+          b.vx *= -0.35;
+          b.vy = -120;
+          collapsed = true;
+          break;
+        }
+      }
+      if (collapsed) {
+        i = Math.min(i, wifzySnowBalls.length);
+        continue;
+      }
+    }
+
+    // Check landing on top of another snowball (stacking OR top-heavy collapse into a big snow mound!)
+    if (b.vy > 0) {
+      for (let j = 0; j < wifzySnowBalls.length; j += 1) {
+        const other = wifzySnowBalls[j];
+        if (!other || other === b || other.child || other.teeterTimer > 0 || (wifzySnowDrag && wifzySnowDrag.ball === other)) continue;
+        if (other.parent === b) continue;
+        const dx = Math.abs(b.x - other.x);
+        const targetY = other.y - other.r * 0.86 - b.r * 0.72;
+        if (dx <= Math.max(other.r, b.r) * 0.95 && b.y >= targetY - 8 && b.y <= other.y + 4) {
+          const otherTier = getWifzySnowBallTier(other);
+          if (otherTier >= 3 || speed > 580) {
+            collapseWifzySnowStack(other, b.x >= other.x ? -1 : 1, m, "mound");
+            b.vx = (b.x >= other.x ? 1 : -1) * 95;
+            b.vy = -150;
+            collapsed = true;
+            break;
+          }
+          // Stack snaps softly onto other!
+          b.parent = other;
+          other.child = b;
+          b.x = other.x;
+          b.y = targetY;
+          b.vx = 0;
+          b.vy = 0;
+          b.sx = 1.09;
+          b.sy = 0.89;
+          other.sx = 1.07;
+          other.sy = 0.92;
+          addWifzySnowPuff(b.x, other.y - other.r * 0.7, 7, 0.85, 1.1);
+
+          // Top-heavy collapse check! Bigger ball on a smaller ball teeters then slumps into a mound!
+          const tooBig = b.r > other.r * 1.04 || (other.parent && b.r > other.parent.r * 1.04);
+          if (tooBig) {
+            b.teeterTimer = 0.36;
+            b.teeterDir = b.x >= other.x ? 1 : -1;
+            other.teeterDir = b.teeterDir;
+          } else {
+            const newCount = otherTier + 1;
+            if (newCount === 2 || newCount === 3) {
+              b.celebrateTimer = newCount === 3 ? 0.65 : 0.42;
+              other.celebrateTimer = b.celebrateTimer;
+              if (other.parent) other.parent.celebrateTimer = b.celebrateTimer;
+              addWifzySnowPuff(b.x, b.y - b.r * 0.3, newCount === 3 ? 13 : 6, newCount === 3 ? 1.25 : 0.8, 1.2);
+            }
+          }
+          break;
+        }
+      }
+      if (collapsed) {
+        i = Math.min(i, wifzySnowBalls.length);
+        continue;
+      }
+    }
+
+    // Check landing on top of wide top-bar pills, Wifzy card, or visible message cards!
+    if (!b.parent && b.vy > 0) {
+      const upperPools = [topCaps, msgCaps];
+      let landedUpper = false;
+      for (let pi = 0; pi < upperPools.length && !landedUpper; pi += 1) {
+        const pool = upperPools[pi];
+        for (let ui = 0; ui < pool.length; ui += 1) {
+          const item = pool[ui];
+          const r = item.rect;
+          if (r.width < 54 || b.x < r.left + 8 || b.x > r.right - 8) continue;
+          const cap = item.cap;
+          const idx = Math.max(0, Math.min(cap.bins - 1, Math.round(((b.x - r.left) / r.width) * (cap.bins - 1))));
+          const capH = cap.drift[idx] || 0;
+          const edgeDist = Math.min(Math.max(0, b.x - (r.left + 1)), Math.max(0, (r.right - 1) - b.x));
+          const cd = getWifzySnowCornerDrop(edgeDist, Math.max(12, r.width - 2), cap.radius);
+          const surfY = r.top + 1 + cd * 0.45 - capH * 0.78 - b.r * 0.86;
+          if (prevY <= surfY + 8 && b.y >= surfY) {
+            const hitV = Math.abs(b.vy);
+            b.y = surfY;
+            if (hitV > 260) {
+              b.vy = -hitV * 0.28;
+              b.vx *= 0.72;
+              b.sx = 1.1;
+              b.sy = 0.88;
+              addWifzySnowPuff(b.x, surfY + b.r * 0.85, 5, Math.min(1.2, hitV / 480), 1.2);
+            } else {
+              b.vy = 0;
+              b.vx = 0;
+              b.planted = true;
+              b.anchorEl = item.el;
+              b.anchorOffsetX = b.x - (r.left + r.width * 0.5);
+              b.anchorOffsetY = b.y - (r.top + 1);
+              addWifzySnowPuff(b.x, surfY + b.r * 0.85, 4, 0.7, 1.1);
+            }
+            landedUpper = true;
+            break;
+          }
+        }
+      }
+      if (landedUpper) continue;
+    }
+
+    // Floor collision & REAL snow burial: hysteresis locks balls to floor once they clear the inbox rim
+    // so rolling/bouncing near the inbox edge never oscillates between dock and floor!
+    if (!b.parent) {
+      if (
+        !b.onFloor &&
+        m.floor &&
+        !getWifzySnowLedgeAt(b.x, m, 2, false) &&
+        (b.y + b.r * 0.5 > m.main.top + 6 || b.y + b.r * 0.86 > m.main.top + 18)
+      ) {
+        b.onFloor = true;
+      }
+      const ballRefY = getWifzySnowRefYForBall(b, m);
+      const landFloorY = getWifzySnowSurfaceYForY(b.x, ballRefY, m, 2) - b.r * 0.86;
+      if (b.y >= landFloorY) {
+        const hitV = Math.abs(b.vy);
+        b.y = landFloorY;
+        if (hitV > 120) {
+          b.vy = -hitV * 0.26;
+          b.vx *= 0.76;
+          b.sx = 1.11;
+          b.sy = 0.87;
+          addWifzySnowPuff(b.x, landFloorY + b.r * 0.85, 6, Math.min(1.4, hitV / 460), 1.3);
+        } else {
+          b.vy = 0;
+          b.vx *= 0.84;
+          const rollHit = getWifzySnowLedgeAtForY(b.x, ballRefY, m, 2);
+          if (Math.abs(b.vx) > 18 && rollHit) {
+            const wantArea = Math.abs(b.vx) * dt * Math.max(14, b.r * 1.15);
+            const scoopedArea = scoopWifzySnowArea(b.x, wantArea, Math.max(14, b.r * 1.0), m, rollHit.ledge);
+            if (scoopedArea > 0.3) {
+              b.r = Math.sqrt(b.r * b.r + scoopedArea / Math.PI);
+              b.y = Math.min(b.y, getWifzySnowSurfaceYForY(b.x, ballRefY, m, 2) - b.r * 0.86);
+              if (b.r >= WIFZY_SNOW_OVERROLL_R) {
+                b.teeterTimer = 0.34;
+                b.teeterDir = b.vx >= 0 ? 1 : -1;
+                b.vx = 0;
+                addWifzySnowPuff(b.x, b.y, 10, 1.15, 1.3);
+              }
+            }
+          } else if (Math.abs(b.vx) <= 18) {
+            b.vx = 0;
+            b.planted = true;
+          }
+        }
+      }
+    }
+  }
+
+  // Update snow crumb & puff particles
+  for (let i = wifzySnowPuffs.length - 1; i >= 0; i -= 1) {
+    const p = wifzySnowPuffs[i];
+    p.life -= p.decay * dt;
+    if (p.life <= 0) {
+      wifzySnowPuffs.splice(i, 1);
+      continue;
+    }
+    p.vy += 420 * dt;
+    p.vx *= Math.pow(0.97, dt * 60);
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.rot += p.vrot * dt;
+  }
+
+  // Render frame with true depth layering so snowdrifts naturally bury planted snowmen!
+  ctx.clearRect(0, 0, vw, vh);
+  ctx.save();
+  ctx.globalAlpha = wifzySnowMeltAlpha;
+
+  const draggedBall = wifzySnowDrag?.ball || null;
+  const sortedBalls = wifzySnowBalls.slice().sort((a, b) => getWifzySnowBallTier(a) - getWifzySnowBallTier(b));
+  const msgAnchoredBalls = [];
+  const topAnchoredBalls = [];
+  const floorBalls = [];
+  const dockBalls = [];
+  const msgCapByEl = new Map(msgCaps.map((mc) => [mc.el, mc]));
+  for (let i = 0; i < sortedBalls.length; i += 1) {
+    const ball = sortedBalls[i];
+    if (ball === draggedBall) continue;
+    const root = getWifzySnowBallRoot(ball);
+    if (root.anchorEl) {
+      if (msgCapByEl.has(root.anchorEl) || root.anchorEl.closest?.(".chat-feed")) {
+        msgAnchoredBalls.push(ball);
+      } else {
+        topAnchoredBalls.push(ball);
+      }
+    } else if (root.onFloor || root.y > m.main.top + 18) {
+      floorBalls.push(ball);
+    } else {
+      dockBalls.push(ball);
+    }
+  }
+
+  // 0. Message card snowmen & caps (never slice tops/sides at #chatFeed padding; only clip bottom behind dock & skip cards scrolled off top!)
+  if (feedRect && (msgCaps.length > 0 || msgAnchoredBalls.length > 0)) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, vw, feedRect.bottom);
+    ctx.clip();
+    for (let i = 0; i < msgAnchoredBalls.length; i += 1) {
+      const ball = msgAnchoredBalls[i];
+      const root = getWifzySnowBallRoot(ball);
+      const mc = msgCapByEl.get(root.anchorEl);
+      if (!mc || mc.rect.top < feedRect.top - 2 || mc.rect.top > feedRect.bottom) continue;
+      drawWifzySnowBall(ctx, ball, isLight);
+    }
+    for (let i = 0; i < msgCaps.length; i += 1) {
+      const mc = msgCaps[i];
+      const r = mc.rect;
+      if (r.top < feedRect.top - 2 || r.top > feedRect.bottom) continue;
+      drawWifzySnowLedge(ctx, {
+        id: "msg",
+        isMiniCap: true,
+        phase: (i * 1.13) % 6.28,
+        left: r.left + 1,
+        right: r.right - 1,
+        width: Math.max(20, r.width - 2),
+        top: r.top + 1,
+        radius: mc.cap.radius,
+        drift: mc.cap.drift,
+        bins: mc.cap.bins,
+      }, isLight);
+    }
+    ctx.restore();
+  }
+
+  // 0b. Top-bar pill & circle button snowy hats + any snowmen perched on them!
+  for (let i = 0; i < topAnchoredBalls.length; i += 1) {
+    drawWifzySnowBall(ctx, topAnchoredBalls[i], isLight);
+  }
+  for (let i = 0; i < topCaps.length; i += 1) {
+    const tc = topCaps[i];
+    const r = tc.rect;
+    drawWifzySnowLedge(ctx, {
+      id: "top",
+      isMiniCap: true,
+      phase: (i * 1.7) % 6.28,
+      left: r.left + 1,
+      right: r.right - 1,
+      width: Math.max(12, r.width - 2),
+      top: r.top + 1,
+      radius: tc.cap.radius,
+      drift: tc.cap.drift,
+      bins: tc.cap.bins,
+    }, isLight);
+  }
+
+  // 1. Dock resting & buried snowballs/snowmen drawn BEHIND the dock snowdrifts!
+  for (let i = 0; i < dockBalls.length; i += 1) {
+    drawWifzySnowBall(ctx, dockBalls[i], isLight);
+  }
+
+  // 2. Smoothly slumping snowmen sink behind the rising mound underneath them
+  for (let i = 0; i < wifzySnowCollapses.length; i += 1) {
+    drawWifzySnowCollapse(ctx, wifzySnowCollapses[i], m, isLight);
+  }
+
+  // 3. Rounded-corner composer & Private button snow caps drawn IN FRONT of resting/buried dock snowmen
+  for (let i = 0; i < m.ledges.length; i += 1) {
+    drawWifzySnowLedge(ctx, m.ledges[i], isLight);
+  }
+
+  // 4. Bottom-floor snowballs/snowmen drawn IN FRONT of #composerPill, #openPrivateChatsBtn, and their snow caps!
+  for (let i = 0; i < floorBalls.length; i += 1) {
+    drawWifzySnowBall(ctx, floorBalls[i], isLight);
+  }
+
+  // 5. Full-width bottom floor snowdrift (cutout around composer pill & Private button, buries floor snowmen naturally)
+  if (m.floor) {
+    drawWifzySnowLedge(ctx, m.floor, isLight, m.cutouts);
+  }
+
+  // 6. Currently dragged snowball always stays crisply visible in front of the snowdrift
+  if (draggedBall) {
+    drawWifzySnowBall(ctx, draggedBall, isLight);
+  }
+
+  // Draw delicate falling snowflakes
+  for (let i = 0; i < wifzySnowFlakes.length; i += 1) {
+    const f = wifzySnowFlakes[i];
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+    ctx.fillStyle = isLight
+      ? `rgba(255, 255, 255, ${Math.min(1, f.alpha + 0.14)})`
+      : `rgba(244, 246, 250, ${f.alpha})`;
+    ctx.fill();
+    if (isLight && f.r > 2.0) {
+      ctx.strokeStyle = "rgba(120, 145, 174, 0.34)";
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+    }
+  }
+
+  // Draw flying snow crumbs & powder puffs
+  for (let i = 0; i < wifzySnowPuffs.length; i += 1) {
+    const p = wifzySnowPuffs[i];
+    const sz = Math.max(0.5, p.r * p.life);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.fillStyle = isLight
+      ? `rgba(255, 255, 255, ${Math.min(1, p.life * 0.95)})`
+      : `rgba(245, 247, 250, ${p.life * 0.9})`;
+    if (p.crumb) {
+      ctx.beginPath();
+      ctx.moveTo(0, -sz);
+      ctx.lineTo(sz * 0.9, -sz * 0.15);
+      ctx.lineTo(sz * 0.45, sz * 0.85);
+      ctx.lineTo(-sz * 0.85, sz * 0.35);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, sz, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (isLight && p.life > 0.35) {
+      ctx.strokeStyle = "rgba(120, 145, 174, 0.25)";
+      ctx.lineWidth = 0.55;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  if (
+    wifzySnowSpawning ||
+    wifzySnowFlakes.length > 0 ||
+    wifzySnowBalls.length > 0 ||
+    wifzySnowCollapses.length > 0 ||
+    wifzySnowPuffs.length > 0 ||
+    wifzySnowMelting ||
+    wifzySnowActive
+  ) {
+    wifzySnowRaf = requestAnimationFrame(stepWifzySnow);
+  }
+}
+
+function ensureWifzySnowLoop() {
+  if (wifzySnowRaf) return;
+  wifzySnowLastT = performance.now();
+  wifzySnowRaf = requestAnimationFrame(stepWifzySnow);
+}
+
+function destroyWifzySnowImmediate() {
+  if (wifzySnowRaf) {
+    cancelAnimationFrame(wifzySnowRaf);
+    wifzySnowRaf = 0;
+  }
+  clearTimeout(wifzySnowStarterTimer);
+  wifzySnowStarterTimer = null;
+  wifzySnowActive = false;
+  wifzySnowSpawning = false;
+  wifzySnowMelting = false;
+  wifzySnowMeltAlpha = 1;
+  wifzySnowDrag = null;
+  wifzySnowFlakes = [];
+  wifzySnowBalls = [];
+  wifzySnowCollapses = [];
+  wifzySnowPuffs = [];
+  wifzySnowDriftMain = new Float32Array(WIFZY_SNOW_BINS);
+  wifzySnowDriftSide = new Float32Array(WIFZY_SNOW_SIDE_BINS);
+  wifzySnowDriftFloor = new Float32Array(WIFZY_SNOW_FLOOR_BINS);
+  wifzySnowElemCaps = new WeakMap();
+  wifzySnowTopEls = [];
+  wifzySnowMsgEls = [];
+  wifzySnowTargetsAt = 0;
+  wifzySnowLastScrollTop = null;
+  wifzySnowLastHoverEl = null;
+  wifzySnowHoverCooldown = new WeakMap();
+  wifzySnowPointer.active = false;
+  setWifzySnowCursorState("none");
+  if (wifzySnowCanvas) {
+    wifzySnowCanvas.remove();
+    wifzySnowCanvas = null;
+    wifzySnowCtx = null;
+  }
+}
+
+function stopWifzySnow({ melt = false } = {}) {
+  wifzySnowSpawning = false;
+  clearTimeout(wifzySnowStarterTimer);
+  wifzySnowStarterTimer = null;
+  setWifzySnowCursorState("none");
+  if (melt && wifzySnowActive) {
+    wifzySnowMelting = true;
+    ensureWifzySnowLoop();
+  }
+}
+
+function launchWifzySnow() {
+  if (!IS_WIFZY) return;
+  ensureWifzySnowCanvas();
+  wifzySnowActive = true;
+  wifzySnowSpawning = true;
+  wifzySnowMelting = false;
+  wifzySnowMeltAlpha = 1;
+  if (!wifzySnowActive) {
+    wifzySnowDuneSeed = Math.random() * 6.28;
+  }
+  clearTimeout(wifzySnowStarterTimer);
+  wifzySnowStarterTimer = null;
+  // Start completely bare with snowfall descending naturally from the top — zero pre-filled bank or starter ball!
+  ensureWifzySnowLoop();
+}
+
+window.addEventListener("resize", () => {
+  if (wifzySnowActive) resizeWifzySnowCanvas();
+});
+
+document.addEventListener("pointerdown", (e) => {
+  if (!IS_WIFZY || !wifzySnowActive || wifzySnowMelting || e.button > 0) return;
+  if (e.target?.closest?.(".modal-overlay:not(.hidden), .theme-drawer:not(.hidden), .popover-panel:not(.hidden), .msg-action-menu:not(.hidden), .wifzy-gravity-proxy")) return;
+  const x = e.clientX;
+  const y = e.clientY;
+  wifzySnowPointer.x = x;
+  wifzySnowPointer.y = y;
+  wifzySnowPointer.active = true;
+  const m = getWifzySnowDockMetrics();
+  // 1. Grab an existing snowball or snowman ball (peeking heads stay grabbable; buried bottoms let you scoop above!)
+  const hit = findWifzySnowBallAt(x, y, m);
+  if (hit) {
+    e.preventDefault();
+    e.stopPropagation();
+    detachWifzySnowBallFromParent(hit);
+    if (hit.child) {
+      const above = hit.child;
+      above.parent = null;
+      hit.child = null;
+      above.planted = false;
+      above.vy = -40;
+    }
+    hit.planted = false;
+    hit.anchorEl = null;
+    hit.teeterTimer = 0;
+    hit.vx = 0;
+    hit.vy = 0;
+    wifzySnowDrag = {
+      ball: hit,
+      pointerId: e.pointerId,
+      lastX: x,
+      lastY: y,
+      rollAccum: 0,
+      samples: [{ x, y, t: performance.now() }],
+    };
+    setWifzySnowCursorState("dragging");
+    ensureWifzySnowLoop();
+    return;
+  }
+  // 2. Sculpt/roll a brand-new snowball using EXACT real snow area scooped from the drift!
+  if (isPointInWifzySnowStrip(x, y, m)) {
+    const scoopLedge = y > m.main.top + 20 && !isPointInsideCutouts(x, y, m) ? m.floor : null;
+    const scoopedArea = scoopWifzySnowArea(x, 380, 18, m, scoopLedge);
+    const sy = scoopLedge ? scoopLedge.top - 4 : getWifzySnowSurfaceY(x, m);
+    if (scoopedArea < WIFZY_SNOW_MIN_BALL_AREA) {
+      addWifzySnowPuff(x, sy, 3, 0.5, 1.0);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const startR = Math.max(6, Math.min(18, Math.sqrt(scoopedArea / Math.PI)));
+    const b = createWifzySnowBall(x, sy - startR * 0.86, startR, 0, 0);
+    b.onFloor = Boolean(scoopLedge?.isFloor);
+    addWifzySnowPuff(x, sy, 5, 0.75, 1.15);
+    wifzySnowDrag = {
+      ball: b,
+      pointerId: e.pointerId,
+      lastX: x,
+      lastY: y,
+      rollAccum: 0,
+      samples: [{ x, y, t: performance.now() }],
+    };
+    setWifzySnowCursorState("dragging");
+    ensureWifzySnowLoop();
+    return;
+  }
+  // 2b. Sculpt snow straight off the top snow rim of wide top-bar pills, Wifzy card, or message cards!
+  const upperHit = findWifzySnowUpperCapAt(x, y, 2);
+  if (upperHit) {
+    const scoopedArea = scoopWifzySnowCapArea(upperHit.cap, x, upperHit.rect, 260, 14);
+    const sy = upperHit.rect.top + 1 - upperHit.h * 0.78;
+    if (scoopedArea >= WIFZY_SNOW_MIN_BALL_AREA) {
+      e.preventDefault();
+      e.stopPropagation();
+      const startR = Math.max(6, Math.min(16, Math.sqrt(scoopedArea / Math.PI)));
+      const b = createWifzySnowBall(x, sy - startR * 0.86, startR, 0, 0);
+      addWifzySnowPuff(x, sy, 4, 0.7, 1.1);
+      wifzySnowDrag = {
+        ball: b,
+        pointerId: e.pointerId,
+        lastX: x,
+        lastY: y,
+        rollAccum: 0,
+        samples: [{ x, y, t: performance.now() }],
+      };
+      setWifzySnowCursorState("dragging");
+      ensureWifzySnowLoop();
+      return;
+    }
+  }
+  // 3. Clicking a snowy top-bar button or message shakes off a puff of powder (without blocking the click!)
+  const shakeTarget = e.target?.closest?.(".top-bar button, .chat-feed .msg-bubble, .chat-feed .chat-empty-hint");
+  if (shakeTarget) {
+    shakeWifzySnowElement(shakeTarget, shakeTarget.closest(".top-bar") ? 0.38 : 0.25, 0.9);
+  }
+}, { capture: true });
+
+document.addEventListener("pointermove", (e) => {
+  if (!IS_WIFZY || !wifzySnowActive || wifzySnowMelting) return;
+  wifzySnowPointer.x = e.clientX;
+  wifzySnowPointer.y = e.clientY;
+  wifzySnowPointer.active = true;
+  const st = wifzySnowDrag;
+  if (!st) {
+    // Lightweight open-hand grab cue when hovering snowballs or snowbanks
+    if (e.pointerType !== "touch") {
+      if (e.target?.closest?.(".modal-overlay:not(.hidden), .theme-drawer:not(.hidden), .popover-panel:not(.hidden), .msg-action-menu:not(.hidden)")) {
+        setWifzySnowCursorState("none");
+        return;
+      }
+      const m = getWifzySnowDockMetrics();
+      const over = Boolean(findWifzySnowBallAt(e.clientX, e.clientY, m)) || isPointInWifzySnowStrip(e.clientX, e.clientY, m) || Boolean(findWifzySnowUpperCapAt(e.clientX, e.clientY, 2));
+      setWifzySnowCursorState(over ? "hover" : "none");
+      // Tactile hover shake-off on top-bar pills & message cards (gentle debounced sprinkle!)
+      const hoverEl = e.target?.closest?.(".top-bar button, .chat-feed .msg-bubble, .chat-feed .chat-empty-hint") || null;
+      if (hoverEl !== wifzySnowLastHoverEl) {
+        wifzySnowLastHoverEl = hoverEl;
+        if (hoverEl) {
+          const now = performance.now();
+          const lastAt = wifzySnowHoverCooldown.get(hoverEl) || 0;
+          if (now - lastAt > 650) {
+            wifzySnowHoverCooldown.set(hoverEl, now);
+            shakeWifzySnowElement(hoverEl, hoverEl.closest(".top-bar") ? 0.28 : 0.16, 0.72);
+          }
+        }
+      }
+    }
+    return;
+  }
+  if (e.pointerId !== st.pointerId) return;
+  const x = e.clientX;
+  const y = e.clientY;
+  const dx = x - st.lastX;
+  const dy = y - st.lastY;
+  const dist = Math.hypot(dx, dy);
+  st.lastX = x;
+  st.lastY = y;
+
+  const b = st.ball;
+  const m = getWifzySnowDockMetrics();
+  b.x = Math.max(b.r + 4, Math.min(window.innerWidth - b.r - 4, x));
+  // Explicit hysteresis deadband between floor and inbox dock prevents edge oscillation & teleporting
+  if (b.onFloor && y + b.r * 0.65 < m.main.top - 4) {
+    b.onFloor = false;
+  } else if (!b.onFloor && m.floor && (y > m.main.top + 22 || (!getWifzySnowLedgeAt(b.x, m, 2, false) && y + b.r * 0.86 > m.main.top + 18))) {
+    b.onFloor = true;
+  }
+  const dragRefY = b.onFloor && m.floor ? m.floor.top : y;
+  b.y = Math.min(getWifzySnowSurfaceYForY(b.x, dragRefY, m, 2) - b.r * 0.86, y);
+
+  // Rolling along the drift conserves EXACT 2D snow area — ball ONLY grows from snow actually scooped!
+  // Rolling greedily past WIFZY_SNOW_OVERROLL_R triggers a dramatic teeter and collapses into a huge mound!
+  const hitLedge = getWifzySnowLedgeAtForY(b.x, dragRefY, m, 2);
+  const nearDrift = hitLedge && Math.abs(b.y + b.r * 0.86 - (hitLedge.ledge.top - hitLedge.h * 0.78)) <= Math.max(28, b.r * 1.2);
+  if (nearDrift && dist > 0.6) {
+    const wantArea = dist * Math.max(16, b.r * 1.45);
+    const scoopedArea = scoopWifzySnowArea(b.x, wantArea, Math.max(14, b.r * 1.05), m, hitLedge.ledge);
+    if (scoopedArea > 0.4) {
+      b.r = Math.sqrt(b.r * b.r + scoopedArea / Math.PI);
+      b.y = Math.min(b.y, getWifzySnowSurfaceYForY(b.x, dragRefY, m, 2) - b.r * 0.86);
+      if (b.r >= WIFZY_SNOW_OVERROLL_R) {
+        b.teeterTimer = 0.34;
+        b.teeterDir = dx >= 0 ? 1 : -1;
+        b.vx = 0;
+        b.vy = 0;
+        wifzySnowDrag = null;
+        setWifzySnowCursorState("none");
+        addWifzySnowPuff(b.x, b.y, 10, 1.15, 1.3);
+        ensureWifzySnowLoop();
+        return;
+      }
+      st.rollAccum += dist;
+      if (st.rollAccum > (b.r > 37 ? 8 : 12)) {
+        st.rollAccum = 0;
+        addWifzySnowPuff(b.x, b.y + b.r * 0.72, b.r > 37 ? 4 : 2, b.r > 37 ? 0.9 : 0.65, 1.35);
+      }
+    }
+  }
+
+  // Rolling along the upper cap of a wide top-bar pill / Wifzy card / message card also scoops real snow!
+  if (!(nearDrift && dist > 0.6) && dist > 0.6) {
+    const uHit = findWifzySnowUpperCapAt(b.x, b.y + b.r * 0.86, 16);
+    if (uHit) {
+      const wantArea = dist * Math.max(12, b.r * 1.15);
+      const scoopedArea = scoopWifzySnowCapArea(uHit.cap, b.x, uHit.rect, wantArea, Math.max(12, b.r * 0.95));
+      if (scoopedArea > 0.35) {
+        b.r = Math.sqrt(b.r * b.r + scoopedArea / Math.PI);
+        if (b.r >= WIFZY_SNOW_OVERROLL_R) {
+          b.teeterTimer = 0.34;
+          b.teeterDir = dx >= 0 ? 1 : -1;
+          b.vx = 0;
+          b.vy = 0;
+          wifzySnowDrag = null;
+          setWifzySnowCursorState("none");
+          addWifzySnowPuff(b.x, b.y, 10, 1.15, 1.3);
+          ensureWifzySnowLoop();
+          return;
+        }
+        st.rollAccum += dist;
+        if (st.rollAccum > 12) {
+          st.rollAccum = 0;
+          addWifzySnowPuff(b.x, b.y + b.r * 0.72, 2, 0.6, 1.2);
+        }
+      }
+    }
+  }
+
+  const now = performance.now();
+  st.samples.push({ x, y, t: now });
+  while (st.samples.length > 2 && now - st.samples[0].t > 100) {
+    st.samples.shift();
+  }
+}, { passive: true });
+
+document.addEventListener("touchmove", (e) => {
+  if (!IS_WIFZY || !wifzySnowActive) return;
+  if (e.touches?.[0]) {
+    wifzySnowPointer.x = e.touches[0].clientX;
+    wifzySnowPointer.y = e.touches[0].clientY;
+    wifzySnowPointer.active = true;
+  }
+  if (wifzySnowDrag && e.cancelable) e.preventDefault();
+}, { passive: false });
+
+document.documentElement.addEventListener("mouseleave", () => {
+  wifzySnowPointer.active = false;
+  if (!wifzySnowDrag) setWifzySnowCursorState("none");
+});
+
+window.addEventListener("blur", () => {
+  wifzySnowPointer.active = false;
+  if (!wifzySnowDrag) setWifzySnowCursorState("none");
+});
+
+function finishWifzySnowDrag(e) {
+  const st = wifzySnowDrag;
+  if (!st || (e && e.pointerId !== st.pointerId)) return;
+  wifzySnowDrag = null;
+  setWifzySnowCursorState("none");
+  const b = st.ball;
+  const now = performance.now();
+  while (st.samples.length > 2 && now - st.samples[0].t > 110) {
+    st.samples.shift();
+  }
+  if (st.samples.length >= 2) {
+    const first = st.samples[0];
+    const last = st.samples[st.samples.length - 1];
+    const dt = Math.max(12, last.t - first.t) / 1000;
+    b.vx = Math.max(-1400, Math.min(1400, (last.x - first.x) / dt));
+    b.vy = Math.max(-1400, Math.min(1400, (last.y - first.y) / dt));
+  }
+  ensureWifzySnowLoop();
+}
+
+document.addEventListener("pointerup", finishWifzySnowDrag);
+document.addEventListener("pointercancel", finishWifzySnowDrag);
 
 let wifzyGravityActive = false;
 let wifzyGravityStageEl = null;
@@ -2129,6 +4411,7 @@ function toggleWifzyGravity(forceRestore = false) {
     const vr = (i % 2 === 0 ? 1 : -1) * (8 + Math.random() * 16);
     const body = spawnWifzyGravityProxy(row, { vx, vy, vr });
     if (body) {
+      shakeWifzySnowElement(row, 1.0, 1.35);
       body.stackLift = (i % 3) * 10;
     }
   });
@@ -2149,6 +4432,9 @@ document.addEventListener("pointerdown", (e) => {
   if (!IS_WIFZY || !wifzyGravityActive || e.button > 0) return;
   const proxy = e.target?.closest?.(".wifzy-gravity-proxy");
   if (!proxy) return;
+  // Let taps on interactive controls inside cloned /gravity cards fire native clicks instead of starting a drag
+  if (e.target?.closest?.("button, a, input, textarea, select")) return;
+  closeMsgActionMenu();
   const body = wifzyGravityBodiesByEl.get(proxy);
   if (!body) return;
   e.preventDefault();
@@ -2248,6 +4534,32 @@ function finishWifzyGravityDrag(e) {
 document.addEventListener("pointerup", finishWifzyGravityDrag);
 document.addEventListener("pointercancel", finishWifzyGravityDrag);
 
+document.addEventListener("click", (e) => {
+  if (!IS_WIFZY || !wifzyGravityActive) return;
+  const proxy = e.target?.closest?.(".wifzy-gravity-proxy");
+  if (!proxy) return;
+  const body = wifzyGravityBodiesByEl.get(proxy);
+  if (!body) return;
+  const menuBtn = e.target?.closest?.(".msg-menu-btn");
+  if (menuBtn) {
+    e.stopPropagation();
+    const msg = body.msgId ? getVisibleFeedItems().find((m) => m.id === body.msgId) : null;
+    if (msg) openMsgActionMenu(msg, menuBtn, Boolean(state.dmPeer));
+    return;
+  }
+  const copyBtn = e.target?.closest?.(".copy-icon-btn");
+  if (copyBtn) {
+    e.stopPropagation();
+    body.sourceRow?.querySelector?.(".copy-icon-btn")?.click();
+    return;
+  }
+  const replyBtn = e.target?.closest?.(".reply-quote-box");
+  if (replyBtn) {
+    e.stopPropagation();
+    body.sourceRow?.querySelector?.(".reply-quote-box")?.click();
+  }
+});
+
 function launchWifzyBounce() {
   if (!IS_WIFZY || !els.chatFeed) return;
   if (wifzyGravityActive && wifzyGravityBodiesByEl.size > 0) {
@@ -2296,6 +4608,7 @@ function launchWifzyBounce() {
     el.classList.remove("wifzy-bounce-active");
     void el.offsetWidth;
     el.classList.add("wifzy-bounce-active");
+    shakeWifzySnowElement(el, 0.55, 1.15);
   });
   clearTimeout(wifzyBounceCleanupTimer);
   wifzyBounceCleanupTimer = setTimeout(() => {
@@ -2510,6 +4823,10 @@ function handleWifzyComposerCommand(text) {
   }
   if (cmd === "/flowers" || cmd === "/flower" || cmd === "/petals" || cmd === "/bloom") {
     launchWifzyFlowers();
+    return true;
+  }
+  if (cmd === "/snow" || cmd === "/winter" || cmd === "/snowman" || cmd === "/frost") {
+    launchWifzySnow();
     return true;
   }
   if (cmd === "/clear") {
@@ -4183,6 +6500,22 @@ function clearReplyBar() {
 
 function flashMessageRow(msgId, notifyMissing = false) {
   requestAnimationFrame(() => {
+    const gravBody = IS_WIFZY && wifzyGravityActive ? wifzyGravityBodiesById.get(msgId) : null;
+    if (gravBody?.el?.isConnected) {
+      const targetEl = gravBody.el;
+      targetEl.style.zIndex = String((wifzyGravityNextZ += 1));
+      targetEl.classList.remove("flash-highlight");
+      void targetEl.offsetWidth;
+      targetEl.classList.add("flash-highlight");
+      setTimeout(() => targetEl.classList.remove("flash-highlight"), 1700);
+      if (!gravBody.dragging) {
+        gravBody.vy = Math.min(gravBody.vy, -190);
+        gravBody.sleeping = false;
+        gravBody.sleepFrames = 0;
+        ensureWifzyGravityLoop();
+      }
+      return;
+    }
     const rowEl = els.chatFeed.querySelector(`.msg-row[data-msg-id="${CSS.escape(msgId)}"]`);
     if (rowEl) {
       rowEl.scrollIntoView({ behavior: "smooth", block: "center" });
