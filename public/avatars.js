@@ -93,14 +93,16 @@ export async function compressImageFile(file, { maxDim = 1100, quality = 0.84, m
 
     // For square avatars, crop center if requested via maxDim <= 200
     let q = quality;
-    let dataUrl = canvas.toDataURL("image/webp", q);
+    let outMime = "image/webp";
+    let dataUrl = canvas.toDataURL(outMime, q);
     if (!dataUrl.startsWith("data:image/webp")) {
-      dataUrl = canvas.toDataURL("image/jpeg", q);
+      outMime = "image/jpeg";
+      dataUrl = canvas.toDataURL(outMime, q);
     }
 
     while (dataUrl.length > maxLength && q > 0.35) {
       q -= 0.12;
-      dataUrl = canvas.toDataURL("image/jpeg", q);
+      dataUrl = canvas.toDataURL(outMime, q);
     }
 
     if (dataUrl.length > maxLength) {

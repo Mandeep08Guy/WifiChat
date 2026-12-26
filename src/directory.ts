@@ -15,11 +15,14 @@ export interface PublicRoomSummary {
   messageTtlMs: number;
   showTimers?: boolean;
   showMembers?: boolean;
-  activeCount: number;
+  showOnlineCount?: boolean;
+  activeCount: number | null;
   createdAt: number;
 }
 
-interface StoredRoomRecord extends PublicRoomSummary {
+interface StoredRoomRecord extends Omit<PublicRoomSummary, "activeCount"> {
+  activeCount: number;
+  showMembersVersion?: number;
   authHash: string;
   creatorHash: string;
   creatorIpHash?: string;
@@ -47,7 +50,7 @@ export const DEFAULT_MESSAGE_TTL_MS = 60 * 60 * 1000; // Default 1 hour message 
 export const MIN_MESSAGE_TTL_MS = 60 * 1000; // 1 minute minimum message auto-delete
 export const MAX_MESSAGE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours maximum message auto-delete
 const ABANDONED_TAB_TTL_MS = 60 * 60 * 1000; // 1 hour minimum when open tabs sit idle
-const MAX_ACTIVE_ROOMS = 80;
+const MAX_ACTIVE_ROOMS = 200;
 const MAX_CONCURRENT_ROOMS_PER_IP = 12;
 const ROOM_CREATE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ROOMS_PER_IP_WINDOW = 30;
@@ -57,6 +60,7 @@ const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
 const SAFE_PRESET_AVATAR = /^preset:[a-z0-9_-]{1,24}$/i;
 const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i;
+const SAFE_CREATOR_TOKEN = /^[a-f0-9]{32,128}$/i;
 const ROOM_KEY_PREFIX = "room:";
 
 function sanitizeRoomAvatar(raw: string): string {
@@ -72,6 +76,10 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+function rCreatorMatch(candidateHash: string, storedHash?: string): boolean {
+  return Boolean(candidateHash && storedHash && constantTimeEqual(candidateHash, storedHash));
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -141,7 +149,8 @@ export class RoomDirectory extends DurableObject<Env> {
     return room.lastActiveAt + Math.max(ttlMs, ABANDONED_TAB_TTL_MS);
   }
 
-  private toPublicSummary(room: StoredRoomRecord): PublicRoomSummary {
+  private toPublicSummary(room: StoredRoomRecord, isCreator = false): PublicRoomSummary {
+    const showOnlineCount = room.showOnlineCount !== false;
     return {
       id: room.id,
       name: room.name,
@@ -153,9 +162,41 @@ export class RoomDirectory extends DurableObject<Env> {
       messageTtlMs: this.getStoredMessageTtlMs(room),
       showTimers: Boolean(room.showTimers),
       showMembers: room.showMembers !== false,
-      activeCount: room.activeCount,
+      showOnlineCount,
+      activeCount: showOnlineCount || isCreator ? room.activeCount : null,
       createdAt: room.createdAt,
     };
+  }
+
+  private async deleteRoomAttempts(roomId: string): Promise<void> {
+    const roomAttempts = await this.ctx.storage.list({ prefix: `att:${roomId}:` });
+    const attKeys = [...roomAttempts.keys()];
+    for (let i = 0; i < attKeys.length; i += 128) {
+      await this.ctx.storage.delete(attKeys.slice(i, i + 128));
+    }
+  }
+
+  private async getSingleRoom(roomId: string): Promise<StoredRoomRecord | null> {
+    if (!roomId || !/^[a-f0-9-]{36}$/i.test(roomId)) return null;
+    const key = `${ROOM_KEY_PREFIX}${roomId}`;
+    const room = await this.ctx.storage.get<StoredRoomRecord>(key);
+    if (!room) return null;
+    if (Date.now() >= this.getRoomExpiry(room)) {
+      await this.ctx.storage.delete(key);
+      await this.deleteRoomAttempts(roomId);
+      await this.wipeRoomInstance(roomId, "expired", this.getStoredRoomTtlMs(room));
+      return null;
+    }
+    return room;
+  }
+
+  private async scheduleNextAlarmFromStorage(): Promise<void> {
+    const stored = await this.ctx.storage.list<StoredRoomRecord>({ prefix: ROOM_KEY_PREFIX });
+    const map: Record<string, StoredRoomRecord> = {};
+    for (const [k, v] of stored) {
+      if (v) map[v.id || k.slice(ROOM_KEY_PREFIX.length)] = v;
+    }
+    await this.scheduleNextAlarm(map);
   }
 
   private async wipeRoomInstance(
@@ -301,9 +342,13 @@ export class RoomDirectory extends DurableObject<Env> {
     return { ok: true };
   }
 
-  async listRooms(viewerNetworkHash = ""): Promise<PublicRoomSummary[]> {
+  async listRooms(viewerNetworkHash = "", creatorToken = ""): Promise<PublicRoomSummary[]> {
     const map = await this.getRoomsMap();
     const cleanViewerHash = viewerNetworkHash.trim().toLowerCase();
+    const cleanCreator = creatorToken.trim();
+    const creatorHash = SAFE_CREATOR_TOKEN.test(cleanCreator)
+      ? await sha256Hex(cleanCreator)
+      : "";
     return Object.values(map)
       .filter((r) => {
         if (!r.listed) return false;
@@ -311,8 +356,16 @@ export class RoomDirectory extends DurableObject<Env> {
         if (scope === "anyone") return true;
         return Boolean(cleanViewerHash && r.networkHash && constantTimeEqual(r.networkHash, cleanViewerHash));
       })
-      .sort((a, b) => b.activeCount - a.activeCount || b.createdAt - a.createdAt)
-      .map((r) => this.toPublicSummary(r));
+      .sort((a, b) => {
+        const aVis = a.showOnlineCount !== false || Boolean(creatorHash && rCreatorMatch(creatorHash, a.creatorHash));
+        const bVis = b.showOnlineCount !== false || Boolean(creatorHash && rCreatorMatch(creatorHash, b.creatorHash));
+        const aCount = aVis ? a.activeCount : -1;
+        const bCount = bVis ? b.activeCount : -1;
+        return bCount - aCount || b.createdAt - a.createdAt;
+      })
+      .map((r) =>
+        this.toPublicSummary(r, Boolean(creatorHash && rCreatorMatch(creatorHash, r.creatorHash)))
+      );
   }
 
   async createRoom(input: {
@@ -328,6 +381,7 @@ export class RoomDirectory extends DurableObject<Env> {
     messageTtlMs?: number;
     showTimers?: boolean;
     showMembers?: boolean;
+    showOnlineCount?: boolean;
     networkHash?: string;
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
@@ -338,8 +392,8 @@ export class RoomDirectory extends DurableObject<Env> {
     if (!/^[a-f0-9]{32}$/i.test(input.roomSalt) || !/^[a-f0-9]{64}$/i.test(input.authVerifier)) {
       throw new Error("Invalid cryptographic parameters.");
     }
-    if (!input.creatorToken || input.creatorToken.trim().length < 8) {
-      throw new Error("Missing creator token.");
+    if (!input.creatorToken || !SAFE_CREATOR_TOKEN.test(input.creatorToken.trim())) {
+      throw new Error("Invalid or missing creator token.");
     }
 
     let idleTtlMs = INACTIVE_ROOM_TTL_MS;
@@ -402,14 +456,16 @@ export class RoomDirectory extends DurableObject<Env> {
     }
 
     if (entries.length >= MAX_ACTIVE_ROOMS) {
+      const nowMs = Date.now();
       const idleRooms = entries
-        .filter((r) => r.activeCount === 0)
+        .filter((r) => r.activeCount === 0 && nowMs - r.lastActiveAt > 60_000)
         .sort((a, b) => a.lastActiveAt - b.lastActiveAt);
       const oldest = idleRooms[0];
       if (!oldest) {
         throw new Error("Too many active rooms right now. Please try again shortly.");
       }
       await this.ctx.storage.delete(`${ROOM_KEY_PREFIX}${oldest.id}`);
+      await this.deleteRoomAttempts(oldest.id);
       delete map[oldest.id];
       await this.wipeRoomInstance(oldest.id, "expired", this.getStoredRoomTtlMs(oldest));
     }
@@ -432,6 +488,8 @@ export class RoomDirectory extends DurableObject<Env> {
       messageTtlMs,
       showTimers: Boolean(input.showTimers),
       showMembers: input.showMembers !== false,
+      showOnlineCount: input.showOnlineCount !== false,
+      showMembersVersion: 1,
       networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,
@@ -447,7 +505,7 @@ export class RoomDirectory extends DurableObject<Env> {
     await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${id}`, record);
     await this.scheduleNextAlarm(map);
 
-    return this.toPublicSummary(record);
+    return this.toPublicSummary(record, true);
   }
 
   private async authorizeCreator(
@@ -455,8 +513,7 @@ export class RoomDirectory extends DurableObject<Env> {
     creatorToken: string,
     notCreatorMessage: string
   ): Promise<{ ok: boolean; status: number; error?: string; room?: StoredRoomRecord }> {
-    const map = await this.getRoomsMap();
-    const room = map[roomId];
+    const room = await this.getSingleRoom(roomId);
     if (!room) {
       return { ok: false, status: 404, error: "Room not found or already expired." };
     }
@@ -473,11 +530,70 @@ export class RoomDirectory extends DurableObject<Env> {
 
   async isCreatorForRoom(roomId: string, creatorToken: string): Promise<boolean> {
     if (!roomId || !creatorToken || creatorToken.trim().length < 8) return false;
-    const map = await this.getRoomsMap();
-    const room = map[roomId];
+    const room = await this.getSingleRoom(roomId);
     if (!room || !room.creatorHash) return false;
     const candidateHash = await sha256Hex(creatorToken.trim());
     return constantTimeEqual(candidateHash, room.creatorHash);
+  }
+
+  async updateRoomSettings(
+    roomId: string,
+    creatorToken: string,
+    patch: { showTimers?: boolean; showMembers?: boolean; showOnlineCount?: boolean }
+  ): Promise<{ ok: boolean; status: number; error?: string; room?: PublicRoomSummary }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room creator can change room visibility settings."
+    );
+    if (!auth.ok || !auth.room) return auth;
+
+    const prevShowTimers = auth.room.showTimers;
+    const prevShowMembers = auth.room.showMembers;
+    const prevShowOnlineCount = auth.room.showOnlineCount;
+    const prevVersion = auth.room.showMembersVersion || 1;
+
+    let visibilityChanged = false;
+    if (typeof patch.showTimers === "boolean") {
+      auth.room.showTimers = patch.showTimers;
+    }
+    if (typeof patch.showMembers === "boolean") {
+      auth.room.showMembers = patch.showMembers;
+      visibilityChanged = true;
+    }
+    if (typeof patch.showOnlineCount === "boolean") {
+      auth.room.showOnlineCount = patch.showOnlineCount;
+      visibilityChanged = true;
+    }
+
+    if (visibilityChanged) {
+      const nextVersion = prevVersion + 1;
+      auth.room.showMembersVersion = nextVersion;
+      await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
+      try {
+        const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
+        await this.env.CLIPBOARD_ROOM.get(id).setVisibilitySettings({
+          showMembers: auth.room.showMembers !== false,
+          showOnlineCount: auth.room.showOnlineCount !== false,
+          version: nextVersion,
+        });
+      } catch {
+        auth.room.showTimers = prevShowTimers;
+        auth.room.showMembers = prevShowMembers;
+        auth.room.showOnlineCount = prevShowOnlineCount;
+        auth.room.showMembersVersion = prevVersion;
+        await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
+        return {
+          ok: false,
+          status: 502,
+          error: "Could not sync visibility settings to active room. Please try again.",
+        };
+      }
+    } else {
+      await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
+    }
+
+    return { ok: true, status: 200, room: this.toPublicSummary(auth.room, true) };
   }
 
   async setTimersVisibility(
@@ -485,16 +601,7 @@ export class RoomDirectory extends DurableObject<Env> {
     creatorToken: string,
     showTimers: boolean
   ): Promise<{ ok: boolean; status: number; error?: string; room?: PublicRoomSummary }> {
-    const auth = await this.authorizeCreator(
-      roomId,
-      creatorToken,
-      "Only the room creator can change timer visibility."
-    );
-    if (!auth.ok || !auth.room) return auth;
-
-    auth.room.showTimers = Boolean(showTimers);
-    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
-    return { ok: true, status: 200, room: this.toPublicSummary(auth.room) };
+    return this.updateRoomSettings(roomId, creatorToken, { showTimers });
   }
 
   async setMembersVisibility(
@@ -502,23 +609,7 @@ export class RoomDirectory extends DurableObject<Env> {
     creatorToken: string,
     showMembers: boolean
   ): Promise<{ ok: boolean; status: number; error?: string; room?: PublicRoomSummary }> {
-    const auth = await this.authorizeCreator(
-      roomId,
-      creatorToken,
-      "Only the room creator can change member list visibility."
-    );
-    if (!auth.ok || !auth.room) return auth;
-
-    const clean = Boolean(showMembers);
-    auth.room.showMembers = clean;
-    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
-    try {
-      const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
-      await this.env.CLIPBOARD_ROOM.get(id).setMembersVisibility(clean);
-    } catch {
-      // Non-fatal if DO has no active sockets
-    }
-    return { ok: true, status: 200, room: this.toPublicSummary(auth.room) };
+    return this.updateRoomSettings(roomId, creatorToken, { showMembers });
   }
 
   async deleteRoom(
@@ -532,15 +623,9 @@ export class RoomDirectory extends DurableObject<Env> {
     );
     if (!auth.ok) return auth;
 
-    const map = await this.getRoomsMap();
-    delete map[roomId];
     await this.ctx.storage.delete(`${ROOM_KEY_PREFIX}${roomId}`);
-    const roomAttempts = await this.ctx.storage.list({ prefix: `att:${roomId}:` });
-    const attKeys = [...roomAttempts.keys()];
-    for (let i = 0; i < attKeys.length; i += 128) {
-      await this.ctx.storage.delete(attKeys.slice(i, i + 128));
-    }
-    await this.scheduleNextAlarm(map);
+    await this.deleteRoomAttempts(roomId);
+    await this.scheduleNextAlarmFromStorage();
     await this.wipeRoomInstance(roomId, "deleted");
     return { ok: true, status: 200 };
   }
@@ -638,9 +723,14 @@ export class RoomDirectory extends DurableObject<Env> {
     authVerifier: string,
     clientIpHash: string,
     viewerNetworkHash = ""
-  ): Promise<{ ok: boolean; status: number; message?: string; room?: PublicRoomSummary }> {
-    const map = await this.getRoomsMap();
-    const room = map[roomId];
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    message?: string;
+    room?: PublicRoomSummary;
+    showMembersVersion?: number;
+  }> {
+    const room = await this.getSingleRoom(roomId);
     if (!room) {
       return { ok: false, status: 404, message: "Room not found or expired." };
     }
@@ -703,16 +793,17 @@ export class RoomDirectory extends DurableObject<Env> {
       ok: true,
       status: 200,
       room: this.toPublicSummary(room),
+      showMembersVersion: room.showMembersVersion || 1,
     };
   }
 
   async updateActiveCount(roomId: string, activeCount: number): Promise<void> {
-    const map = await this.getRoomsMap();
-    const room = map[roomId];
+    const room = await this.getSingleRoom(roomId);
     if (!room) return;
 
     const now = Date.now();
     const clamped = Math.max(0, activeCount);
+    const transitionedEmpty = (room.emptySince === null) !== (clamped === 0);
     room.activeCount = clamped;
     room.lastActiveAt = now;
     if (clamped > 0) {
@@ -722,16 +813,16 @@ export class RoomDirectory extends DurableObject<Env> {
     }
 
     await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, room);
-    await this.scheduleNextAlarm(map);
+    if (transitionedEmpty) {
+      await this.scheduleNextAlarmFromStorage();
+    }
   }
 
   async touchActivity(roomId: string): Promise<void> {
-    const map = await this.getRoomsMap();
-    const room = map[roomId];
+    const room = await this.getSingleRoom(roomId);
     if (!room) return;
     room.lastActiveAt = Date.now();
     await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, room);
-    await this.scheduleNextAlarm(map);
   }
 
   async alarm(): Promise<void> {

@@ -17,7 +17,19 @@ import {
   getOrCreateEcdhIdentity,
 } from "/crypto.js";
 import { buildZipBlob, estimateZipSize } from "/zip.js";
-import { syncWifzyWorld } from "/worlds.js";
+
+let wifzyWorldsModulePromise = null;
+function loadWifzyWorldsModule() {
+  if (!IS_WIFZY) return Promise.resolve(null);
+  if (!wifzyWorldsModulePromise) {
+    wifzyWorldsModulePromise = import("/worlds.js").catch((err) => {
+      console.error("Could not load world themes:", err);
+      wifzyWorldsModulePromise = null;
+      return null;
+    });
+  }
+  return wifzyWorldsModulePromise;
+}
 
 const COPY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
@@ -205,6 +217,7 @@ const state = {
   activePrivateRoom: null,
   activeRooms: [],
   roomSearchQuery: "",
+  memberSearchQuery: "",
   kickedMembers: [],
   unlockedRooms: new Map(),
   pendingJoinRoom: null,
@@ -214,6 +227,7 @@ const state = {
   createMessageTtlChoice: "15",
   createShowTimers: false,
   createShowMembers: true,
+  createShowOnlineCount: true,
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -394,6 +408,9 @@ const els = {
   // Active Members & Notifications Popovers
   membersModal: document.getElementById("membersModal"),
   closeMembersModalBtn: document.getElementById("closeMembersModalBtn"),
+  memberSearchWrap: document.getElementById("memberSearchWrap"),
+  memberSearchInput: document.getElementById("memberSearchInput"),
+  clearMemberSearchBtn: document.getElementById("clearMemberSearchBtn"),
   membersList: document.getElementById("membersList"),
   kickedMembersSection: document.getElementById("kickedMembersSection"),
   kickedCountBadge: document.getElementById("kickedCountBadge"),
@@ -679,21 +696,30 @@ function spawnWifzyGoldRain() {
 }
 
 function getWifzyThemeCycleList() {
-  return VALID_THEMES.has("gold") ? [...WIFZY_POP_THEMES, "gold"] : [...WIFZY_POP_THEMES];
+  return [...WIFZY_POP_THEMES];
+}
+
+function getWifzyOutsideThemeCycleList() {
+  return [
+    "paper",
+    "matcha",
+    "blueprint",
+    "clay",
+    "plum",
+    "sepia",
+    "mono",
+    ...WIFZY_POP_THEMES,
+  ];
 }
 
 function launchWifzyPopEasterEgg(originEl = null) {
   if (!IS_WIFZY) return;
-  const cycle = getWifzyThemeCycleList();
+  const cycle = getWifzyOutsideThemeCycleList();
   const current = normalizeThemeName(document.documentElement.getAttribute("data-theme") || "paper");
   const curIdx = cycle.indexOf(current);
   const nextTheme = cycle[(curIdx + 1) % cycle.length];
   applyAppearance({ theme: nextTheme });
-  if (nextTheme === "gold") {
-    spawnWifzyGoldRain();
-  } else {
-    spawnWifzyConfetti(originEl, null, 40);
-  }
+  spawnWifzyConfetti(originEl, null, 40);
 }
 
 function unlockWifzySecretTheme() {
@@ -709,12 +735,18 @@ function unlockWifzySecretTheme() {
   spawnWifzyGoldRain();
 }
 
+const WIFZY_WORLD_THEMES = new Set(["gold", "forest", "ocean", "space", "ember"]);
 function syncWifzyActiveWorld() {
+  if (!IS_WIFZY) return;
   const root = document.documentElement;
-  syncWifzyWorld({
-    isWifzy: IS_WIFZY,
-    theme: root.getAttribute("data-theme") || "paper",
-    mode: root.getAttribute("data-mode") || "dark",
+  const theme = root.getAttribute("data-theme") || "paper";
+  if (!WIFZY_WORLD_THEMES.has(theme) && !wifzyWorldsModulePromise) return;
+  loadWifzyWorldsModule().then((mod) => {
+    mod?.syncWifzyWorld({
+      isWifzy: IS_WIFZY,
+      theme: root.getAttribute("data-theme") || "paper",
+      mode: root.getAttribute("data-mode") || "dark",
+    });
   });
 }
 
@@ -734,6 +766,17 @@ function unlockWifzyWorldTheme(name, burstPalette, originEl = null) {
 }
 
 let wifzyDiscoTimer = null;
+let wifzyDiscoVig = null;
+function cancelWifzyDisco() {
+  if (wifzyDiscoTimer) {
+    clearInterval(wifzyDiscoTimer);
+    wifzyDiscoTimer = null;
+  }
+  if (wifzyDiscoVig) {
+    wifzyDiscoVig.remove();
+    wifzyDiscoVig = null;
+  }
+}
 function launchWifzyDisco() {
   if (!IS_WIFZY || wifzyDiscoTimer) return;
   const cycle = getWifzyThemeCycleList();
@@ -752,6 +795,7 @@ function launchWifzyDisco() {
   const vig = document.createElement("div");
   vig.className = "wifzy-disco-vignette";
   document.body.appendChild(vig);
+  wifzyDiscoVig = vig;
 
   let step = 0;
   const tick = () => {
@@ -762,9 +806,7 @@ function launchWifzyDisco() {
     spawnWifzyConfetti(null, null, 24, { x: sideX, y: window.innerHeight * 0.35 });
     step += 1;
     if (step >= 10) {
-      clearInterval(wifzyDiscoTimer);
-      wifzyDiscoTimer = null;
-      vig.remove();
+      cancelWifzyDisco();
     }
   };
   tick();
@@ -999,6 +1041,7 @@ function letWifzyParticleFallOut(el, { durationMs = 1100, dx = 0, easing = "cubi
 }
 
 function clearAllWifzyFx({ keepStuck = false } = {}) {
+  cancelWifzyDisco();
   cancelWifzyBubbleSpawners();
   cancelWifzyRainSpawners();
   cancelWifzyFlowerSpawners();
@@ -1022,55 +1065,67 @@ function clearAllWifzyFx({ keepStuck = false } = {}) {
   const items = Array.from(
     wifzyFxLayer.querySelectorAll(".wifzy-fx-item:not([data-clearing='1']):not([data-queued-clear='1'])")
   );
+  // Pass 1: read layout/computed styles without mutating DOM to avoid layout thrashing
+  const vh = window.innerHeight;
+  const glassPrep = [];
+  const offscreen = [];
   const bubbles = [];
+  const falling = [];
+  const clearing = [];
   items.forEach((el) => {
-    if (el.classList.contains("wifzy-rain-drop")) {
-      // Let already-falling streaks finish falling naturally along their shower angle
-      return;
-    }
+    if (el.classList.contains("wifzy-rain-drop")) return;
     if (keepStuck && (el.classList.contains("wifzy-glass-drop") || el.classList.contains("wifzy-flower-stuck"))) {
-      // /clear stops active effects while leaving stuck droplets & collected flowers on screen
       return;
     }
     const r = el.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > window.innerHeight + 40) {
-      el.remove();
-      return;
-    }
-    if (el.classList.contains("wifzy-float-bubble")) {
+    if (r.bottom < 0 || r.top > vh + 40) {
+      offscreen.push(el);
+    } else if (el.classList.contains("wifzy-float-bubble")) {
       bubbles.push(el);
     } else if (el.classList.contains("wifzy-flower-bit") || el.classList.contains("wifzy-flower-stuck")) {
-      const drift = (Math.random() - 0.5) * 90;
-      const dur = 850 + Math.round(Math.random() * 650);
-      letWifzyParticleFallOut(el, { durationMs: dur, dx: drift });
+      falling.push(el);
     } else if (el.classList.contains("wifzy-glass-drop")) {
-      el.dataset.clearing = "1";
-      const size = Number(el.dataset.size || 12);
-      const speedFactor = size >= 17 ? 0.78 : size >= 12 ? 1.0 : 1.32;
-      const dur = Math.round((850 + Math.random() * 520) * speedFactor);
-      const dist = Math.max(200, Math.round(window.innerHeight - r.top + 110));
-      const dx = Math.round((Math.random() - 0.5) * 14);
-      el.style.animation = "none";
-      el.style.opacity = getComputedStyle(el).opacity;
-      el.style.setProperty("--clear-dx", `${dx}px`);
-      el.style.setProperty("--clear-dist", `${dist}px`);
-      el.style.setProperty("--clear-dur", `${(dur / 1000).toFixed(2)}s`);
-      el.style.transform = "translate(-50%, -50%) translate(0px, 0px) scaleX(1) scaleY(1)";
-      void el.offsetWidth;
-      requestAnimationFrame(() => {
-        el.classList.add("is-glass-sliding");
-      });
-      setTimeout(() => {
-        el.remove();
-        if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
-          wifzyFxLayer.remove();
-          wifzyFxLayer = null;
-        }
-      }, dur + 80);
+      glassPrep.push({ el, top: r.top, opacity: getComputedStyle(el).opacity });
     } else {
-      clearWifzyFxParticle(el);
+      clearing.push(el);
     }
   });
+  // Pass 2: batch DOM writes
+  offscreen.forEach((el) => el.remove());
+  falling.forEach((el) => {
+    const drift = (Math.random() - 0.5) * 90;
+    const dur = 850 + Math.round(Math.random() * 650);
+    letWifzyParticleFallOut(el, { durationMs: dur, dx: drift });
+  });
+  glassPrep.forEach(({ el, top, opacity }) => {
+    el.dataset.clearing = "1";
+    const size = Number(el.dataset.size || 12);
+    const speedFactor = size >= 17 ? 0.78 : size >= 12 ? 1.0 : 1.32;
+    const dur = Math.round((850 + Math.random() * 520) * speedFactor);
+    const dist = Math.max(200, Math.round(vh - top + 110));
+    const dx = Math.round((Math.random() - 0.5) * 14);
+    el.style.animation = "none";
+    el.style.opacity = opacity;
+    el.style.setProperty("--clear-dx", `${dx}px`);
+    el.style.setProperty("--clear-dist", `${dist}px`);
+    el.style.setProperty("--clear-dur", `${(dur / 1000).toFixed(2)}s`);
+    el.style.transform = "translate(-50%, -50%) translate(0px, 0px) scaleX(1) scaleY(1)";
+    setTimeout(() => {
+      el.remove();
+      if (wifzyFxLayer && wifzyFxLayer.children.length === 0) {
+        wifzyFxLayer.remove();
+        wifzyFxLayer = null;
+      }
+    }, dur + 80);
+  });
+  if (glassPrep.length > 0) {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        glassPrep.forEach(({ el }) => el.classList.add("is-glass-sliding"));
+      });
+    });
+  }
+  clearing.forEach((el) => clearWifzyFxParticle(el));
   // Shuffle bubbles and pop them in a playful staggered cascade instead of all at once
   for (let i = bubbles.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1742,7 +1797,16 @@ function getWifzySnowCornerDrop(offsetFromEdge, ledgeWidth, cornerR = 16) {
   return r - Math.sqrt(Math.max(0, r * r - d * d));
 }
 
-function getWifzySnowDockMetrics() {
+let wifzySnowDockMetricsCache = null;
+let wifzySnowDockMetricsAt = 0;
+function invalidateWifzySnowDockMetrics() {
+  wifzySnowDockMetricsAt = 0;
+}
+function getWifzySnowDockMetrics(force = false) {
+  const now = performance.now();
+  if (!force && wifzySnowDockMetricsCache && now - wifzySnowDockMetricsAt < 250) {
+    return wifzySnowDockMetricsCache;
+  }
   const pill = document.querySelector("#composerPill") || document.querySelector(".composer-pill");
   const priv = document.querySelector("#openPrivateChatsBtn") || document.querySelector(".private-chats-btn");
   const vw = window.innerWidth;
@@ -1799,7 +1863,9 @@ function getWifzySnowDockMetrics() {
   const cutouts = [];
   if (pr && pr.width > 10) cutouts.push(pr);
   if (br && br.width > 10 && br.height > 10) cutouts.push(br);
-  return { main, side, floor, ledges, allLedges, cutouts, screenBottom: vh - 4 };
+  wifzySnowDockMetricsCache = { main, side, floor, ledges, allLedges, cutouts, screenBottom: vh - 4 };
+  wifzySnowDockMetricsAt = now;
+  return wifzySnowDockMetricsCache;
 }
 
 function getWifzySnowLedgeAt(x, m, edgePad = 0, includeFloor = true) {
@@ -3564,20 +3630,21 @@ function stepWifzySnow(now) {
   ctx.restore();
 
   if (
-    wifzySnowSpawning ||
-    wifzySnowFlakes.length > 0 ||
-    wifzySnowBalls.length > 0 ||
-    wifzySnowCollapses.length > 0 ||
-    wifzySnowPuffs.length > 0 ||
-    wifzySnowMelting ||
-    wifzySnowActive
+    !document.hidden &&
+    (wifzySnowSpawning ||
+      wifzySnowFlakes.length > 0 ||
+      wifzySnowBalls.length > 0 ||
+      wifzySnowCollapses.length > 0 ||
+      wifzySnowPuffs.length > 0 ||
+      wifzySnowMelting ||
+      wifzySnowDrag)
   ) {
     wifzySnowRaf = requestAnimationFrame(stepWifzySnow);
   }
 }
 
 function ensureWifzySnowLoop() {
-  if (wifzySnowRaf) return;
+  if (wifzySnowRaf || document.hidden) return;
   wifzySnowLastT = performance.now();
   wifzySnowRaf = requestAnimationFrame(stepWifzySnow);
 }
@@ -3594,6 +3661,8 @@ function destroyWifzySnowImmediate() {
   wifzySnowMelting = false;
   wifzySnowMeltAlpha = 1;
   wifzySnowDrag = null;
+  setWifzySnowTouchLock(false);
+  invalidateWifzySnowDockMetrics();
   wifzySnowFlakes = [];
   wifzySnowBalls = [];
   wifzySnowCollapses = [];
@@ -3631,13 +3700,15 @@ function stopWifzySnow({ melt = false } = {}) {
 function launchWifzySnow() {
   if (!IS_WIFZY) return;
   ensureWifzySnowCanvas();
+  if (!wifzySnowActive) {
+    wifzySnowDuneSeed = Math.random() * 6.28;
+  }
   wifzySnowActive = true;
   wifzySnowSpawning = true;
   wifzySnowMelting = false;
   wifzySnowMeltAlpha = 1;
-  if (!wifzySnowActive) {
-    wifzySnowDuneSeed = Math.random() * 6.28;
-  }
+  setWifzySnowTouchLock(true);
+  invalidateWifzySnowDockMetrics();
   clearTimeout(wifzySnowStarterTimer);
   wifzySnowStarterTimer = null;
   // Start completely bare with snowfall descending naturally from the top — zero pre-filled bank or starter ball!
@@ -3645,6 +3716,7 @@ function launchWifzySnow() {
 }
 
 window.addEventListener("resize", () => {
+  invalidateWifzySnowDockMetrics();
   if (wifzySnowActive) resizeWifzySnowCanvas();
 });
 
@@ -3656,7 +3728,7 @@ document.addEventListener("pointerdown", (e) => {
   wifzySnowPointer.x = x;
   wifzySnowPointer.y = y;
   wifzySnowPointer.active = true;
-  const m = getWifzySnowDockMetrics();
+  const m = getWifzySnowDockMetrics(true);
   // 1. Grab an existing snowball or snowman ball (peeking heads stay grabbable; buried bottoms let you scoop above!)
   const hit = findWifzySnowBallAt(x, y, m);
   if (hit) {
@@ -3862,7 +3934,8 @@ document.addEventListener("pointermove", (e) => {
   }
 }, { passive: true });
 
-document.addEventListener("touchmove", (e) => {
+let wifzySnowTouchBound = false;
+function handleWifzySnowTouchMove(e) {
   if (!IS_WIFZY || !wifzySnowActive) return;
   if (e.touches?.[0]) {
     wifzySnowPointer.x = e.touches[0].clientX;
@@ -3870,7 +3943,16 @@ document.addEventListener("touchmove", (e) => {
     wifzySnowPointer.active = true;
   }
   if (wifzySnowDrag && e.cancelable) e.preventDefault();
-}, { passive: false });
+}
+function setWifzySnowTouchLock(active) {
+  if (active && !wifzySnowTouchBound) {
+    wifzySnowTouchBound = true;
+    document.addEventListener("touchmove", handleWifzySnowTouchMove, { passive: false });
+  } else if (!active && wifzySnowTouchBound) {
+    wifzySnowTouchBound = false;
+    document.removeEventListener("touchmove", handleWifzySnowTouchMove);
+  }
+}
 
 document.documentElement.addEventListener("mouseleave", () => {
   wifzySnowPointer.active = false;
@@ -4001,8 +4083,8 @@ function spawnWifzyGravityDust(vpX, vpY, count = 4, power = 1) {
 }
 
 function getWifzyGravityRoomKey() {
-  if (state.dmPeer) return `dm:${state.dmPeer}`;
-  return `${state.mode}:${state.roomCode || "public"}`;
+  if (state.dmPeer) return `dm:${state.dmPeer.viewerId}`;
+  return `${state.mode}:${state.activePrivateRoom?.id || "public"}`;
 }
 
 function computeWifzyGravityMass(w, h) {
@@ -4165,7 +4247,13 @@ function reapplyWifzyGravityAfterRender() {
     }
   });
 
-  // Drop proxies whose message was unsent/deleted/expired
+  // Drop proxies whose message was unsent/deleted/expired, plus orphaned empty-hint proxies
+  wifzyGravityBodiesByEl.forEach((body, el) => {
+    if (!body.msgId && !body.sourceRow?.isConnected) {
+      el.remove();
+      wifzyGravityBodiesByEl.delete(el);
+    }
+  });
   wifzyGravityBodiesById.forEach((body, msgId) => {
     if (!seenIds.has(msgId)) {
       body.el.remove();
@@ -4217,7 +4305,6 @@ function stepWifzyGravityWorld(now) {
       continue;
     }
     if (b.sleeping) {
-      applyWifzyProxyTransform(b);
       continue;
     }
 
@@ -4354,13 +4441,19 @@ function restoreWifzyGravity() {
     return;
   }
 
+  // Pass 1: measure home positions before mutating styles
+  const vh = window.innerHeight;
+  const homes = bodies.map((b) =>
+    b.sourceRow?.isConnected ? b.sourceRow.getBoundingClientRect() : null
+  );
+  // Pass 2: batch DOM writes
   bodies.forEach((b, idx) => {
     const delay = Math.min(0.22, idx * 0.022);
-    const home = b.sourceRow?.isConnected ? b.sourceRow.getBoundingClientRect() : null;
+    const home = homes[idx];
     b.el.classList.remove("is-gravity-dragging", "is-airborne");
     b.el.style.pointerEvents = "none";
     b.el.style.transition = `transform 0.52s cubic-bezier(0.22, 1.24, 0.36, 1) ${delay.toFixed(3)}s, opacity 0.25s ease ${delay.toFixed(3)}s`;
-    if (home && home.width > 0 && home.height > 0 && home.bottom > -120 && home.top < window.innerHeight + 120) {
+    if (home && home.width > 0 && home.height > 0 && home.bottom > -120 && home.top < vh + 120) {
       b.el.style.transform = `translate3d(${home.left.toFixed(1)}px, ${home.top.toFixed(1)}px, 0) rotate(0deg)`;
     } else {
       b.el.style.transform = `translate3d(${b.x.toFixed(1)}px, ${(b.y - 40).toFixed(1)}px, 0) rotate(0deg) scale(0.92)`;
@@ -4671,6 +4764,7 @@ function launchWifzyBounce() {
   }, 1500);
   const amp = 1 + (wifzyBounceCombo - 1) * 0.22;
   const rows = Array.from(targets).reverse();
+  // Pass 1: reset animation classes & custom properties
   rows.forEach((el, idx) => {
     const tilt = (idx % 2 === 0 ? 1 : -1) * (4.5 * amp);
     el.style.setProperty("--btilt", `${tilt.toFixed(1)}deg`);
@@ -4678,7 +4772,11 @@ function launchWifzyBounce() {
     el.style.setProperty("--bdelay", `${Math.min(idx * 0.04, 0.36).toFixed(2)}s`);
     el.style.animation = "";
     el.classList.remove("wifzy-bounce-active");
-    void el.offsetWidth;
+  });
+  // Single forced reflow for the whole batch instead of per-row thrashing
+  if (rows.length > 0) void rows[0].offsetWidth;
+  // Pass 2: activate animation
+  rows.forEach((el) => {
     el.classList.add("wifzy-bounce-active");
     shakeWifzySnowElement(el, 0.55, 1.15);
   });
@@ -5116,24 +5214,25 @@ function positionPopover(panelEl, triggerEl, opts = {}) {
     parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--kb-inset")) || 0;
   const panelW = Math.min(panelEl.offsetWidth || 340, vw - 20);
   const rawLeft = align === "right" ? rect.right - panelW : rect.left;
-  const clampedLeft = Math.max(10, Math.min(rawLeft, vw - panelW - 10));
-  panelEl.style.left = `${Math.round(clampedLeft)}px`;
-  panelEl.style.right = "auto";
+  const nextLeft = `${Math.round(Math.max(10, Math.min(rawLeft, vw - panelW - 10)))}px`;
+  if (panelEl.style.left !== nextLeft) panelEl.style.left = nextLeft;
+  if (panelEl.style.right !== "auto") panelEl.style.right = "auto";
 
   const safeTop = 14;
   if (direction === "up") {
-    const bottomPx =
-      kbInset > 80
-        ? Math.round(kbInset + 10)
-        : Math.max(12, Math.round(vh - rect.top + 10));
-    panelEl.style.top = "auto";
-    panelEl.style.bottom = `${bottomPx}px`;
-    panelEl.style.maxHeight = `${Math.max(180, vh - bottomPx - safeTop)}px`;
+    const bottomPx = Math.max(Math.round(kbInset + 10), Math.round(vh - rect.top + 10));
+    const nextBottom = `${bottomPx}px`;
+    const nextMaxH = `${Math.max(180, vh - bottomPx - safeTop)}px`;
+    if (panelEl.style.top !== "auto") panelEl.style.top = "auto";
+    if (panelEl.style.bottom !== nextBottom) panelEl.style.bottom = nextBottom;
+    if (panelEl.style.maxHeight !== nextMaxH) panelEl.style.maxHeight = nextMaxH;
   } else {
     const topPx = Math.max(10, Math.round(rect.bottom + 8));
-    panelEl.style.bottom = "auto";
-    panelEl.style.top = `${topPx}px`;
-    panelEl.style.maxHeight = `${Math.max(180, vh - topPx - kbInset - 12)}px`;
+    const nextTop = `${topPx}px`;
+    const nextMaxH = `${Math.max(180, vh - topPx - kbInset - 12)}px`;
+    if (panelEl.style.bottom !== "auto") panelEl.style.bottom = "auto";
+    if (panelEl.style.top !== nextTop) panelEl.style.top = nextTop;
+    if (panelEl.style.maxHeight !== nextMaxH) panelEl.style.maxHeight = nextMaxH;
   }
 }
 
@@ -5798,9 +5897,9 @@ async function resolveStoredDm(stored) {
     const existing = state.knownPeers.get(stored.senderId);
     state.knownPeers.set(stored.senderId, {
       viewerId: stored.senderId,
-      name: stored.senderName || existing?.name || "Member",
-      avatar: stored.senderAvatar || existing?.avatar || "preset:fox",
-      pubKeyJwk: stored.senderPubJwk || existing?.pubKeyJwk || null,
+      name: existing?.name || stored.senderName || "Member",
+      avatar: existing?.avatar || stored.senderAvatar || "preset:fox",
+      pubKeyJwk: existing?.pubKeyJwk || stored.senderPubJwk || null,
     });
   } else if (isMine && stored.recipientId && stored.recipientPubJwk) {
     const existing = state.knownPeers.get(stored.recipientId);
@@ -5808,7 +5907,7 @@ async function resolveStoredDm(stored) {
       viewerId: stored.recipientId,
       name: existing?.name || `Device ${stored.recipientId.slice(0, 4).toUpperCase()}`,
       avatar: existing?.avatar || "preset:fox",
-      pubKeyJwk: stored.recipientPubJwk || existing?.pubKeyJwk || null,
+      pubKeyJwk: existing?.pubKeyJwk || stored.recipientPubJwk || null,
     });
   }
 
@@ -5897,14 +5996,23 @@ function hideMentionMenu() {
   els.mentionMenu.classList.add("hidden");
 }
 
+function getEffectiveKeyboardInset() {
+  const cssInset =
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--kb-inset")) || 0;
+  const vv = window.visualViewport;
+  const vvInset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  return Math.max(cssInset, vvInset);
+}
+
 function positionMentionMenu() {
   if (els.mentionMenu.classList.contains("hidden")) return;
   const pillRect = els.composerPill.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const kbInset = getEffectiveKeyboardInset();
   const panelW = Math.min(els.mentionMenu.offsetWidth || 290, vw - 20);
   const clampedLeft = Math.max(10, Math.min(pillRect.left, vw - panelW - 10));
-  const bottomPx = Math.max(12, Math.round(vh - pillRect.top + 8));
+  const bottomPx = Math.max(Math.round(kbInset + 10), Math.round(vh - pillRect.top + 8));
   els.mentionMenu.style.left = `${Math.round(clampedLeft)}px`;
   els.mentionMenu.style.top = "auto";
   els.mentionMenu.style.bottom = `${bottomPx}px`;
@@ -6109,6 +6217,7 @@ function resolveMentionRefLive(ref, fallbackName) {
 
 function tokenizeFormattedMentions(text, mentions = [], isDm = false) {
   if (!text) return [{ type: "text", text: "" }];
+  if (!text.includes("@")) return [{ type: "text", text }];
   const candidates = new Map();
   for (const ref of mentions || []) {
     if (ref?.name) candidates.set(ref.name.toLowerCase(), ref);
@@ -6334,8 +6443,34 @@ async function fetchKickedMembers(roomIdOverride = null) {
   }
 }
 
+function canViewMembersList() {
+  if (state.mode !== "private") return true;
+  if (isCurrentRoomCreator()) return true;
+  return (
+    state.activePrivateRoom?.showMembers !== false &&
+    state.activePrivateRoom?.showOnlineCount !== false
+  );
+}
+
+function setMemberSearchQuery(nextQuery) {
+  state.memberSearchQuery = nextQuery;
+  if (els.memberSearchInput && els.memberSearchInput.value !== nextQuery) {
+    els.memberSearchInput.value = nextQuery;
+  }
+  if (els.clearMemberSearchBtn) {
+    els.clearMemberSearchBtn.classList.toggle("hidden", !nextQuery.trim());
+  }
+}
+
 function renderMembersModal() {
   els.membersList.innerHTML = "";
+  const listAllowed = canViewMembersList();
+  if (!listAllowed && state.memberSearchQuery) {
+    setMemberSearchQuery("");
+  }
+  if (els.memberSearchWrap) {
+    els.memberSearchWrap.classList.toggle("hidden", !listAllowed);
+  }
   const sorted = [...state.members].sort((a, b) => {
     if (a.viewerId === state.clientId) return -1;
     if (b.viewerId === state.clientId) return 1;
@@ -6351,7 +6486,21 @@ function renderMembersModal() {
     return;
   }
 
-  for (const member of sorted) {
+  const query = listAllowed ? state.memberSearchQuery.trim().toLowerCase() : "";
+  const visible = query
+    ? sorted.filter((member) => (member.name || "").toLowerCase().includes(query))
+    : sorted;
+
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-list-note";
+    empty.textContent = `No members matching "${state.memberSearchQuery.trim()}"`;
+    els.membersList.appendChild(empty);
+    renderKickedMembersSection();
+    return;
+  }
+
+  for (const member of visible) {
     const isSelf = member.viewerId === state.clientId;
     const row = document.createElement("div");
     row.className = "member-row";
@@ -6408,27 +6557,27 @@ function renderMembersModal() {
     els.membersList.appendChild(row);
   }
 
-  if (sorted.length === 1) {
+  if (sorted.length === 1 && !query) {
     const note = document.createElement("div");
     note.className = "empty-list-note";
     note.textContent = "No one else online";
     els.membersList.appendChild(note);
   }
 
-  if (
-    state.mode === "private" &&
-    state.activePrivateRoom?.showMembers === false &&
-    !isCurrentRoomCreator()
-  ) {
+  if (!listAllowed) {
     const note = document.createElement("div");
     note.className = "empty-list-note";
-    note.textContent = "Online member list is hidden by the room admin.";
+    note.textContent =
+      state.activePrivateRoom?.showOnlineCount === false
+        ? "Online count and member list are hidden by the room admin."
+        : "Online member list is hidden by the room admin.";
     els.membersList.appendChild(note);
   }
   renderKickedMembersSection();
 }
 
 function openMembersModal() {
+  setMemberSearchQuery("");
   renderMembersModal();
   openAnchoredPopover(els.membersModal, els.roomStatusPill, {
     direction: "down",
@@ -6965,7 +7114,18 @@ function updateRoomHeader() {
     els.deleteActiveRoomBtn.classList.toggle("hidden", !isCreator);
     els.messageInput.placeholder = `Message ${state.activePrivateRoom.name}`;
   }
-  els.onlineCountLabel.textContent = `${state.devices} online`;
+  if (
+    state.mode === "private" &&
+    state.activePrivateRoom?.showOnlineCount === false &&
+    !isCurrentRoomCreator() &&
+    !state.dmPeer
+  ) {
+    els.onlineCountLabel.textContent = "Private";
+  } else if (state.devices === null || state.devices === undefined) {
+    els.onlineCountLabel.textContent = "Private";
+  } else {
+    els.onlineCountLabel.textContent = `${state.devices} online`;
+  }
 }
 
 function disconnectSocket() {
@@ -7040,9 +7200,17 @@ function connectSocket() {
     }
 
     if (msg.type === "init") {
-      state.devices = msg.devices || 1;
-      if (state.mode === "private" && state.activePrivateRoom && typeof msg.showMembers === "boolean") {
-        state.activePrivateRoom.showMembers = msg.showMembers;
+      state.devices = typeof msg.devices === "number" ? msg.devices : null;
+      if (state.mode === "private" && state.activePrivateRoom) {
+        const unlocked = state.unlockedRooms.get(state.activePrivateRoom.id);
+        if (typeof msg.showMembers === "boolean") {
+          state.activePrivateRoom.showMembers = msg.showMembers;
+          if (unlocked) unlocked.showMembers = msg.showMembers;
+        }
+        if (typeof msg.showOnlineCount === "boolean") {
+          state.activePrivateRoom.showOnlineCount = msg.showOnlineCount;
+          if (unlocked) unlocked.showOnlineCount = msg.showOnlineCount;
+        }
       }
       rememberMembers(msg.members || []);
       updateRoomHeader();
@@ -7064,9 +7232,17 @@ function connectSocket() {
       renderFeed();
       scrollToBottom();
     } else if (msg.type === "presence") {
-      state.devices = msg.devices || 1;
-      if (state.mode === "private" && state.activePrivateRoom && typeof msg.showMembers === "boolean") {
-        state.activePrivateRoom.showMembers = msg.showMembers;
+      state.devices = typeof msg.devices === "number" ? msg.devices : null;
+      if (state.mode === "private" && state.activePrivateRoom) {
+        const unlocked = state.unlockedRooms.get(state.activePrivateRoom.id);
+        if (typeof msg.showMembers === "boolean") {
+          state.activePrivateRoom.showMembers = msg.showMembers;
+          if (unlocked) unlocked.showMembers = msg.showMembers;
+        }
+        if (typeof msg.showOnlineCount === "boolean") {
+          state.activePrivateRoom.showOnlineCount = msg.showOnlineCount;
+          if (unlocked) unlocked.showOnlineCount = msg.showOnlineCount;
+        }
       }
       rememberMembers(msg.members || []);
       syncLoadedMessagesWithPeers();
@@ -7534,6 +7710,13 @@ function triggerUnsend(msgId, isDm = false) {
 }
 
 function closeMsgActionMenu() {
+  if (
+    !state.openMenuMsgId &&
+    !state.openMenuTriggerEl &&
+    (!els.msgActionMenu || els.msgActionMenu.classList.contains("hidden"))
+  ) {
+    return;
+  }
   if (state.openMenuTriggerEl) {
     state.openMenuTriggerEl.classList.remove("popover-active");
     state.openMenuTriggerEl.setAttribute("aria-expanded", "false");
@@ -7596,9 +7779,10 @@ function openMsgActionMenu(msg, triggerBtn, isDm = false) {
   const menuRect = menu.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const kbInset = getEffectiveKeyboardInset();
 
   let top = rect.bottom + 6;
-  if (top + menuRect.height > vh - 72) {
+  if (top + menuRect.height > vh - kbInset - 72) {
     top = Math.max(10, rect.top - menuRect.height - 6);
   }
   const left = Math.min(vw - menuRect.width - 10, Math.max(10, rect.right - menuRect.width));
@@ -7653,7 +7837,16 @@ async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
     return null;
   }
 
-  const isPrivate = state.mode === "private" && state.activePrivateRoom;
+  const isPrivate = state.mode === "private" && Boolean(state.activePrivateRoom);
+  const roomSnap = isPrivate
+    ? {
+        id: state.activePrivateRoom.id,
+        authVerifier: state.activePrivateRoom.authVerifier,
+        aesKey: state.activePrivateRoom.aesKey,
+      }
+    : null;
+  const viewerIdSnap = state.clientId;
+  const viewerTokenSnap = state.viewerToken;
   const origText = buttonEl.textContent;
   buttonEl.disabled = true;
 
@@ -7663,10 +7856,12 @@ async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
       buttonEl.textContent = `${Math.round(((i + 1) / safeMeta.totalChunks) * 100)}%`;
       const headers = {
         "X-Mode": isPrivate ? "private" : "public",
+        "X-Viewer-Id": viewerIdSnap,
+        "X-Viewer-Token": viewerTokenSnap,
       };
-      if (isPrivate) {
-        headers["X-Room-Id"] = state.activePrivateRoom.id;
-        headers["X-Room-Auth"] = state.activePrivateRoom.authVerifier;
+      if (isPrivate && roomSnap) {
+        headers["X-Room-Id"] = roomSnap.id;
+        headers["X-Room-Auth"] = roomSnap.authVerifier;
       }
       if (dmContext?.dmPair) {
         headers["X-DM-Pair"] = dmContext.dmPair;
@@ -7681,8 +7876,8 @@ async function fetchFileBlob(fileMeta, buttonEl, dmContext = null) {
       if (dmContext?.peerPubJwk) {
         const dmKey = await getDmKeyForPeer(dmContext.peerId, dmContext.peerPubJwk);
         buf = await decryptBinaryChunk(dmKey, buf);
-      } else if (isPrivate) {
-        buf = await decryptBinaryChunk(state.activePrivateRoom.aesKey, buf);
+      } else if (isPrivate && roomSnap) {
+        buf = await decryptBinaryChunk(roomSnap.aesKey, buf);
       }
       chunks.push(buf);
     }
@@ -7705,7 +7900,7 @@ async function downloadChunkedFile(fileMeta, buttonEl, dmContext = null) {
   link.href = url;
   link.download = fileMeta.fileName || "download";
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  setTimeout(() => URL.revokeObjectURL(url), 45_000);
   return true;
 }
 
@@ -7831,7 +8026,9 @@ function openLightboxMedia({ kind, src, fileName = "", isBlobUrl = false }) {
   };
 
   els.lightboxVideo.pause();
+  els.lightboxVideo.onerror = null;
   els.lightboxVideo.removeAttribute("src");
+  els.lightboxVideo.load();
   els.lightboxImg.removeAttribute("src");
 
   if (kind === "video") {
@@ -7865,7 +8062,9 @@ function closeLightbox() {
   resetLightboxZoom();
   els.lightboxZoomBar?.classList.add("hidden");
   els.lightboxVideo.pause();
+  els.lightboxVideo.onerror = null;
   els.lightboxVideo.removeAttribute("src");
+  els.lightboxVideo.load();
   els.lightboxImg.removeAttribute("src");
   els.imageLightbox.classList.add("hidden");
   activeLightboxMedia = null;
@@ -8146,6 +8345,7 @@ function renderFeed() {
     return;
   }
 
+  const pendingLongTexts = [];
   for (const m of feedItems) {
     const row = document.createElement("div");
     const isSelected = Boolean(state.isSelectMode && m.id && state.selectedMsgIds.has(m.id));
@@ -8442,13 +8642,17 @@ function renderFeed() {
       row.appendChild(avatar);
       row.appendChild(wrap);
       els.chatFeed.appendChild(row);
-      attachLongTextToggle(m, bubble, textEl, meta);
+      pendingLongTexts.push([m, bubble, textEl, meta]);
       continue;
     }
 
     row.appendChild(avatar);
     row.appendChild(wrap);
     els.chatFeed.appendChild(row);
+  }
+  for (let i = 0; i < pendingLongTexts.length; i += 1) {
+    const [m, bubble, textEl, meta] = pendingLongTexts[i];
+    attachLongTextToggle(m, bubble, textEl, meta);
   }
   reapplyWifzyGravityAfterRender();
   requestAnimationFrame(updateScrollBottomBtn);
@@ -8458,12 +8662,12 @@ async function dispatchMessage(item, skipSecretCheck = false, dmPeerOverride = s
   if (!state.profile) {
     state.pendingSend = item;
     openProfileModal();
-    return;
+    return false;
   }
 
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
     showToast("Connecting… try again in a second.");
-    return;
+    return false;
   }
 
   const replyTo = normalizeReplyRef(item.replyTo || state.replyTo);
@@ -8474,7 +8678,7 @@ async function dispatchMessage(item, skipSecretCheck = false, dmPeerOverride = s
       state.pendingSensitivePublic = { ...item, replyTo };
       els.secretWarningText.textContent = `Detected "${secretType}". Public Wi-Fi chat is visible to anyone on this network—move to a Private Room instead?`;
       els.secretWarningModal.classList.remove("hidden");
-      return;
+      return false;
     }
   }
 
@@ -8555,6 +8759,7 @@ async function dispatchMessage(item, skipSecretCheck = false, dmPeerOverride = s
     state.draftMentions.clear();
     hideMentionMenu();
   }
+  return true;
 }
 
 function handleSendText() {
@@ -8668,11 +8873,38 @@ async function sendFileOrImage(file, skipEditor = false) {
             reader.readAsDataURL(file);
           });
       if (imageData && imageData.length <= 640_000) {
-        await dispatchMessage({ kind: "image", imageData, replyTo: pendingReply }, false, targetDmPeer);
-        return true;
+        return await dispatchMessage(
+          { kind: "image", imageData, replyTo: pendingReply },
+          false,
+          targetDmPeer
+        );
       }
     } catch {
       // Fall through to chunked file upload
+    }
+  } else if (
+    skipEditor &&
+    selectedQuality !== "original" &&
+    /^image\/(png|jpeg|jpg|webp)$/i.test(file.type) &&
+    file.size > 450_000
+  ) {
+    try {
+      const preset =
+        selectedQuality === "low"
+          ? { maxDim: 960, quality: 0.56 }
+          : { maxDim: 1600, quality: 0.8 };
+      const dataUrl = await compressImageFile(file, preset);
+      if (dataUrl) {
+        const res = await fetch(dataUrl);
+        const compressedBlob = await res.blob();
+        if (compressedBlob.size > 0 && compressedBlob.size < file.size) {
+          const ext = compressedBlob.type === "image/webp" ? "webp" : "jpg";
+          const baseName = file.name.replace(/\.[^.]+$/, "");
+          file = new File([compressedBlob], `${baseName}.${ext}`, { type: compressedBlob.type });
+        }
+      }
+    } catch {
+      // Keep original file if compression fails
     }
   }
 
@@ -8681,14 +8913,22 @@ async function sendFileOrImage(file, skipEditor = false) {
     return false;
   }
 
-  state.isUploading = true;
-  const isPrivate = state.mode === "private" && state.activePrivateRoom;
+  const isPrivate = state.mode === "private" && Boolean(state.activePrivateRoom);
+  const roomSnap = isPrivate
+    ? {
+        id: state.activePrivateRoom.id,
+        authVerifier: state.activePrivateRoom.authVerifier,
+        aesKey: state.activePrivateRoom.aesKey,
+      }
+    : null;
+  const viewerIdSnap = state.clientId;
+  const viewerTokenSnap = state.viewerToken;
+  const senderTokenSnap = state.senderToken;
   const dmPair = targetDmPeer
     ? [state.clientId, targetDmPeer.viewerId].sort().join(":")
     : undefined;
-  const dmKey = targetDmPeer
-    ? await getDmKeyForPeer(targetDmPeer.viewerId, targetDmPeer.pubKeyJwk)
-    : null;
+
+  state.isUploading = true;
   const totalChunks = Math.ceil(file.size / CHUNK_BYTES);
   const ctrl = {
     fileName: file.name,
@@ -8703,18 +8943,27 @@ async function sendFileOrImage(file, skipEditor = false) {
   els.uploadPauseBtn.textContent = "Pause";
 
   try {
+    const dmKey = targetDmPeer
+      ? await getDmKeyForPeer(targetDmPeer.viewerId, targetDmPeer.pubKeyJwk)
+      : null;
     setUploadProgress(true, `Preparing ${file.name}…`, 0);
     ctrl.abortController = new AbortController();
     const initRes = await fetch("/api/files/init", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Viewer-Id": viewerIdSnap,
+        "X-Viewer-Token": viewerTokenSnap,
+      },
       signal: ctrl.abortController.signal,
       body: JSON.stringify({
         mode: isPrivate ? "private" : "public",
-        roomId: isPrivate ? state.activePrivateRoom.id : undefined,
-        auth: isPrivate ? state.activePrivateRoom.authVerifier : undefined,
+        roomId: isPrivate && roomSnap ? roomSnap.id : undefined,
+        auth: isPrivate && roomSnap ? roomSnap.authVerifier : undefined,
         dmPair,
-        senderToken: state.senderToken,
+        senderToken: senderTokenSnap,
+        viewerId: viewerIdSnap,
+        viewerToken: viewerTokenSnap,
         totalChunks,
         totalBytes: file.size,
       }),
@@ -8745,8 +8994,8 @@ async function sendFileOrImage(file, skipEditor = false) {
       if (dmKey) {
         const encryptedChunk = await encryptBinaryChunk(dmKey, chunkBuf);
         chunkBuf = encryptedChunk.buffer;
-      } else if (isPrivate) {
-        const encryptedChunk = await encryptBinaryChunk(state.activePrivateRoom.aesKey, chunkBuf);
+      } else if (isPrivate && roomSnap) {
+        const encryptedChunk = await encryptBinaryChunk(roomSnap.aesKey, chunkBuf);
         chunkBuf = encryptedChunk.buffer;
       }
 
@@ -8758,11 +9007,13 @@ async function sendFileOrImage(file, skipEditor = false) {
       const headers = {
         "Content-Type": "application/octet-stream",
         "X-Mode": isPrivate ? "private" : "public",
-        "X-Sender-Token": state.senderToken,
+        "X-Sender-Token": senderTokenSnap,
+        "X-Viewer-Id": viewerIdSnap,
+        "X-Viewer-Token": viewerTokenSnap,
       };
-      if (isPrivate) {
-        headers["X-Room-Id"] = state.activePrivateRoom.id;
-        headers["X-Room-Auth"] = state.activePrivateRoom.authVerifier;
+      if (isPrivate && roomSnap) {
+        headers["X-Room-Id"] = roomSnap.id;
+        headers["X-Room-Auth"] = roomSnap.authVerifier;
       }
       if (dmPair) {
         headers["X-DM-Pair"] = dmPair;
@@ -8801,7 +9052,7 @@ async function sendFileOrImage(file, skipEditor = false) {
       throw new Error("UPLOAD_CANCELLED");
     }
 
-    await dispatchMessage(
+    const dispatched = await dispatchMessage(
       {
         kind: "file",
         fileMeta: {
@@ -8816,17 +9067,19 @@ async function sendFileOrImage(file, skipEditor = false) {
       false,
       targetDmPeer
     );
-    return true;
+    return Boolean(dispatched);
   } catch (err) {
     if (ctrl.cancelled || (err instanceof Error && err.message === "UPLOAD_CANCELLED")) {
       if (ctrl.fileId) {
         const cleanHeaders = {
           "X-Mode": isPrivate ? "private" : "public",
-          "X-Sender-Token": state.senderToken,
+          "X-Sender-Token": senderTokenSnap,
+          "X-Viewer-Id": viewerIdSnap,
+          "X-Viewer-Token": viewerTokenSnap,
         };
-        if (isPrivate && state.activePrivateRoom) {
-          cleanHeaders["X-Room-Id"] = state.activePrivateRoom.id;
-          cleanHeaders["X-Room-Auth"] = state.activePrivateRoom.authVerifier;
+        if (isPrivate && roomSnap) {
+          cleanHeaders["X-Room-Id"] = roomSnap.id;
+          cleanHeaders["X-Room-Auth"] = roomSnap.authVerifier;
         }
         if (dmPair) {
           cleanHeaders["X-DM-Pair"] = dmPair;
@@ -8902,7 +9155,7 @@ function promptZipFileName({ defaultBase, fileCount, estimatedBytes }) {
   });
 }
 
-async function readDirectoryEntriesRecursive(dirEntry, prefix = "") {
+async function readDirectoryEntriesRecursive(dirEntry, prefix = "", budget = { bytes: 0 }) {
   const collected = [];
   const reader = dirEntry.createReader();
   while (true) {
@@ -8915,9 +9168,13 @@ async function readDirectoryEntriesRecursive(dirEntry, prefix = "") {
         const file = await new Promise((resolve, reject) => {
           child.file(resolve, reject);
         });
+        budget.bytes += file.size;
+        if (budget.bytes > MAX_FILE_BYTES) {
+          throw new Error("Folder exceeds the 200 MB limit.");
+        }
         collected.push({ file, path: `${prefix}${child.name}` });
       } else if (child.isDirectory) {
-        const nested = await readDirectoryEntriesRecursive(child, `${prefix}${child.name}/`);
+        const nested = await readDirectoryEntriesRecursive(child, `${prefix}${child.name}/`, budget);
         collected.push(...nested);
       }
     }
@@ -9056,7 +9313,8 @@ function setRoomSearchQuery(nextQuery) {
 async function fetchActiveRooms() {
   els.activeRoomsGrid.innerHTML = `<div class="rooms-empty">Loading active rooms…</div>`;
   try {
-    const res = await fetch("/api/rooms");
+    const headers = state.creatorToken ? { "X-Creator-Token": state.creatorToken } : {};
+    const res = await fetch("/api/rooms", { headers });
     const data = await res.json();
     state.activeRooms = Array.isArray(data.rooms) ? data.rooms : [];
     renderActiveRooms(state.activeRooms);
@@ -9110,10 +9368,12 @@ function renderActiveRooms(rooms = state.activeRooms) {
 
     const count = document.createElement("div");
     count.className = "room-card-count";
-    count.textContent = `${room.activeCount} online`;
-
     const isUnlocked = state.unlockedRooms.has(room.id);
     const isCreator = state.createdRooms.has(room.id);
+    count.textContent =
+      typeof room.activeCount === "number"
+        ? `${room.activeCount} online`
+        : "Online count hidden";
     const canViewTimers = isCreator || Boolean(room.showTimers);
     let timersWrap = null;
     if (canViewTimers) {
@@ -9144,20 +9404,25 @@ function renderActiveRooms(rooms = state.activeRooms) {
 
     let membersToggleWrap = null;
     if (isCreator) {
-      const showMem = room.showMembers !== false;
+      const visMode = getRoomMembersVisibilityMode(room);
       membersToggleWrap = document.createElement("div");
       membersToggleWrap.className = "room-card-timers-wrap";
       const memLabel = document.createElement("div");
       memLabel.className = "room-card-timers";
-      memLabel.textContent = "Members list";
+      memLabel.textContent = "Members";
       const memToggleBtn = document.createElement("button");
       memToggleBtn.type = "button";
-      memToggleBtn.className = `room-timers-toggle-btn${showMem ? " is-public" : ""}`;
-      memToggleBtn.textContent = showMem ? "Shown to all" : "Admin only";
-      memToggleBtn.title = "Toggle whether other members can see the online member list";
+      memToggleBtn.className = `room-timers-toggle-btn${visMode === "all" ? " is-public" : ""}`;
+      memToggleBtn.textContent =
+        visMode === "all"
+          ? "Shown to all"
+          : visMode === "count"
+          ? "Count only"
+          : "Admin only";
+      memToggleBtn.title = "Cycle online visibility: Everyone → Count only → Admin only";
       memToggleBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        await toggleRoomMembersVisibility(room, memToggleBtn);
+        await cycleRoomMembersVisibility(room, memToggleBtn);
       });
       membersToggleWrap.appendChild(memLabel);
       membersToggleWrap.appendChild(memToggleBtn);
@@ -9227,7 +9492,7 @@ async function toggleRoomTimersVisibility(room, btnEl) {
     if (state.activePrivateRoom?.id === room.id) {
       state.activePrivateRoom.showTimers = updatedShow;
     }
-    renderRoomsList(state.activeRooms);
+    renderActiveRooms(state.activeRooms);
     showToast(updatedShow ? "Timers shown to everyone" : "Timers visible to admin only");
   } catch {
     showToast("Network error while updating timer visibility.");
@@ -9236,8 +9501,22 @@ async function toggleRoomTimersVisibility(room, btnEl) {
   }
 }
 
-async function toggleRoomMembersVisibility(room, btnEl) {
-  const nextVal = room.showMembers === false;
+function getRoomMembersVisibilityMode(room) {
+  if (room?.showOnlineCount === false) return "admin";
+  if (room?.showMembers === false) return "count";
+  return "all";
+}
+
+function getMembersVisibilityFlags(mode) {
+  if (mode === "admin") return { showMembers: false, showOnlineCount: false };
+  if (mode === "count") return { showMembers: false, showOnlineCount: true };
+  return { showMembers: true, showOnlineCount: true };
+}
+
+async function cycleRoomMembersVisibility(room, btnEl) {
+  const curMode = getRoomMembersVisibilityMode(room);
+  const nextMode = curMode === "all" ? "count" : curMode === "count" ? "admin" : "all";
+  const nextFlags = getMembersVisibilityFlags(nextMode);
   if (btnEl) btnEl.disabled = true;
   try {
     const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
@@ -9246,24 +9525,38 @@ async function toggleRoomMembersVisibility(room, btnEl) {
         "Content-Type": "application/json",
         "X-Creator-Token": state.creatorToken,
       },
-      body: JSON.stringify({ showMembers: nextVal }),
+      body: JSON.stringify(nextFlags),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showToast(data.error || "Could not update member list visibility.");
+      showToast(data.error || "Could not update member visibility.");
       return;
     }
-    const updatedShow = data.room?.showMembers !== false;
-    room.showMembers = updatedShow;
+    const updatedShowMembers = data.room?.showMembers !== false;
+    const updatedShowOnlineCount = data.room?.showOnlineCount !== false;
+    room.showMembers = updatedShowMembers;
+    room.showOnlineCount = updatedShowOnlineCount;
     const unlocked = state.unlockedRooms.get(room.id);
-    if (unlocked) unlocked.showMembers = updatedShow;
-    if (state.activePrivateRoom?.id === room.id) {
-      state.activePrivateRoom.showMembers = updatedShow;
+    if (unlocked) {
+      unlocked.showMembers = updatedShowMembers;
+      unlocked.showOnlineCount = updatedShowOnlineCount;
     }
-    renderRoomsList(state.activeRooms);
-    showToast(updatedShow ? "Member list shown to everyone" : "Member list visible to admin only");
+    if (state.activePrivateRoom?.id === room.id) {
+      state.activePrivateRoom.showMembers = updatedShowMembers;
+      state.activePrivateRoom.showOnlineCount = updatedShowOnlineCount;
+      updateRoomHeader();
+    }
+    renderActiveRooms(state.activeRooms);
+    const updatedMode = getRoomMembersVisibilityMode(room);
+    showToast(
+      updatedMode === "all"
+        ? "Online members & count shown to everyone"
+        : updatedMode === "count"
+        ? "Online count only shown to members"
+        : "Online members & count visible to admin only"
+    );
   } catch {
-    showToast("Network error while updating member list visibility.");
+    showToast("Network error while updating member visibility.");
   } finally {
     if (btnEl) btnEl.disabled = false;
   }
@@ -9737,14 +10030,17 @@ function setCreateShowTimers(show) {
   els.createRoomError.classList.add("hidden");
 }
 
-function setCreateShowMembers(show) {
-  const clean = Boolean(show);
-  state.createShowMembers = clean;
+function setCreateMembersVisibility(mode) {
+  const clean = mode === "admin" || mode === "count" ? mode : "all";
+  const flags = getMembersVisibilityFlags(clean);
+  state.createShowMembers = flags.showMembers;
+  state.createShowOnlineCount = flags.showOnlineCount;
   if (els.showMembersLabel) {
-    els.showMembersLabel.textContent = clean ? "Everyone" : "Admin only";
+    els.showMembersLabel.textContent =
+      clean === "all" ? "Everyone" : clean === "count" ? "Count only" : "Admin only";
   }
-  els.showMembersMenu?.querySelectorAll("[data-show-members]").forEach((btn) => {
-    const active = (btn.dataset.showMembers === "true") === clean;
+  els.showMembersMenu?.querySelectorAll("[data-members-visibility]").forEach((btn) => {
+    const active = btn.dataset.membersVisibility === clean;
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-selected", String(active));
   });
@@ -9791,11 +10087,13 @@ function openCreateRoomModal() {
   setCreateTtlChoice("idle", "15");
   setCreateTtlChoice("message", "15");
   setCreateShowTimers(false);
-  setCreateShowMembers(true);
+  setCreateMembersVisibility("all");
   setAdvancedOptionsOpen(false);
   setCreateKeyMode("pin4");
   setRoomsView("create");
-  setTimeout(() => els.newRoomNameInput.focus(), 40);
+  if (!window.matchMedia?.("(pointer: coarse)")?.matches) {
+    setTimeout(() => els.newRoomNameInput.focus(), 40);
+  }
 }
 
 function closeCreateRoomModal() {
@@ -9860,6 +10158,7 @@ async function handleCreateRoom() {
         messageTtlMs: messageTtlMinutes * 60 * 1000,
         showTimers: state.createShowTimers,
         showMembers: state.createShowMembers,
+        showOnlineCount: state.createShowOnlineCount,
       }),
     });
     const data = await res.json();
@@ -10060,6 +10359,9 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (els.mediaEditorModal && !els.mediaEditorModal.classList.contains("hidden")) {
+      return;
+    }
     if (els.aiSearchModal && !els.aiSearchModal.classList.contains("hidden")) {
       closeAiSearchModal();
       return;
@@ -10543,17 +10845,26 @@ els.chatFeed.addEventListener("drop", async (e) => {
     showToast("Could not read dropped files or folder.");
   }
 });
+let scrollBtnRaf = 0;
+function scheduleScrollBottomBtnUpdate() {
+  if (scrollBtnRaf) return;
+  scrollBtnRaf = requestAnimationFrame(() => {
+    scrollBtnRaf = 0;
+    updateScrollBottomBtn();
+  });
+}
 els.chatFeed.addEventListener(
   "scroll",
   () => {
     closeMsgActionMenu();
+    invalidateWifzySnowDockMetrics();
     const nearBottom = isFeedNearBottom(90);
     if (nearBottom) {
       state.keepPinnedToBottom = true;
-      updateScrollBottomBtn();
+      scheduleScrollBottomBtnUpdate();
     } else if (Date.now() > state.autoScrollUntil) {
       state.keepPinnedToBottom = false;
-      updateScrollBottomBtn();
+      scheduleScrollBottomBtnUpdate();
     }
   },
   { passive: true }
@@ -10562,10 +10873,12 @@ els.scrollBottomBtn.addEventListener("click", () => {
   scrollToBottom(true);
 });
 window.visualViewport?.addEventListener("resize", () => {
+  repositionActivePopover();
+  positionMentionMenu();
   if (state.keepPinnedToBottom) {
     scrollToBottom(false);
   } else {
-    updateScrollBottomBtn();
+    scheduleScrollBottomBtnUpdate();
   }
 });
 window.addEventListener("storage", (e) => {
@@ -10620,6 +10933,24 @@ els.clearRoomSearchBtn?.addEventListener("click", (e) => {
   setRoomSearchQuery("");
   renderActiveRooms(state.activeRooms);
   els.roomSearchInput?.focus();
+});
+els.memberSearchInput?.addEventListener("input", () => {
+  setMemberSearchQuery(els.memberSearchInput.value);
+  renderMembersModal();
+});
+els.memberSearchInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.memberSearchQuery) {
+    e.stopPropagation();
+    e.preventDefault();
+    setMemberSearchQuery("");
+    renderMembersModal();
+  }
+});
+els.clearMemberSearchBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setMemberSearchQuery("");
+  renderMembersModal();
+  els.memberSearchInput?.focus();
 });
 
 // Enter Key Sub-View
@@ -10693,9 +11024,9 @@ els.showMembersDropdownBtn?.addEventListener("click", (e) => {
   e.stopPropagation();
   toggleCreateDropdown(els.showMembersMenu, els.showMembersDropdownBtn);
 });
-els.showMembersMenu?.querySelectorAll("[data-show-members]").forEach((btn) => {
+els.showMembersMenu?.querySelectorAll("[data-members-visibility]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    setCreateShowMembers(btn.dataset.showMembers === "true");
+    setCreateMembersVisibility(btn.dataset.membersVisibility);
     closeCreateDropdowns();
     els.showMembersDropdownBtn?.focus();
   });
@@ -10934,9 +11265,26 @@ setInterval(() => {
     state.messages = activeMsgs;
     state.dms = activeDms;
     updateBellBadge();
-    renderFeed();
+    renderFeedPreservingScroll(isFeedNearBottom(90), false);
   }
 }, 20_000);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (wifzySnowRaf) {
+      cancelAnimationFrame(wifzySnowRaf);
+      wifzySnowRaf = 0;
+    }
+    if (wifzyGravityRaf) {
+      cancelAnimationFrame(wifzyGravityRaf);
+      wifzyGravityRaf = 0;
+    }
+    cancelWifzyDisco();
+  } else {
+    if (wifzySnowActive) ensureWifzySnowLoop();
+    if (wifzyGravityActive) ensureWifzyGravityLoop();
+  }
+});
 
 window.addEventListener("pagehide", () => {
   flushPendingUnsends();
@@ -10975,22 +11323,39 @@ if ("virtualKeyboard" in navigator && window.matchMedia?.("(pointer: coarse)")?.
       }
     }
     navigator.virtualKeyboard.overlaysContent = true;
+    const ensureFieldVisibleInContainer = (el) => {
+      if (!el || !el.matches?.("input, textarea, select")) return;
+      const container = el.closest?.(".popover-panel, .modal-card");
+      if (!container) return;
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      const pad = 16;
+      if (eRect.bottom > cRect.bottom - pad || eRect.top < cRect.top + pad) {
+        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    };
+    let lastKbHeight = 0;
     const syncKbInset = () => {
       const rect = navigator.virtualKeyboard.boundingRect;
       const h = rect && Number.isFinite(rect.height) ? Math.max(0, Math.round(rect.height)) : 0;
+      const kbOpenedOrGrew = h > lastKbHeight + 40;
+      lastKbHeight = h;
       document.documentElement.style.setProperty("--kb-inset", `${h}px`);
       repositionActivePopover();
+      positionMentionMenu();
       requestAnimationFrame(() => {
         repositionActivePopover();
+        positionMentionMenu();
         if (h > 0) {
           const active = document.activeElement;
           if (
+            kbOpenedOrGrew &&
             active &&
             active.matches?.("input, textarea, select") &&
             active.closest?.(".popover-panel, .modal-card")
           ) {
-            active.scrollIntoView({ block: "center", behavior: "smooth" });
-          } else if (els.chatFeed) {
+            ensureFieldVisibleInContainer(active);
+          } else if (kbOpenedOrGrew && els.chatFeed) {
             const distFromBottom =
               els.chatFeed.scrollHeight - els.chatFeed.scrollTop - els.chatFeed.clientHeight;
             if (distFromBottom < 180) {
@@ -11009,7 +11374,7 @@ if ("virtualKeyboard" in navigator && window.matchMedia?.("(pointer: coarse)")?.
             parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--kb-inset")) ||
             0;
           if (h > 0 && e.target.matches?.("input, textarea, select")) {
-            e.target.scrollIntoView({ block: "center", behavior: "smooth" });
+            ensureFieldVisibleInContainer(e.target);
           }
         }, 120);
       }

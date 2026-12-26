@@ -67,7 +67,7 @@ export function estimateZipSize(entries) {
   let total = 22; // End of central directory
   for (const entry of entries) {
     const nameLen = textEncoder.encode(sanitizeZipPath(entry.path || entry.file?.name || "file")).length;
-    total += 30 + nameLen + (entry.file?.size || 0) + 46 + nameLen + 16;
+    total += 30 + nameLen + (entry.file?.size || 0) + 46 + nameLen;
   }
   return total;
 }

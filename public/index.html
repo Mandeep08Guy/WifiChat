@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Wifzy" />
-  <meta name="color-scheme" content="light dark" />
+  <meta name="color-scheme" content="light" />
   <meta name="theme-color" content="#f6f3eb" />
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
@@ -43,7 +43,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Bad+Script&family=Caveat:wght@500;600;700&family=Courgette&family=Dancing+Script:wght@600;700&family=Kalam:wght@400;700&family=Satisfy&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@600;700&family=Kalam:wght@400;700&display=swap"
     rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -246,7 +246,7 @@
           </svg>
         </button>
 
-        <textarea id="messageInput" rows="1" placeholder="Message..." maxlength="32768"></textarea>
+        <textarea id="messageInput" rows="1" placeholder="Message..." aria-label="Message" maxlength="32768"></textarea>
 
         <button id="sendBtn" class="send-circle-btn" type="button" title="Send message" aria-label="Send message">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3"
@@ -271,9 +271,8 @@
   <div id="popoverBackdrop" class="popover-backdrop hidden" aria-hidden="true"></div>
 
   <!-- COMPOSER AUTOCOMPLETE: @Mentions Upward List -->
-  <aside id="mentionMenu" class="mention-popover popover-up hidden" role="listbox"
-    aria-label="Mention an online member">
-    <div id="mentionList" class="mention-list"></div>
+  <aside id="mentionMenu" class="mention-popover popover-up hidden" aria-label="Mention an online member">
+    <div id="mentionList" class="mention-list" role="listbox" aria-label="Online members"></div>
   </aside>
 
   <!-- POPOVER 1: Pick Name & Cover Photo / Avatar (drops down from Profile) -->
@@ -590,7 +589,7 @@
           </div>
 
           <div class="field-group">
-            <span class="field-label">Online members list</span>
+            <span class="field-label">Online members</span>
             <div class="hand-dropdown" id="createShowMembersDropdown">
               <button type="button" id="showMembersDropdownBtn" class="hand-input hand-dropdown-trigger"
                 aria-haspopup="listbox" aria-expanded="false">
@@ -602,16 +601,21 @@
                 </svg>
               </button>
               <div id="showMembersMenu" class="hand-dropdown-menu hidden" role="listbox"
-                aria-label="Online members list visibility">
+                aria-label="Online members visibility">
                 <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
-                  data-show-members="true">
+                  data-members-visibility="all">
                   <span class="hand-option-title">Everyone</span>
-                  <span class="hand-option-sub">All members can see who's online</span>
+                  <span class="hand-option-sub">All members can see who's online &amp; count</span>
                 </button>
                 <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
-                  data-show-members="false">
+                  data-members-visibility="count">
+                  <span class="hand-option-title">Count only</span>
+                  <span class="hand-option-sub">Members see how many are online, not who</span>
+                </button>
+                <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                  data-members-visibility="admin">
                   <span class="hand-option-title">Admin only</span>
-                  <span class="hand-option-sub">Only you can see the member list</span>
+                  <span class="hand-option-sub">Only you can see the count &amp; member list</span>
                 </button>
               </div>
             </div>
@@ -686,9 +690,10 @@
   </aside>
 
   <!-- MODAL 5: Secret Warning (Public Wi-Fi safety) -->
-  <div id="secretWarningModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+  <div id="secretWarningModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+    aria-labelledby="secretWarningModalTitle">
     <div class="modal-card key-modal-card">
-      <h2 class="hand-title">Hold on — Secret Detected</h2>
+      <h2 id="secretWarningModalTitle" class="hand-title">Hold on — Secret Detected</h2>
       <p id="secretWarningText" class="modal-desc"></p>
       <div class="modal-btn-row">
         <button id="cancelSecretBtn" class="btn-secondary" type="button">Cancel</button>
@@ -699,7 +704,8 @@
   </div>
 
   <!-- MODAL 6: Media Lightbox (Images & Videos) -->
-  <div id="imageLightbox" class="modal-overlay lightbox-overlay hidden" role="dialog" aria-modal="true">
+  <div id="imageLightbox" class="modal-overlay lightbox-overlay hidden" role="dialog" aria-modal="true"
+    aria-label="Media preview">
     <div class="lightbox-actions">
       <button id="copyLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-copy hidden" type="button"
         aria-label="Copy image" title="Copy image">
@@ -819,7 +825,7 @@
                       <polyline points="6 9 12 15 18 9" />
                     </svg>
                   </button>
-                  <div id="editorDrawSubbar" class="editor-crop-dropdown editor-markup-popover hidden" role="menu"
+                  <div id="editorDrawSubbar" class="editor-crop-dropdown editor-markup-popover hidden" role="region"
                     aria-label="Markup color and brush size">
                     <div class="editor-popover-section">
                       <span class="editor-popover-label">Color</span>
@@ -924,6 +930,22 @@
     aria-labelledby="membersModalTitle">
     <button id="closeMembersModalBtn" class="modal-close-x" type="button" aria-label="Close">×</button>
     <h2 id="membersModalTitle" class="hand-title">Active Members</h2>
+    <div id="memberSearchWrap" class="room-search-wrap hidden">
+      <svg class="room-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+        stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input id="memberSearchInput" class="room-search-input" type="text" inputmode="search" maxlength="28"
+        placeholder="Search members..." aria-label="Search active members" autocomplete="off" />
+      <button id="clearMemberSearchBtn" class="room-search-clear hidden" type="button" aria-label="Clear member search">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
     <div id="membersList" class="members-list"></div>
     <div id="kickedMembersSection" class="kicked-members-section hidden">
       <div class="kicked-section-head">
@@ -1269,7 +1291,7 @@
 
   <div id="msgActionMenu" class="msg-action-menu hidden" role="menu" aria-label="Message actions"></div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="/app.js"></script>
 </body>

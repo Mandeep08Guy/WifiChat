@@ -81,7 +81,8 @@ function ensureCanvases() {
 function resizeCanvases() {
   vw = window.innerWidth;
   vh = window.innerHeight;
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const isCoarse = Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  dpr = Math.min(window.devicePixelRatio || 1, isCoarse ? 1.5 : 2);
   if (bgCanvas && bgCtx) {
     bgCanvas.width = Math.max(1, Math.round(vw * dpr));
     bgCanvas.height = Math.max(1, Math.round(vh * dpr));
@@ -2092,7 +2093,8 @@ function drawOcean(dt) {
   });
 
   // 10. Bioluminescent plankton trail sparked by cursor movement
-  if (pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 45 && s.plankton.length < 95) {
+  const maxPlankton = vw < 640 ? 48 : 95;
+  if (pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 45 && s.plankton.length < maxPlankton) {
     for (let i = 0; i < 2; i += 1) {
       s.plankton.push({
         x: pointer.x + rand(-18, 18),
@@ -2167,6 +2169,7 @@ function initSpace() {
 
 function spawnMeteor(x, y) {
   if (!worldState || activeWorld !== "space") return;
+  if (worldState.meteors.length >= 10) worldState.meteors.shift();
   const ang = rand(0.32, 0.78);
   const spd = rand(560, 860);
   worldState.meteors.push({
@@ -2749,7 +2752,8 @@ function drawEmber(dt) {
   });
 
   // 7. Fan extra sparks gently when sweeping the cursor briskly
-  if (pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 85 && s.sparks.length < 140) {
+  const maxEmberSparks = vw < 640 ? 80 : 140;
+  if (pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 85 && s.sparks.length < maxEmberSparks) {
     s.sparks.push(makeEmberSpark(pointer.x + rand(-14, 14), pointer.y + rand(-10, 10), true));
   }
 
@@ -2769,7 +2773,7 @@ function drawEmber(dt) {
     }
     sp.x += sp.vx * dt;
     sp.y += sp.vy * dt;
-    sp.vx *= 0.985;
+    sp.vx *= Math.pow(0.985, dt * 60);
     sp.life -= sp.decay * dt;
     if (sp.life <= 0 || sp.y < -20) {
       if (s.sparks.length <= (vw < 640 ? 48 : 86)) {
@@ -2856,20 +2860,17 @@ function getGoldPalette(isLight) {
   };
 }
 
-function buildGoldGrainCanvas(pal, w, h) {
-  const cw = Math.max(1, Math.round(w * dpr));
-  const ch = Math.max(1, Math.round(h * dpr));
+function buildGoldGrainCanvas(pal) {
   const off = document.createElement("canvas");
-  off.width = cw;
-  off.height = ch;
+  off.width = 256;
+  off.height = 256;
   const c = off.getContext("2d");
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Diagonal 24K smooth mirror-gold bullion gradient base
-  const base = c.createLinearGradient(0, 0, w, h);
+  // Diagonal 24K smooth mirror-gold bullion gradient base (scaled cleanly on draw)
+  const base = c.createLinearGradient(0, 0, 256, 256);
   pal.stops.forEach(([pos, col]) => base.addColorStop(pos, col));
   c.fillStyle = base;
-  c.fillRect(0, 0, w, h);
+  c.fillRect(0, 0, 256, 256);
 
   return off;
 }
@@ -2889,7 +2890,7 @@ function makeGoldSpark(x, y, burst = false) {
 
 function initGold() {
   const pal = getGoldPalette(activeMode === "light");
-  const baseLayer = buildGoldGrainCanvas(pal, vw, vh);
+  const baseLayer = buildGoldGrainCanvas(pal);
   const isNarrow = vw < 640;
 
   const flakes = Array.from({ length: isNarrow ? 26 : 48 }, () => ({
@@ -2931,7 +2932,8 @@ function drawGold(dt) {
   const s = worldState;
   if (s.mode !== activeMode) {
     s.mode = activeMode;
-    s.baseLayer = buildGoldGrainCanvas(pal, vw, vh);
+    if (s.baseLayer) s.baseLayer.width = s.baseLayer.height = 0;
+    s.baseLayer = buildGoldGrainCanvas(pal);
   }
 
   bgCtx.clearRect(0, 0, vw, vh);
@@ -3005,15 +3007,17 @@ function drawGold(dt) {
   });
 
   // 5. Shimmering gold dust woken by brisk cursor sweeps
-  if (pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 65 && s.sparks.length < 70) {
+  const maxGoldSparks = vw < 640 ? 40 : 70;
+  if (pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 65 && s.sparks.length < maxGoldSparks) {
     s.sparks.push(makeGoldSpark(pointer.x + rand(-14, 14), pointer.y + rand(-14, 14), false));
   }
   for (let i = s.sparks.length - 1; i >= 0; i -= 1) {
     const sp = s.sparks[i];
     sp.x += sp.vx * dt;
     sp.y += sp.vy * dt;
-    sp.vx *= 0.95;
-    sp.vy *= 0.95;
+    const damp = Math.pow(0.95, dt * 60);
+    sp.vx *= damp;
+    sp.vy *= damp;
     sp.life -= sp.decay * dt;
     if (sp.life <= 0) {
       s.sparks.splice(i, 1);
@@ -3044,67 +3048,42 @@ function renderFrame(dt) {
 }
 
 function loop(now) {
-  if (!activeWorld) {
+  if (!activeWorld || document.hidden || prefersReducedMotion()) {
     rafId = 0;
     return;
   }
   const dt = Math.min(0.04, Math.max(0.004, (now - lastTime) / 1000));
   lastTime = now;
   elapsed += dt;
-  pointer.vx *= 0.88;
-  pointer.vy *= 0.88;
+  const pDamp = Math.pow(0.88, dt * 60);
+  pointer.vx *= pDamp;
+  pointer.vy *= pDamp;
   renderFrame(dt);
   rafId = requestAnimationFrame(loop);
 }
 
-function teardown() {
-  if (rafId) {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
-  }
-  if (bgCanvas) {
-    bgCanvas.remove();
-    bgCanvas = null;
-    bgCtx = null;
-  }
-  if (fgCanvas) {
-    fgCanvas.remove();
-    fgCanvas = null;
-    fgCtx = null;
-  }
-  activeWorld = null;
-  worldState = null;
-}
-
-export function syncWifzyWorld({ isWifzy, theme, mode }) {
-  activeMode = mode === "light" ? "light" : "dark";
-  if (!isWifzy || !ACTIVE_WORLDS.has(theme)) {
-    teardown();
-    return;
-  }
-  const changed = activeWorld !== theme;
-  activeWorld = theme;
-  ensureCanvases();
-  if (changed || !worldState) {
-    worldState = buildWorldState(theme);
-    elapsed = 0;
-  }
-  if (prefersReducedMotion()) {
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-    renderFrame(0.016);
-    return;
-  }
-  if (!rafId) {
-    lastTime = performance.now();
-    rafId = requestAnimationFrame(loop);
+function zeroCanvasLayer(layer) {
+  if (!layer) return;
+  const c = layer.canvas || layer;
+  if (c && typeof c.width === "number") {
+    c.width = 0;
+    c.height = 0;
   }
 }
 
+function releaseWorldState(s) {
+  if (!s) return;
+  zeroCanvasLayer(s.baseLayer);
+  zeroCanvasLayer(s.wingLayer);
+  zeroCanvasLayer(s.canopyLayer);
+  zeroCanvasLayer(s.fgLayer);
+}
+
+let worldResizeTimer = 0;
+let worldListenersBound = false;
 let lastWorldVw = 0;
-window.addEventListener("resize", () => {
+
+function handleWorldResize() {
   if (!activeWorld) return;
   const prevW = lastWorldVw || vw;
   resizeCanvases();
@@ -3112,11 +3091,46 @@ window.addEventListener("resize", () => {
   const widthChanged = Math.abs(vw - prevW) > 24;
   lastWorldVw = vw;
   if (!isCoarse || widthChanged || !worldState) {
-    worldState = buildWorldState(activeWorld);
+    clearTimeout(worldResizeTimer);
+    worldResizeTimer = setTimeout(() => {
+      if (!activeWorld) return;
+      releaseWorldState(worldState);
+      worldState = buildWorldState(activeWorld);
+      if (prefersReducedMotion()) renderFrame(0.016);
+    }, 120);
+  } else if (prefersReducedMotion()) {
+    renderFrame(0.016);
   }
-  if (prefersReducedMotion()) renderFrame(0.016);
-});
+}
 
+function handleWorldVisibilityChange() {
+  if (!activeWorld) return;
+  if (document.hidden) {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  } else if (!prefersReducedMotion() && !rafId) {
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(loop);
+  }
+}
+
+function handleReducedMotionChange() {
+  if (!activeWorld) return;
+  if (prefersReducedMotion()) {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    renderFrame(0.016);
+  } else if (!document.hidden && !rafId) {
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(loop);
+  }
+}
+
+let lastTouchMoveAt = 0;
 function updateWorldPointer(x, y) {
   const now = performance.now();
   if (pointer.inside && pointer.lastT) {
@@ -3135,90 +3149,172 @@ function updateWorldPointer(x, y) {
   pointer.ny = vh > 0 ? (y / vh - 0.5) * 2 : 0;
 }
 
-document.addEventListener(
-  "pointermove",
-  (e) => {
-    updateWorldPointer(e.clientX, e.clientY);
-  },
-  { passive: true }
-);
+function handleWorldPointerMove(e) {
+  if (e.pointerType === "touch" && performance.now() - lastTouchMoveAt < 80) return;
+  updateWorldPointer(e.clientX, e.clientY);
+}
 
-document.addEventListener("pointerleave", () => {
+function handleWorldPointerLeave() {
   pointer.inside = false;
   pointer.vx = 0;
   pointer.vy = 0;
-});
+}
 
-document.addEventListener(
-  "touchstart",
-  (e) => {
-    const t = e.touches?.[0];
-    if (!t) return;
-    pointer.vx = 0;
-    pointer.vy = 0;
-    pointer.inside = false;
-    updateWorldPointer(t.clientX, t.clientY);
-  },
-  { passive: true }
-);
+function handleWorldTouchStart(e) {
+  const t = e.touches?.[0];
+  if (!t) return;
+  pointer.vx = 0;
+  pointer.vy = 0;
+  pointer.inside = false;
+  updateWorldPointer(t.clientX, t.clientY);
+}
 
-document.addEventListener(
-  "touchmove",
-  (e) => {
-    const t = e.touches?.[0];
-    if (!t) return;
-    updateWorldPointer(t.clientX, t.clientY);
-  },
-  { passive: true }
-);
+function handleWorldTouchMove(e) {
+  const t = e.touches?.[0];
+  if (!t) return;
+  lastTouchMoveAt = performance.now();
+  updateWorldPointer(t.clientX, t.clientY);
+}
 
-document.addEventListener(
-  "touchend",
-  (e) => {
-    if (e.touches && e.touches.length > 0) return;
-    pointer.inside = false;
-    pointer.vx = 0;
-    pointer.vy = 0;
-  },
-  { passive: true }
-);
+function handleWorldTouchEnd(e) {
+  if (e.touches && e.touches.length > 0) return;
+  pointer.inside = false;
+  pointer.vx = 0;
+  pointer.vy = 0;
+}
 
-document.addEventListener(
-  "touchcancel",
-  () => {
-    pointer.inside = false;
-    pointer.vx = 0;
-    pointer.vy = 0;
-  },
-  { passive: true }
-);
+function handleWorldTouchCancel() {
+  pointer.inside = false;
+  pointer.vx = 0;
+  pointer.vy = 0;
+}
 
-document.addEventListener(
-  "pointerdown",
-  (e) => {
-    if (!activeWorld || !worldState) return;
-    if (e.target.closest?.("button, a, input, textarea, select, .msg-bubble, .msg-file-card, .msg-image-card, .modal-card, .theme-popover")) {
-      return;
-    }
-    if (activeWorld === "forest") {
-      worldState.gust = (Math.random() < 0.5 ? 1 : -1) * 1.15;
-    } else if (activeWorld === "ocean") {
-      worldState.ripples.push({ x: e.clientX, y: e.clientY, r: 8, life: 1 });
-    } else if (activeWorld === "space") {
-      spawnMeteor(e.clientX, e.clientY);
-    } else if (activeWorld === "ember") {
-      for (let i = 0; i < 12; i += 1) {
-        if (worldState.sparks.length < 150) {
-          worldState.sparks.push(makeEmberSpark(e.clientX + rand(-8, 8), e.clientY + rand(-6, 6), true));
-        }
-      }
-    } else if (activeWorld === "gold") {
-      for (let i = 0; i < 14; i += 1) {
-        if (worldState.sparks.length < 90) {
-          worldState.sparks.push(makeGoldSpark(e.clientX + rand(-10, 10), e.clientY + rand(-10, 10), true));
-        }
+function handleWorldPointerDown(e) {
+  if (!activeWorld || !worldState) return;
+  if (
+    e.target.closest?.(
+      "button, a, input, textarea, select, .msg-bubble, .msg-file-card, .msg-image-card, .modal-card, .theme-drawer, .popover-panel, .popover-backdrop, .mention-popover, .msg-action-menu, .attach-menu"
+    )
+  ) {
+    return;
+  }
+  if (activeWorld === "forest") {
+    worldState.gust = (Math.random() < 0.5 ? 1 : -1) * 1.15;
+  } else if (activeWorld === "ocean") {
+    if (worldState.ripples.length >= 12) worldState.ripples.shift();
+    worldState.ripples.push({ x: e.clientX, y: e.clientY, r: 8, life: 1 });
+  } else if (activeWorld === "space") {
+    spawnMeteor(e.clientX, e.clientY);
+  } else if (activeWorld === "ember") {
+    const maxSparks = vw < 640 ? 85 : 150;
+    for (let i = 0; i < 12; i += 1) {
+      if (worldState.sparks.length < maxSparks) {
+        worldState.sparks.push(makeEmberSpark(e.clientX + rand(-8, 8), e.clientY + rand(-6, 6), true));
       }
     }
-  },
-  { passive: true }
-);
+  } else if (activeWorld === "gold") {
+    const maxSparks = vw < 640 ? 50 : 90;
+    for (let i = 0; i < 14; i += 1) {
+      if (worldState.sparks.length < maxSparks) {
+        worldState.sparks.push(makeGoldSpark(e.clientX + rand(-10, 10), e.clientY + rand(-10, 10), true));
+      }
+    }
+  }
+}
+
+const reducedMotionMq = window.matchMedia?.("(prefers-reduced-motion: reduce)") || null;
+
+function setWorldListeners(active) {
+  if (active && !worldListenersBound) {
+    worldListenersBound = true;
+    window.addEventListener("resize", handleWorldResize);
+    document.addEventListener("visibilitychange", handleWorldVisibilityChange);
+    reducedMotionMq?.addEventListener?.("change", handleReducedMotionChange);
+    document.addEventListener("pointermove", handleWorldPointerMove, { passive: true });
+    document.addEventListener("pointerleave", handleWorldPointerLeave);
+    document.addEventListener("touchstart", handleWorldTouchStart, { passive: true });
+    document.addEventListener("touchmove", handleWorldTouchMove, { passive: true });
+    document.addEventListener("touchend", handleWorldTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", handleWorldTouchCancel, { passive: true });
+    document.addEventListener("pointerdown", handleWorldPointerDown, { passive: true });
+  } else if (!active && worldListenersBound) {
+    worldListenersBound = false;
+    window.removeEventListener("resize", handleWorldResize);
+    document.removeEventListener("visibilitychange", handleWorldVisibilityChange);
+    reducedMotionMq?.removeEventListener?.("change", handleReducedMotionChange);
+    document.removeEventListener("pointermove", handleWorldPointerMove);
+    document.removeEventListener("pointerleave", handleWorldPointerLeave);
+    document.removeEventListener("touchstart", handleWorldTouchStart);
+    document.removeEventListener("touchmove", handleWorldTouchMove);
+    document.removeEventListener("touchend", handleWorldTouchEnd);
+    document.removeEventListener("touchcancel", handleWorldTouchCancel);
+    document.removeEventListener("pointerdown", handleWorldPointerDown);
+  }
+}
+
+function teardown() {
+  clearTimeout(worldResizeTimer);
+  worldResizeTimer = 0;
+  setWorldListeners(false);
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  releaseWorldState(worldState);
+  if (bgCanvas) {
+    bgCanvas.width = 0;
+    bgCanvas.height = 0;
+    bgCanvas.remove();
+    bgCanvas = null;
+    bgCtx = null;
+  }
+  if (fgCanvas) {
+    fgCanvas.width = 0;
+    fgCanvas.height = 0;
+    fgCanvas.remove();
+    fgCanvas = null;
+    fgCtx = null;
+  }
+  activeWorld = null;
+  worldState = null;
+  lastWorldVw = 0;
+  pointer.x = -9999;
+  pointer.y = -9999;
+  pointer.vx = 0;
+  pointer.vy = 0;
+  pointer.lastT = 0;
+  pointer.inside = false;
+  pointer.hasMoved = false;
+  pointer.nx = 0;
+  pointer.ny = 0;
+}
+
+export function syncWifzyWorld({ isWifzy, theme, mode }) {
+  activeMode = mode === "light" ? "light" : "dark";
+  if (!isWifzy || !ACTIVE_WORLDS.has(theme)) {
+    teardown();
+    return;
+  }
+  const changed = activeWorld !== theme;
+  activeWorld = theme;
+  ensureCanvases();
+  lastWorldVw = vw;
+  setWorldListeners(true);
+  if (changed || !worldState) {
+    releaseWorldState(worldState);
+    worldState = buildWorldState(theme);
+    elapsed = 0;
+  }
+  if (prefersReducedMotion()) {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    renderFrame(0.016);
+    return;
+  }
+  if (!document.hidden && !rafId) {
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(loop);
+  }
+}

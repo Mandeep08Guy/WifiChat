@@ -1,5 +1,5 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --kb-inset: 0px;
   --bottom-safe: max(env(safe-area-inset-bottom, 0px), env(keyboard-inset-height, 0px), var(--kb-inset, 0px));
   --bg-primary: #1c2120;
@@ -36,9 +36,6 @@
   --scrollbar-thumb-hover: rgba(235, 224, 206, 0.42);
 
   --font-cursive: 'Dancing Script', cursive;
-  --font-brush: 'Satisfy', cursive;
-  --font-script: 'Courgette', cursive;
-  --font-ink: 'Bad Script', cursive;
   --font-hand: 'Caveat', cursive;
   --font-journal: 'Kalam', cursive;
 
@@ -227,6 +224,7 @@ html[data-mode="light"] {
   --emerald-500: #0f766e;
   --emerald-glow: rgba(15, 118, 110, 0.14);
   --on-accent: #ffffff;
+  --rose-400: #be123c;
 
   --cyan-400: #158f85;
   --cyan-500: #0f766e;
@@ -452,7 +450,7 @@ a:focus-visible {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(18px + var(--bottom-safe));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) calc(18px + var(--bottom-safe)) max(18px, env(safe-area-inset-left, 0px));
   position: relative;
   overflow: hidden;
 }
@@ -525,6 +523,9 @@ a:focus-visible {
   box-shadow: var(--neu-raised);
   padding: 16px;
   z-index: 160;
+  max-height: calc(100dvh - 76px - var(--bottom-safe));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--text-title);
 }
 
@@ -1129,15 +1130,13 @@ html[data-site="wifzy"][data-theme="gold"] .msg-file-card,
 html[data-site="wifzy"][data-theme="gold"] .msg-image-card {
   position: relative;
   overflow: hidden;
-  background-color: #2f2205;
+  background-color: #362606;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 96'%3E%3Cpath d='M104 22 L106 31 L115 33 L106 35 L104 44 L102 35 L93 33 L102 31 Z' fill='%23fff2b0' opacity='0.52'/%3E%3Cpath d='M124 58 L125.2 63 L130 64 L125.2 65 L124 70 L122.8 65 L118 64 L122.8 63 Z' fill='%23ffdc6e' opacity='0.44'/%3E%3Cpath d='M78 72 L134 16' stroke='rgba(255,232,130,0.22)' stroke-width='1.2'/%3E%3Cpath d='M92 84 L138 38' stroke='rgba(255,232,130,0.14)' stroke-width='0.9'/%3E%3C/svg%3E"),
     linear-gradient(138deg, rgba(162, 114, 16, 0.42) 0%, rgba(255, 224, 112, 0.16) 28%, rgba(44, 30, 5, 0.2) 56%, rgba(188, 134, 18, 0.28) 82%, rgba(56, 38, 6, 0.28) 100%);
   background-size: 132px 92px, 100% 100%;
   background-position: right 0 bottom 0, 0 0;
   background-repeat: no-repeat, no-repeat;
-  -webkit-backdrop-filter: blur(10px) saturate(1.18);
-  backdrop-filter: blur(10px) saturate(1.18);
   border: 1.5px solid rgba(255, 214, 88, 0.56);
   border-radius: 18px 18px 18px 10px;
   box-shadow:
@@ -1201,8 +1200,15 @@ html[data-site="wifzy"][data-theme="gold"] .msg-image-card::before {
     transparent 70%
   );
   transform: translateX(-110%);
-  animation: wifzyGoldSheenSweep 7.2s ease-in-out infinite;
   z-index: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-site="wifzy"][data-theme="gold"] .msg-bubble::before,
+  html[data-site="wifzy"][data-theme="gold"] .msg-file-card::before,
+  html[data-site="wifzy"][data-theme="gold"] .msg-image-card::before {
+    animation: wifzyGoldSheenSweep 7.2s ease-in-out infinite;
+  }
 }
 
 html[data-site="wifzy"][data-theme="gold"] .msg-bubble > *,
@@ -1434,8 +1440,6 @@ html[data-site="wifzy"][data-theme="forest"] .msg-image-card {
   background-size: 100% 22px, 146px 104px, 100% 100%, 100% 100%;
   background-position: top center, right -8px bottom -8px, 0 0, 0 0;
   background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
-  -webkit-backdrop-filter: blur(12px) saturate(1.12);
-  backdrop-filter: blur(12px) saturate(1.12);
   border: 1.5px solid rgba(108, 162, 88, 0.44);
   border-radius: 18px 18px 18px 10px;
   box-shadow:
@@ -1532,8 +1536,8 @@ html[data-site="wifzy"][data-mode="light"][data-theme="forest"] .reply-quote-box
 .wifzy-world-canvas {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
@@ -1542,7 +1546,7 @@ html[data-site="wifzy"][data-mode="light"][data-theme="forest"] .reply-quote-box
 }
 
 .wifzy-world-canvas.is-fg {
-  z-index: 145;
+  z-index: 115;
 }
 
 /* Secret Wifzy-only Ocean theme (/ocean, /sea, /deep, /abyss) */
@@ -1647,7 +1651,7 @@ html[data-site="wifzy"][data-theme="ocean"] .msg-bubble,
 html[data-site="wifzy"][data-theme="ocean"] .msg-file-card,
 html[data-site="wifzy"][data-theme="ocean"] .msg-image-card {
   overflow: hidden;
-  background-color: rgba(6, 32, 44, 0.8);
+  background-color: rgba(6, 32, 44, 0.92);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 24' preserveAspectRatio='none'%3E%3Cpath d='M0 0 L240 0 L240 10 C216 17 192 5 168 12 C144 19 120 6 96 12 C72 18 48 5 24 12 C12 15 4 12 0 10 Z' fill='rgba(96,196,214,0.34)'/%3E%3Cpath d='M0 10 C12 12 24 15 48 9 C72 3 96 16 120 10 C144 4 168 16 192 10 C216 4 228 12 240 10' stroke='rgba(202,246,254,0.46)' stroke-width='1.4' fill='none'/%3E%3C/svg%3E"),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 110'%3E%3Cpath d='M124 108 C118 82 128 58 118 28' stroke='rgba(108,198,210,0.48)' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3Cpath d='M123 82 C100 76 94 60 106 50 C114 60 120 72 123 82 Z' fill='rgba(46,138,148,0.48)'/%3E%3Cpath d='M122 58 C140 50 144 36 134 26 C128 38 124 48 122 58 Z' fill='rgba(66,164,174,0.44)'/%3E%3Cpath d='M92 108 C90 92 84 82 74 74 M88 94 C98 86 102 78 100 68' stroke='rgba(148,108,100,0.38)' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='88' cy='40' r='6.5' fill='rgba(190,242,252,0.16)' stroke='rgba(182,238,248,0.56)' stroke-width='1.2'/%3E%3Ccircle cx='85.5' cy='37.5' r='1.6' fill='rgba(255,255,255,0.72)'/%3E%3Ccircle cx='98' cy='22' r='3.8' fill='rgba(190,242,252,0.14)' stroke='rgba(182,238,248,0.48)' stroke-width='1'/%3E%3Ccircle cx='138' cy='18' r='2.6' fill='rgba(190,242,252,0.22)'/%3E%3C/svg%3E"),
@@ -1656,8 +1660,6 @@ html[data-site="wifzy"][data-theme="ocean"] .msg-image-card {
   background-size: 100% 24px, 144px 104px, 100% 100%, 100% 100%;
   background-position: top center, right -6px bottom -6px, 0 0, 0 0;
   background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
-  -webkit-backdrop-filter: blur(14px) saturate(1.26);
-  backdrop-filter: blur(14px) saturate(1.26);
   border: 1.5px solid rgba(118, 212, 228, 0.42);
   border-radius: 20px 20px 20px 10px;
   box-shadow:
@@ -1853,7 +1855,7 @@ html[data-site="wifzy"][data-theme="space"] .msg-bubble,
 html[data-site="wifzy"][data-theme="space"] .msg-file-card,
 html[data-site="wifzy"][data-theme="space"] .msg-image-card {
   overflow: hidden;
-  background-color: rgba(11, 14, 30, 0.84);
+  background-color: rgba(11, 14, 30, 0.92);
   background-image:
     repeating-linear-gradient(90deg, rgba(196, 212, 248, 0.36) 0 1px, transparent 1px 14px),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 106'%3E%3Cpath d='M12 94 L50 70 L78 82 L120 44' stroke='rgba(202,216,250,0.42)' stroke-width='1.1' fill='none'/%3E%3Cpath d='M12 94 L30 56' stroke='rgba(202,216,250,0.28)' stroke-width='0.9' fill='none'/%3E%3Ccircle cx='12' cy='94' r='2' fill='%23eef2ff' opacity='0.72'/%3E%3Ccircle cx='50' cy='70' r='1.7' fill='%23eef2ff' opacity='0.64'/%3E%3Ccircle cx='78' cy='82' r='2.2' fill='%23eef2ff' opacity='0.72'/%3E%3Ccircle cx='30' cy='56' r='1.4' fill='%23eef2ff' opacity='0.52'/%3E%3Cellipse cx='120' cy='46' rx='26' ry='7.5' transform='rotate(-22 120 46)' stroke='rgba(216,226,252,0.58)' stroke-width='1.3' fill='none'/%3E%3Ccircle cx='120' cy='46' r='11.5' fill='rgba(128,144,196,0.46)' stroke='rgba(216,226,252,0.48)' stroke-width='0.9'/%3E%3Cpath d='M64 20 L88 30' stroke='rgba(220,232,255,0.42)' stroke-width='1.2' stroke-linecap='round'/%3E%3Cpath d='M88 12 L89 15 L92 16 L89 17 L88 20 L87 17 L84 16 L87 15 Z' fill='%23f4f6ff' opacity='0.72'/%3E%3C/svg%3E"),
@@ -1862,8 +1864,6 @@ html[data-site="wifzy"][data-theme="space"] .msg-image-card {
   background-size: 100% 6px, 148px 98px, 100% 100%, 16px 16px;
   background-position: top center, right 0 bottom -4px, 0 0, 0 0;
   background-repeat: no-repeat, no-repeat, no-repeat, repeat;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
   border: 1.5px solid rgba(176, 196, 240, 0.38);
   border-radius: 16px 16px 16px 10px;
   box-shadow:
@@ -2068,8 +2068,6 @@ html[data-site="wifzy"][data-theme="ember"] .msg-image-card {
   background-size: 100% 24px, 148px 98px, 100% 100%, 100% 100%;
   background-position: bottom center, right -4px bottom -4px, 0 0, 0 0;
   background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
   border: 1.5px solid rgba(216, 114, 52, 0.44);
   border-radius: 16px 16px 16px 10px;
   box-shadow:
@@ -2286,7 +2284,6 @@ html[data-site="wifzy"][data-theme="ember"] .composer-pill:focus-within {
     inset 2px 3px 6px rgba(255, 255, 255, 0.78),
     0 2px 14px color-mix(in srgb, var(--fc, #5eead4) 36%, transparent);
   animation: wifzyBubbleDrift var(--fd, 7.2s) linear var(--fdelay, 0s) 1 both;
-  will-change: transform, opacity;
 }
 
 .wifzy-float-bubble::before {
@@ -2579,7 +2576,6 @@ html.wifzy-snow-dragging * {
   opacity: 0.88;
   transform: translate(0, 0) rotate(var(--rain-angle, 11deg));
   animation: wifzyRainFall var(--rd, 1.15s) linear var(--rdelay, 0s) 1 both;
-  will-change: transform, opacity;
 }
 
 html[data-mode="light"] .wifzy-rain-drop {
@@ -2633,8 +2629,8 @@ html[data-mode="light"] .wifzy-rain-drop {
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  color: var(--text-title);
+  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
   backdrop-filter: blur(10px) saturate(1.2);
   border: 1px solid color-mix(in srgb, var(--emerald-500) 28%, rgba(255, 255, 255, 0.25));
@@ -2683,13 +2679,15 @@ html[data-mode="light"] .wifzy-rain-drop {
     0 1px 1.5px rgba(0, 0, 0, 0.16);
   transform: translate(-50%, -50%);
   animation: wifzyGlassDropIn 0.28s cubic-bezier(0.22, 1.35, 0.36, 1) 1 backwards;
-  will-change: transform, opacity;
 }
 
-.wifzy-glass-drop.shape-dome,
-.wifzy-glass-drop.shape-bean,
-.wifzy-glass-drop.shape-oval {
-  backdrop-filter: url(#wifzyDropLens) saturate(1.26) brightness(1.02) contrast(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .wifzy-glass-drop.shape-dome,
+  .wifzy-glass-drop.shape-bean,
+  .wifzy-glass-drop.shape-oval {
+    -webkit-backdrop-filter: url(#wifzyDropLens) saturate(1.26) brightness(1.02) contrast(1.08);
+    backdrop-filter: url(#wifzyDropLens) saturate(1.26) brightness(1.02) contrast(1.08);
+  }
 }
 
 .wifzy-glass-drop.shape-dome {
@@ -2772,7 +2770,6 @@ html[data-mode="light"] .wifzy-glass-drop {
   transform: translate(-50%, -50%);
   pointer-events: none;
   animation: wifzyMicroDropFall var(--md, 0.9s) cubic-bezier(0.32, 0, 0.72, 0.55) 1 forwards;
-  will-change: transform, opacity;
 }
 
 html[data-mode="light"] .wifzy-micro-drop {
@@ -2849,10 +2846,15 @@ html[data-mode="light"] .wifzy-micro-drop {
   width: var(--fls, 26px);
   height: var(--fls, 26px);
   color: var(--emerald-400);
-  filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--emerald-500) 40%, transparent));
   opacity: 0.94;
   animation: wifzyFlowerFall var(--fld, 6.8s) linear var(--fldelay, 0s) infinite;
-  will-change: transform, opacity;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wifzy-flower-bit,
+  .wifzy-flower-stuck {
+    filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--emerald-500) 40%, transparent));
+  }
 }
 
 .wifzy-flower-bit.is-clearing,
@@ -2869,11 +2871,9 @@ html[data-mode="light"] .wifzy-micro-drop {
   width: var(--fls, 24px);
   height: var(--fls, 24px);
   color: var(--emerald-400);
-  filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--emerald-500) 42%, transparent));
   opacity: 0.94;
   transform: translate(-50%, -50%) rotate(var(--flrot, 0deg));
   animation: wifzyFlowerLand 0.42s cubic-bezier(0.22, 1.32, 0.36, 1) 1 backwards;
-  will-change: transform, opacity;
 }
 
 @keyframes wifzyFlowerLand {
@@ -2943,6 +2943,11 @@ html[data-mode="light"] .wifzy-micro-drop {
   .wifzy-rain-ripple,
   .wifzy-flower-bit,
   .wifzy-flower-stuck,
+  .wifzy-micro-drop,
+  .wifzy-score-pill.is-bumped,
+  .popover-down,
+  .popover-up,
+  .modal-card,
   html[data-site="wifzy"][data-theme="gold"] .msg-bubble::before,
   html[data-site="wifzy"][data-theme="gold"] .msg-file-card::before,
   html[data-site="wifzy"][data-theme="gold"] .msg-image-card::before {
@@ -3113,7 +3118,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border-radius: var(--radius-full);
   background: var(--emerald-500);
   color: var(--on-accent);
-  font-family: var(--font-sans);
+  font-family: system-ui, -apple-system, sans-serif;
   font-size: 0.68rem;
   font-weight: 700;
   line-height: 18px;
@@ -4195,11 +4200,23 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 
 .advanced-options-trigger:hover,
 .advanced-options-trigger:focus,
-.advanced-options-trigger:focus-visible,
 .advanced-options-trigger[aria-expanded="true"] {
   border: none;
   outline: none;
   color: var(--text-title);
+}
+
+.advanced-options-trigger:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.field-hint {
+  margin: 6px 2px 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text-muted);
 }
 
 .advanced-options-panel {
@@ -4746,7 +4763,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
 
 .lightbox-wrap {
@@ -4774,7 +4791,6 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   -webkit-user-select: none;
   transform-origin: center center;
   cursor: zoom-in;
-  will-change: transform;
 }
 
 .lightbox-wrap img.is-zoomed {
@@ -5967,7 +5983,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   background: var(--neu-inset);
   box-shadow: var(--neu-pressed-sm);
   color: var(--text-muted);
-  font-family: var(--font-sans);
+  font-family: system-ui, -apple-system, sans-serif;
   font-size: 0.74rem;
   font-weight: 700;
   line-height: 22px;
@@ -6058,7 +6074,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   right: auto;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(84px + var(--bottom-safe));
   gap: 10px;
   padding: 7px 9px 7px 16px;
 }
@@ -6692,7 +6708,7 @@ html:not([data-site="wifzy"]) #wifzySecretsModal {
 
 @media (max-width: 640px) {
   .chat-workspace {
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + var(--bottom-safe));
+    padding: calc(10px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) calc(10px + var(--bottom-safe)) max(10px, env(safe-area-inset-left, 0px));
   }
 
   .chat-feed {

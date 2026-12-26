@@ -40,30 +40,31 @@ export async function deriveRoomSecrets(pinKey, roomSaltHex) {
     ["deriveBits", "deriveKey"]
   );
 
-  const authBits = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: encoder.encode(`wifidrop-auth-v2:${roomSaltHex}`),
-      iterations: 100_000,
-      hash: "SHA-256",
-    },
-    keyMaterial,
-    256
-  );
+  const [authBits, aesKey] = await Promise.all([
+    crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        salt: encoder.encode(`wifidrop-auth-v2:${roomSaltHex}`),
+        iterations: 100_000,
+        hash: "SHA-256",
+      },
+      keyMaterial,
+      256
+    ),
+    crypto.subtle.deriveKey(
+      {
+        name: "PBKDF2",
+        salt: encoder.encode(`wifidrop-e2ee-v2:${roomSaltHex}`),
+        iterations: 100_000,
+        hash: "SHA-256",
+      },
+      keyMaterial,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    ),
+  ]);
   const authVerifier = bytesToHex(new Uint8Array(authBits));
-
-  const aesKey = await crypto.subtle.deriveKey(
-    {
-      name: "PBKDF2",
-      salt: encoder.encode(`wifidrop-e2ee-v2:${roomSaltHex}`),
-      iterations: 100_000,
-      hash: "SHA-256",
-    },
-    keyMaterial,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"]
-  );
 
   return { authVerifier, aesKey };
 }

@@ -51,10 +51,18 @@ export class FileStore extends DurableObject<Env> {
   }
 
   async initFile(params: FileInitParams): Promise<{ ok: boolean; error?: string }> {
-    if (params.totalBytes <= 0 || params.totalBytes > MAX_FILE_BYTES) {
+    if (
+      !Number.isFinite(params.totalBytes) ||
+      params.totalBytes <= 0 ||
+      params.totalBytes > MAX_FILE_BYTES
+    ) {
       return { ok: false, error: "File exceeds the 200 MB limit." };
     }
-    if (params.totalChunks < 1 || params.totalChunks > 256) {
+    if (
+      !Number.isInteger(params.totalChunks) ||
+      params.totalChunks < 1 ||
+      params.totalChunks > 256
+    ) {
       return { ok: false, error: "Invalid chunk count." };
     }
 
@@ -187,12 +195,12 @@ export class FileStore extends DurableObject<Env> {
   }
 
   async wipeIfScopeMatches(baseScopeKey: string): Promise<boolean> {
+    if (!baseScopeKey) return false;
     const meta = await this.ctx.storage.get<FileMeta>("meta");
     if (!meta) return false;
-    const allowed = baseScopeKey
-      ? constantTimeEqual(meta.scopeKey, baseScopeKey) ||
-        meta.scopeKey.startsWith(`${baseScopeKey}:dm:`)
-      : meta.scopeKey.startsWith("pub:");
+    const allowed =
+      constantTimeEqual(meta.scopeKey, baseScopeKey) ||
+      meta.scopeKey.startsWith(`${baseScopeKey}:dm:`);
     if (!allowed) return false;
     await this.wipe();
     return true;

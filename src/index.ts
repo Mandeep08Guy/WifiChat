@@ -13,6 +13,7 @@ export interface Env {
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
@@ -44,11 +45,31 @@ function withSecurityHeaders(response: Response): Response {
   });
 }
 
+function normalizeNetworkIp(rawIp: string): string {
+  const trimmed = rawIp.trim().toLowerCase();
+  if (!trimmed || trimmed === "::1") return "127.0.0.1";
+  if (!trimmed.includes(":")) return trimmed;
+
+  const zoneStripped = trimmed.split("%")[0];
+  const mappedMatch = zoneStripped.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mappedMatch) return mappedMatch[1];
+
+  const parts = zoneStripped.split("::");
+  if (parts.length > 2) return zoneStripped;
+  const left = parts[0] ? parts[0].split(":").filter(Boolean) : [];
+  const right = parts[1] ? parts[1].split(":").filter(Boolean) : [];
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return zoneStripped;
+  const full = parts.length === 2 ? [...left, ...Array(missing).fill("0"), ...right] : left;
+  if (full.length !== 8) return zoneStripped;
+  const prefix64 = full.slice(0, 4).map((h) => h.padStart(4, "0")).join(":");
+  return `${prefix64}::/64`;
+}
+
 function getClientIP(request: Request): string {
   const cfIp = request.headers.get("cf-connecting-ip");
   if (cfIp && cfIp.trim().length > 0) {
-    const normalized = cfIp.trim();
-    return normalized === "::1" ? "127.0.0.1" : normalized;
+    return normalizeNetworkIp(cfIp);
   }
   return "127.0.0.1";
 }
@@ -96,17 +117,30 @@ async function parseRoomMemberAction(request: Request): Promise<
   return { ok: true, creatorToken, viewerId, name, avatar };
 }
 
+const SAFE_DM_PAIR = /^[a-z0-9-]{8,64}:[a-z0-9-]{8,64}$/i;
+
 async function resolveScope(
   env: Env,
   request: Request,
   mode: string,
   roomId: string,
   authVerifier: string,
-  dmPair = ""
+  dmPair = "",
+  viewerId = ""
 ): Promise<{ ok: true; scopeKey: string; authHash: string } | { ok: false; status: number; error: string }> {
   const ip = getClientIP(request);
   const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
-  const dmSuffix = /^[a-z0-9:-]{17,130}$/i.test(dmPair) ? `:dm:${dmPair}` : "";
+  let dmSuffix = "";
+  if (dmPair) {
+    if (!SAFE_DM_PAIR.test(dmPair)) {
+      return { ok: false, status: 400, error: "Invalid DM pair identifier." };
+    }
+    const [p1, p2] = dmPair.split(":");
+    if (viewerId && viewerId !== p1 && viewerId !== p2) {
+      return { ok: false, status: 403, error: "Not a participant in this DM." };
+    }
+    dmSuffix = `:dm:${dmPair}`;
+  }
 
   if (mode === "public") {
     const ipHash = await sha256Hex(`${salt}:public:${ip}`);
@@ -122,6 +156,11 @@ async function resolveScope(
   }
 
   return { ok: false, status: 400, error: "Invalid mode." };
+}
+
+function getRoomKeyFromScope(scopeKey: string): string {
+  const idx = scopeKey.indexOf(":dm:");
+  return idx >= 0 ? scopeKey.slice(0, idx) : scopeKey;
 }
 
 async function readBodyWithLimit(request: Request, maxBytes: number): Promise<ArrayBuffer | null> {
@@ -193,8 +232,9 @@ export default {
 
     if (url.pathname === "/api/rooms" && request.method === "GET") {
       const networkHash = await getWifiNetworkHash(env, request);
+      const creatorToken = (request.headers.get("X-Creator-Token") || "").trim();
       const directory = getDirectoryStub(env);
-      const rooms = await directory.listRooms(networkHash);
+      const rooms = await directory.listRooms(networkHash, creatorToken);
       return withSecurityHeaders(Response.json({ rooms }));
     }
 
@@ -234,6 +274,7 @@ export default {
               : undefined,
           showTimers: Boolean(body.showTimers),
           showMembers: body.showMembers !== false,
+          showOnlineCount: body.showOnlineCount !== false,
           networkHash,
           creatorIpHash,
           listed: true,
@@ -271,35 +312,24 @@ export default {
 
       const hasShowTimers = typeof parsedBody.showTimers === "boolean";
       const hasShowMembers = typeof parsedBody.showMembers === "boolean";
-      if (!hasShowTimers && !hasShowMembers) {
+      const hasShowOnlineCount = typeof parsedBody.showOnlineCount === "boolean";
+      if (!hasShowTimers && !hasShowMembers && !hasShowOnlineCount) {
         return withSecurityHeaders(
-          Response.json({ error: "Expected boolean showTimers or showMembers." }, { status: 400 })
+          Response.json(
+            { error: "Expected boolean showTimers, showMembers, or showOnlineCount." },
+            { status: 400 }
+          )
         );
       }
-      let latestRoom = undefined;
-      if (hasShowTimers) {
-        const res = await directory.setTimersVisibility(
-          roomId,
-          creatorToken,
-          Boolean(parsedBody.showTimers)
-        );
-        if (!res.ok) {
-          return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
-        }
-        latestRoom = res.room;
+      const res = await directory.updateRoomSettings(roomId, creatorToken, {
+        ...(hasShowTimers ? { showTimers: Boolean(parsedBody.showTimers) } : {}),
+        ...(hasShowMembers ? { showMembers: Boolean(parsedBody.showMembers) } : {}),
+        ...(hasShowOnlineCount ? { showOnlineCount: Boolean(parsedBody.showOnlineCount) } : {}),
+      });
+      if (!res.ok) {
+        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
       }
-      if (hasShowMembers) {
-        const res = await directory.setMembersVisibility(
-          roomId,
-          creatorToken,
-          Boolean(parsedBody.showMembers)
-        );
-        if (!res.ok) {
-          return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
-        }
-        latestRoom = res.room;
-      }
-      return withSecurityHeaders(Response.json({ ok: true, room: latestRoom }));
+      return withSecurityHeaders(Response.json({ ok: true, room: res.room }));
     }
 
     const kickMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/kick$/i);
@@ -403,12 +433,23 @@ export default {
       const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : 0;
 
       const dmPair = typeof body.dmPair === "string" ? body.dmPair.trim() : "";
+      const viewerId = (
+        request.headers.get("X-Viewer-Id") ||
+        (typeof body.viewerId === "string" ? body.viewerId : "")
+      ).trim();
+      const viewerToken = (
+        request.headers.get("X-Viewer-Token") ||
+        (typeof body.viewerToken === "string" ? body.viewerToken : "")
+      ).trim();
 
       if (!senderToken) {
         return withSecurityHeaders(Response.json({ error: "Missing sender token." }, { status: 400 }));
       }
+      if (!viewerId || !viewerToken) {
+        return withSecurityHeaders(Response.json({ error: "Missing viewer credentials." }, { status: 401 }));
+      }
 
-      const scope = await resolveScope(env, request, mode, roomId, authVerifier, dmPair);
+      const scope = await resolveScope(env, request, mode, roomId, authVerifier, dmPair, viewerId);
       if (!scope.ok) {
         return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
       }
@@ -431,6 +472,20 @@ export default {
         if (typeof check.room?.messageTtlMs === "number") {
           fileTtlMs = check.room.messageTtlMs;
         }
+      }
+
+      const roomStub = env.CLIPBOARD_ROOM.get(
+        env.CLIPBOARD_ROOM.idFromName(getRoomKeyFromScope(scope.scopeKey))
+      );
+      const viewerAuth = await roomStub.authorizeViewerForFile(
+        viewerId,
+        viewerToken,
+        mode === "private"
+      );
+      if (!viewerAuth.ok) {
+        return withSecurityHeaders(
+          Response.json({ error: viewerAuth.error || "Forbidden" }, { status: viewerAuth.status })
+        );
       }
 
       const uploadIpHash = await sha256Hex(`${salt}:upload:${ip}`);
@@ -458,6 +513,7 @@ export default {
         return withSecurityHeaders(Response.json({ error: initResult.error }, { status: 400 }));
       }
 
+      await roomStub.registerPendingFile(fileId).catch(() => {});
       return withSecurityHeaders(Response.json({ fileId }, { status: 201 }));
     }
 
@@ -470,14 +526,33 @@ export default {
       const auth = (request.headers.get("X-Room-Auth") || "").trim();
       const senderToken = (request.headers.get("X-Sender-Token") || "").trim();
       const dmPair = (request.headers.get("X-DM-Pair") || "").trim();
+      const viewerId = (request.headers.get("X-Viewer-Id") || "").trim();
+      const viewerToken = (request.headers.get("X-Viewer-Token") || "").trim();
 
       if (!senderToken) {
         return withSecurityHeaders(Response.json({ error: "Missing sender token." }, { status: 400 }));
       }
+      if (!viewerId || !viewerToken) {
+        return withSecurityHeaders(Response.json({ error: "Missing viewer credentials." }, { status: 401 }));
+      }
 
-      const scope = await resolveScope(env, request, mode, roomId, auth, dmPair);
+      const scope = await resolveScope(env, request, mode, roomId, auth, dmPair, viewerId);
       if (!scope.ok) {
         return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
+      }
+
+      const roomStub = env.CLIPBOARD_ROOM.get(
+        env.CLIPBOARD_ROOM.idFromName(getRoomKeyFromScope(scope.scopeKey))
+      );
+      const viewerAuth = await roomStub.authorizeViewerForFile(
+        viewerId,
+        viewerToken,
+        mode === "private"
+      );
+      if (!viewerAuth.ok) {
+        return withSecurityHeaders(
+          Response.json({ error: viewerAuth.error || "Forbidden" }, { status: viewerAuth.status })
+        );
       }
 
       const ownerHash = await sha256Hex(senderToken);
@@ -499,10 +574,30 @@ export default {
       const roomId = (request.headers.get("X-Room-Id") || "").trim();
       const auth = (request.headers.get("X-Room-Auth") || "").trim();
       const dmPair = (request.headers.get("X-DM-Pair") || "").trim();
+      const viewerId = (request.headers.get("X-Viewer-Id") || "").trim();
+      const viewerToken = (request.headers.get("X-Viewer-Token") || "").trim();
 
-      const scope = await resolveScope(env, request, mode, roomId, auth, dmPair);
+      if (!viewerId || !viewerToken) {
+        return withSecurityHeaders(Response.json({ error: "Missing viewer credentials." }, { status: 401 }));
+      }
+
+      const scope = await resolveScope(env, request, mode, roomId, auth, dmPair, viewerId);
       if (!scope.ok) {
         return withSecurityHeaders(Response.json({ error: scope.error }, { status: scope.status }));
+      }
+
+      const roomStub = env.CLIPBOARD_ROOM.get(
+        env.CLIPBOARD_ROOM.idFromName(getRoomKeyFromScope(scope.scopeKey))
+      );
+      const viewerAuth = await roomStub.authorizeViewerForFile(
+        viewerId,
+        viewerToken,
+        mode === "private"
+      );
+      if (!viewerAuth.ok) {
+        return withSecurityHeaders(
+          Response.json({ error: viewerAuth.error || "Forbidden" }, { status: viewerAuth.status })
+        );
       }
 
       const callerNetworkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
@@ -563,6 +658,8 @@ export default {
         headers.delete("X-Private-Message-Ttl-Ms");
         headers.delete("X-Is-Creator");
         headers.delete("X-Show-Members");
+        headers.delete("X-Show-Online-Count");
+        headers.delete("X-Visibility-Version");
         headers.set("X-Room-Key", roomKey);
         const forwarded = new Request(request.url, { headers, method: request.method });
         return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
@@ -596,6 +693,8 @@ export default {
           headers.set("X-Is-Creator", "1");
         }
         headers.set("X-Show-Members", result.room?.showMembers === false ? "0" : "1");
+        headers.set("X-Show-Online-Count", result.room?.showOnlineCount === false ? "0" : "1");
+        headers.set("X-Visibility-Version", String(result.showMembersVersion || 1));
         if (typeof result.room?.messageTtlMs === "number") {
           headers.set("X-Private-Message-Ttl-Ms", String(result.room.messageTtlMs));
         }

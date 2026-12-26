@@ -244,6 +244,7 @@ export class MediaEditor {
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && this.isOpen && (this.cropMenuOpen || this.drawMenuOpen)) {
+        e.stopImmediatePropagation();
         e.stopPropagation();
         this.cropMenuOpen = false;
         this.drawMenuOpen = false;
@@ -631,6 +632,9 @@ export class MediaEditor {
       this.sourceVideo.play().catch(() => {});
       this.isPlaying = true;
       this.dom.playPauseBtn.textContent = "Pause";
+      if (!this.rafId) {
+        this.rafId = requestAnimationFrame(() => this.resizeAndDrawLoop());
+      }
     } else {
       this.sourceVideo.pause();
       this.isPlaying = false;
@@ -639,6 +643,11 @@ export class MediaEditor {
   }
 
   async open({ file, mode = "image", quality = "original" }) {
+    if (this.resolvePromise) {
+      const prevResolve = this.resolvePromise;
+      this.resolvePromise = null;
+      prevResolve(null);
+    }
     this.cleanupMedia();
     this.mode = mode;
     this.file = file;
@@ -719,6 +728,7 @@ export class MediaEditor {
   }
 
   resizeAndDrawLoop() {
+    this.rafId = null;
     if (!this.isOpen) return;
     if (this.mode === "video" && this.sourceVideo && !this.sourceVideo.paused) {
       if (this.sourceVideo.currentTime >= this.trimEnd) {
@@ -729,7 +739,7 @@ export class MediaEditor {
       }
     }
     this.drawFrame();
-    if (this.mode === "video") {
+    if (this.mode === "video" && this.sourceVideo && !this.sourceVideo.paused) {
       this.rafId = requestAnimationFrame(() => this.resizeAndDrawLoop());
     }
   }
@@ -840,11 +850,11 @@ export class MediaEditor {
     const nativeScale = Math.max(tw / imgW, th / imgH, 1);
     let backingScale =
       this.mode === "video"
-        ? baseDpr
+        ? Math.min(baseDpr, 2)
         : Math.min(3, Math.max(baseDpr, Math.min(nativeScale, this.zoom > 1.15 ? 3 : 2)));
     const maxEdge = Math.max(totalW, totalH) * backingScale;
-    if (this.mode !== "video" && maxEdge > 2200) {
-      backingScale = Math.max(baseDpr, 2200 / Math.max(totalW, totalH));
+    if (maxEdge > 2200) {
+      backingScale = Math.max(1, 2200 / Math.max(totalW, totalH));
     }
     const backingW = Math.round(totalW * backingScale);
     const backingH = Math.round(totalH * backingScale);
@@ -1125,10 +1135,10 @@ export class MediaEditor {
         this.zoom = MIN_ZOOM;
         this.pan = { x: 0.5, y: 0.5 };
       } else {
-        const vw = 1 / this.zoom;
+        const { vw, vh } = this.getViewportSizeNorm();
         const vx = this.pinchState.anchorX - fx * vw;
-        const vy = this.pinchState.anchorY - fy * vw;
-        this.pan = { x: vx + vw / 2, y: vy + vw / 2 };
+        const vy = this.pinchState.anchorY - fy * vh;
+        this.pan = { x: vx + vw / 2, y: vy + vh / 2 };
         this.clampPan();
       }
       this.syncZoomControls();
@@ -1225,6 +1235,10 @@ export class MediaEditor {
         } else {
           h = Math.min(h, 1 - y);
           w = clamp((h * th * targetRatio) / tw, minSize, 1 - x);
+          if (this.dragMode.includes("w")) {
+            const right = this.cropStart.x + this.cropStart.w;
+            x = clamp(right - w, 0, Math.max(0, 1 - minSize));
+          }
           h = (w * tw) / targetRatio / th;
         }
       }
@@ -1363,6 +1377,7 @@ export class MediaEditor {
     this.lowPreviewTimer = setTimeout(async () => {
       this.lowPreviewTimer = null;
       if (!this.isOpen || gen !== this.lowPreviewGen || !this.sourceImg) return;
+      let pendingUrl = null;
       try {
         const sw = this.sourceImg.naturalWidth || this.sourceImg.width || 1;
         const sh = this.sourceImg.naturalHeight || this.sourceImg.height || 1;
@@ -1375,6 +1390,7 @@ export class MediaEditor {
         if (!blob) blob = await new Promise((res) => c.toBlob(res, "image/jpeg", preset.q));
         if (!blob || !this.isOpen || gen !== this.lowPreviewGen) return;
         const url = URL.createObjectURL(blob);
+        pendingUrl = url;
         const img = new Image();
         img.src = url;
         await new Promise((resolve, reject) => {
@@ -1383,8 +1399,10 @@ export class MediaEditor {
         });
         if (!this.isOpen || gen !== this.lowPreviewGen) {
           URL.revokeObjectURL(url);
+          pendingUrl = null;
           return;
         }
+        pendingUrl = null;
         this.lowPreviewUrl = url;
         this.lowPreviewImg = img;
         if (this.dom.exportStatus && !this.isExporting) {
@@ -1397,6 +1415,10 @@ export class MediaEditor {
         }
         this.drawFrame();
       } catch {
+        if (pendingUrl) {
+          URL.revokeObjectURL(pendingUrl);
+          pendingUrl = null;
+        }
         if (this.dom.exportStatus && !this.isExporting) {
           this.dom.exportStatus.textContent = `${preset.label} quality (${preset.maxDim}px · q${Math.round(preset.q * 100)})`;
         }
@@ -1419,11 +1441,6 @@ export class MediaEditor {
 
   exportCroppedImageCanvas(maxDim = 1400) {
     const { tw, th } = this.getTransformedSize();
-    const full = document.createElement("canvas");
-    full.width = tw;
-    full.height = th;
-    this.drawMediaAndStrokes(full.getContext("2d"), tw, th, 1, true);
-
     const sx = Math.round(this.crop.x * tw);
     const sy = Math.round(this.crop.y * th);
     const sw = Math.max(1, Math.round(this.crop.w * tw));
@@ -1436,7 +1453,15 @@ export class MediaEditor {
     const out = document.createElement("canvas");
     out.width = outW;
     out.height = outH;
-    out.getContext("2d").drawImage(full, sx, sy, sw, sh, 0, 0, outW, outH);
+    const outCtx = out.getContext("2d");
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = "high";
+    const scaleX = outW / sw;
+    const scaleY = outH / sh;
+    outCtx.save();
+    outCtx.translate(-sx * scaleX, -sy * scaleY);
+    this.drawMediaAndStrokes(outCtx, tw * scaleX, th * scaleY, 1, true);
+    outCtx.restore();
     return out;
   }
 
@@ -1454,11 +1479,8 @@ export class MediaEditor {
     const scale = Math.min(1, 960 / Math.max(sw, sh));
     const outW = Math.max(2, Math.round((sw * scale) / 2) * 2);
     const outH = Math.max(2, Math.round((sh * scale) / 2) * 2);
-
-    const stage = document.createElement("canvas");
-    stage.width = tw;
-    stage.height = th;
-    const stageCtx = stage.getContext("2d");
+    const scaleX = outW / sw;
+    const scaleY = outH / sh;
 
     const outCanvas = document.createElement("canvas");
     outCanvas.width = outW;
@@ -1477,58 +1499,116 @@ export class MediaEditor {
       // Proceed video-only if audio capture is unavailable
     }
 
-    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-      ? "video/webm;codecs=vp9"
-      : "video/webm";
-    const recorder = new MediaRecorder(videoStream, { mimeType: mime, videoBitsPerSecond: 2_200_000 });
+    const mimeCandidates = [
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm",
+      "video/mp4",
+    ];
+    const supportedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+    const recorderOpts = supportedMime
+      ? { mimeType: supportedMime, videoBitsPerSecond: 2_200_000 }
+      : { videoBitsPerSecond: 2_200_000 };
+    const recorder = new MediaRecorder(videoStream, recorderOpts);
+    this.activeRecorder = recorder;
+    const finalMime = recorder.mimeType || supportedMime || "video/webm";
+    const ext = finalMime.includes("mp4") ? "mp4" : "webm";
     const chunks = [];
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
 
+    const stopTracks = () => {
+      try {
+        videoStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+    };
+
     const donePromise = new Promise((resolve, reject) => {
       recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: "video/webm" });
-        const baseName = (this.file.name || "video").replace(/\.[^.]+$/, "");
-        resolve(new File([blob], `${baseName}-edited.webm`, { type: "video/webm" }));
-      };
-      recorder.onerror = (e) => reject(e.error || new Error("Video export failed."));
-    });
-
-    this.sourceVideo.pause();
-    this.sourceVideo.currentTime = this.trimStart;
-    await new Promise((r) => {
-      this.sourceVideo.onseeked = r;
-    });
-
-    const durationSpan = Math.max(0.2, this.trimEnd - this.trimStart);
-    recorder.start(200);
-    await this.sourceVideo.play();
-
-    await new Promise((resolve) => {
-      const pump = () => {
-        if (!this.isOpen || this.sourceVideo.ended || this.sourceVideo.currentTime >= this.trimEnd) {
-          this.sourceVideo.pause();
-          resolve();
+        stopTracks();
+        this.activeRecorder = null;
+        if (!this.isOpen) {
+          reject(new Error("Video export cancelled."));
           return;
         }
-        stageCtx.clearRect(0, 0, tw, th);
-        this.drawMediaAndStrokes(stageCtx, tw, th);
-        outCtx.clearRect(0, 0, outW, outH);
-        outCtx.drawImage(stage, sx, sy, sw, sh, 0, 0, outW, outH);
-
-        const pct = Math.min(
-          99,
-          Math.round(((this.sourceVideo.currentTime - this.trimStart) / durationSpan) * 100)
-        );
-        this.dom.exportStatus.textContent = `Rendering video… ${pct}%`;
-        requestAnimationFrame(pump);
+        const blob = new Blob(chunks, { type: finalMime });
+        const baseName = (this.file?.name || "video").replace(/\.[^.]+$/, "");
+        resolve(new File([blob], `${baseName}-edited.${ext}`, { type: finalMime }));
       };
-      requestAnimationFrame(pump);
+      recorder.onerror = (e) => {
+        stopTracks();
+        this.activeRecorder = null;
+        reject(e.error || new Error("Video export failed."));
+      };
     });
 
-    recorder.stop();
-    return donePromise;
+    try {
+      const vid = this.sourceVideo;
+      if (!vid) throw new Error("Video export cancelled.");
+      vid.pause();
+      if (Math.abs(vid.currentTime - this.trimStart) > 0.03) {
+        await new Promise((resolve) => {
+          const onSeek = () => {
+            vid.removeEventListener("seeked", onSeek);
+            resolve();
+          };
+          vid.addEventListener("seeked", onSeek, { once: true });
+          vid.currentTime = this.trimStart;
+          setTimeout(onSeek, 600);
+        });
+      }
+      if (!this.isOpen || !this.sourceVideo) throw new Error("Video export cancelled.");
+
+      const durationSpan = Math.max(0.2, this.trimEnd - this.trimStart);
+      recorder.start(200);
+      await this.sourceVideo.play();
+
+      await new Promise((resolve) => {
+        const pump = () => {
+          this.exportRafId = null;
+          if (
+            !this.isOpen ||
+            !this.sourceVideo ||
+            this.sourceVideo.ended ||
+            this.sourceVideo.currentTime >= this.trimEnd
+          ) {
+            this.sourceVideo?.pause();
+            resolve();
+            return;
+          }
+          outCtx.clearRect(0, 0, outW, outH);
+          outCtx.save();
+          outCtx.translate(-sx * scaleX, -sy * scaleY);
+          this.drawMediaAndStrokes(outCtx, tw * scaleX, th * scaleY, 1, true);
+          outCtx.restore();
+
+          const pct = Math.min(
+            99,
+            Math.round(((this.sourceVideo.currentTime - this.trimStart) / durationSpan) * 100)
+          );
+          if (this.dom.exportStatus) {
+            this.dom.exportStatus.textContent = `Rendering video… ${pct}%`;
+          }
+          this.exportRafId = requestAnimationFrame(pump);
+        };
+        this.exportRafId = requestAnimationFrame(pump);
+      });
+
+      if (recorder.state !== "inactive") recorder.stop();
+      return await donePromise;
+    } catch (err) {
+      if (this.exportRafId) {
+        cancelAnimationFrame(this.exportRafId);
+        this.exportRafId = null;
+      }
+      if (recorder.state !== "inactive") {
+        try { recorder.stop(); } catch {}
+      }
+      stopTracks();
+      this.activeRecorder = null;
+      throw err;
+    }
   }
 
   async applyAndFinish() {
@@ -1633,6 +1713,14 @@ export class MediaEditor {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.exportRafId) {
+      cancelAnimationFrame(this.exportRafId);
+      this.exportRafId = null;
+    }
+    if (this.activeRecorder && this.activeRecorder.state !== "inactive") {
+      try { this.activeRecorder.stop(); } catch {}
+    }
+    this.activeRecorder = null;
     if (this.sourceVideo) {
       this.sourceVideo.pause();
       this.sourceVideo.removeAttribute("src");
@@ -1640,6 +1728,14 @@ export class MediaEditor {
       this.sourceVideo = null;
     }
     this.sourceImg = null;
+    this.file = null;
+    this.strokes = [];
+    this.undoStack = [];
+    this.activeStroke = null;
+    if (this.inkCanvas) {
+      this.inkCanvas.width = 0;
+      this.inkCanvas.height = 0;
+    }
     if (this.objectUrl) {
       URL.revokeObjectURL(this.objectUrl);
       this.objectUrl = null;
