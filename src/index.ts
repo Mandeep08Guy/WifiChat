@@ -1,6 +1,6 @@
 import { ClipboardRoom } from "./room";
 import { RoomDirectory } from "./directory";
-import { FileStore } from "./filestore";
+import { FileStore, MAX_CHUNK_BYTES } from "./filestore";
 
 export { ClipboardRoom, RoomDirectory, FileStore };
 
@@ -122,6 +122,38 @@ async function resolveScope(
   }
 
   return { ok: false, status: 400, error: "Invalid mode." };
+}
+
+async function readBodyWithLimit(request: Request, maxBytes: number): Promise<ArrayBuffer | null> {
+  const clHeader = request.headers.get("Content-Length");
+  if (clHeader !== null) {
+    const cl = Number(clHeader);
+    if (!Number.isFinite(cl) || cl < 0 || cl > maxBytes) return null;
+  }
+  if (!request.body) return new ArrayBuffer(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {}
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out.buffer;
 }
 
 function isAllowedOrigin(request: Request, url: URL): boolean {
@@ -360,14 +392,6 @@ export default {
       const ip = getClientIP(request);
       const salt = env.ROOM_SALT || "local-dev-salt-change-in-prod";
       const directory = getDirectoryStub(env);
-      const uploadIpHash = await sha256Hex(`${salt}:upload:${ip}`);
-      const uploadRate = await directory.checkFileUploadRate(uploadIpHash);
-      if (!uploadRate.ok) {
-        return withSecurityHeaders(
-          Response.json({ error: uploadRate.error || "Too many uploads." }, { status: 429 })
-        );
-      }
-
       const networkHash = mode === "private" ? await getWifiNetworkHash(env, request) : "";
       let requiredFileNetworkHash: string | undefined;
       let fileTtlMs: number | undefined;
@@ -383,6 +407,14 @@ export default {
         if (typeof check.room?.messageTtlMs === "number") {
           fileTtlMs = check.room.messageTtlMs;
         }
+      }
+
+      const uploadIpHash = await sha256Hex(`${salt}:upload:${ip}`);
+      const uploadRate = await directory.checkFileUploadRate(uploadIpHash);
+      if (!uploadRate.ok) {
+        return withSecurityHeaders(
+          Response.json({ error: uploadRate.error || "Too many uploads." }, { status: 429 })
+        );
       }
 
       const fileId = crypto.randomUUID();
@@ -439,9 +471,9 @@ export default {
     if (chunkMatch) {
       const fileId = chunkMatch[1];
       const idx = Number.parseInt(chunkMatch[2], 10);
-      const mode = request.headers.get("X-Mode") || url.searchParams.get("mode") || "";
-      const roomId = (request.headers.get("X-Room-Id") || url.searchParams.get("roomId") || "").trim();
-      const auth = (request.headers.get("X-Room-Auth") || url.searchParams.get("auth") || "").trim();
+      const mode = request.headers.get("X-Mode") || "";
+      const roomId = (request.headers.get("X-Room-Id") || "").trim();
+      const auth = (request.headers.get("X-Room-Auth") || "").trim();
       const dmPair = (request.headers.get("X-DM-Pair") || "").trim();
 
       const scope = await resolveScope(env, request, mode, roomId, auth, dmPair);
@@ -458,7 +490,10 @@ export default {
           return withSecurityHeaders(Response.json({ error: "Missing sender token." }, { status: 400 }));
         }
         const ownerHash = await sha256Hex(senderToken);
-        const bytes = await request.arrayBuffer();
+        const bytes = await readBodyWithLimit(request, MAX_CHUNK_BYTES);
+        if (bytes === null) {
+          return withSecurityHeaders(Response.json({ error: "Chunk exceeds 4 MB limit." }, { status: 413 }));
+        }
         const res = await fileStub.putChunk(idx, bytes, scope.scopeKey, scope.authHash, ownerHash, callerNetworkHash);
         if (!res.ok) {
           return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
@@ -502,6 +537,7 @@ export default {
         const headers = new Headers(request.headers);
         headers.delete("X-Private-Room-Id");
         headers.delete("X-Private-Message-Ttl-Ms");
+        headers.set("X-Room-Key", roomKey);
         const forwarded = new Request(request.url, { headers, method: request.method });
         return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
       }
@@ -527,6 +563,7 @@ export default {
         const id = env.CLIPBOARD_ROOM.idFromName(roomKey);
         const headers = new Headers(request.headers);
         headers.set("X-Private-Room-Id", roomId);
+        headers.set("X-Room-Key", roomKey);
         if (typeof result.room?.messageTtlMs === "number") {
           headers.set("X-Private-Message-Ttl-Ms", String(result.room.messageTtlMs));
         }
@@ -535,6 +572,10 @@ export default {
       }
 
       return withSecurityHeaders(new Response("Invalid mode", { status: 400 }));
+    }
+
+    if (url.pathname.startsWith("/api/")) {
+      return withSecurityHeaders(Response.json({ error: "Method not allowed or endpoint not found." }, { status: 405 }));
     }
 
     const assetResponse = await env.ASSETS.fetch(request);

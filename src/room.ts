@@ -90,7 +90,7 @@ const MAX_DMS_PER_ROOM = 120;
 const MAX_WS_CHARS = 850_000;
 const MAX_PUBLIC_TEXT_CHARS = 32_768;
 const MAX_PUBLIC_IMAGE_CHARS = 650_000;
-const MAX_AVATAR_CHARS = 65_536;
+const MAX_AVATAR_CHARS = 12_000;
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const RATE_LIMIT_MAX_MSGS = 20;
 const PRESENCE_RATE_LIMIT_MAX = 15;
@@ -109,7 +109,16 @@ function sanitizeAvatar(raw: unknown): string {
 function sanitizePubJwk(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  if (obj.kty !== "EC" || obj.crv !== "P-256" || typeof obj.x !== "string" || typeof obj.y !== "string") {
+  if (
+    obj.kty !== "EC" ||
+    obj.crv !== "P-256" ||
+    typeof obj.x !== "string" ||
+    typeof obj.y !== "string" ||
+    obj.x.length === 0 ||
+    obj.x.length > 128 ||
+    obj.y.length === 0 ||
+    obj.y.length > 128
+  ) {
     return null;
   }
   return { kty: "EC", crv: "P-256", x: obj.x, y: obj.y };
@@ -205,11 +214,19 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
   }
 
+  private async getRoomScopeKey(): Promise<string> {
+    const stored = await this.ctx.storage.get<string>("roomKey");
+    if (stored) return stored;
+    const privId = await this.ctx.storage.get<string>("privateRoomId");
+    return privId ? `priv:${privId}` : "";
+  }
+
   private async wipeAssociatedFile(fileId?: string): Promise<void> {
     if (!fileId || !/^[a-f0-9-]{36}$/i.test(fileId)) return;
     try {
+      const baseScope = await this.getRoomScopeKey();
       const id = this.env.FILE_STORE.idFromName(fileId);
-      await this.env.FILE_STORE.get(id).wipe();
+      await this.env.FILE_STORE.get(id).wipeIfScopeMatches(baseScope);
     } catch {
       // Ignore if already expired
     }
@@ -738,14 +755,16 @@ export class ClipboardRoom extends DurableObject<Env> {
   ): string {
     const clean = baseName.trim().slice(0, 28);
     if (!takenLower.has(clean.toLowerCase())) return clean;
+    const stem = clean.replace(/(\s+(?:[2-9]|[1-9]\d{1,2}))+$/, "").trim() || clean;
+    if (!takenLower.has(stem.toLowerCase())) return stem;
     for (let i = 2; i < 500; i++) {
       const suffix = ` ${i}`;
-      const candidate = `${clean.slice(0, Math.max(1, 28 - suffix.length)).trimEnd()}${suffix}`;
+      const candidate = `${stem.slice(0, Math.max(1, 28 - suffix.length)).trimEnd()}${suffix}`;
       if (!takenLower.has(candidate.toLowerCase())) {
         return candidate;
       }
     }
-    return `${clean.slice(0, 20)}-${crypto.randomUUID().slice(0, 4)}`;
+    return `${stem.slice(0, 20)}-${crypto.randomUUID().slice(0, 4)}`;
   }
 
   private async broadcastPresence(exclude?: WebSocket | Set<WebSocket>): Promise<void> {
@@ -804,6 +823,11 @@ export class ClipboardRoom extends DurableObject<Env> {
       }
     } else if (existingTokenRow) {
       return new Response("Authentication token required for this identity.", { status: 403 });
+    }
+
+    const roomKeyHeader = (request.headers.get("X-Room-Key") || "").trim();
+    if (roomKeyHeader) {
+      await this.ctx.storage.put("roomKey", roomKeyHeader);
     }
 
     const privateRoomId = request.headers.get("X-Private-Room-Id");
@@ -1032,6 +1056,17 @@ export class ClipboardRoom extends DurableObject<Env> {
           this.safeSend(ws, { type: "error", message: "Encrypted message too large." });
           return;
         }
+        if (fileId) {
+          const baseScope = await this.getRoomScopeKey();
+          const ok = await this.env.FILE_STORE.get(this.env.FILE_STORE.idFromName(fileId)).verifyOwnerAndScope(
+            baseScope,
+            ownerHash
+          );
+          if (!ok) {
+            this.safeSend(ws, { type: "error", message: "File upload unauthorized or not found." });
+            return;
+          }
+        }
         msg = {
           id: crypto.randomUUID(),
           encrypted: true,
@@ -1139,6 +1174,18 @@ export class ClipboardRoom extends DurableObject<Env> {
           })
           .filter((x): x is MentionRef => Boolean(x));
 
+        const attachedFileId = fileMeta?.fileId ?? fileId;
+        if (attachedFileId) {
+          const baseScope = await this.getRoomScopeKey();
+          const ok = await this.env.FILE_STORE.get(
+            this.env.FILE_STORE.idFromName(attachedFileId)
+          ).verifyOwnerAndScope(baseScope, ownerHash);
+          if (!ok) {
+            this.safeSend(ws, { type: "error", message: "File upload unauthorized or not found." });
+            return;
+          }
+        }
+
         msg = {
           id: crypto.randomUUID(),
           encrypted: false,
@@ -1146,7 +1193,7 @@ export class ClipboardRoom extends DurableObject<Env> {
           payload: textPayload,
           imageData: kind === "image" ? imageData : undefined,
           fileMeta,
-          fileId: fileMeta?.fileId ?? fileId,
+          fileId: attachedFileId,
           mentions: mentions.length > 0 ? mentions : undefined,
           replyTo,
           senderName,
@@ -1188,6 +1235,18 @@ export class ClipboardRoom extends DurableObject<Env> {
         typeof data.fileId === "string" && /^[a-f0-9-]{36}$/i.test(data.fileId)
           ? data.fileId
           : undefined;
+      if (fileId) {
+        const baseScope = await this.getRoomScopeKey();
+        const dmPair = [attachment.viewerId, recipientId].sort().join(":");
+        const expectedScope = baseScope ? `${baseScope}:dm:${dmPair}` : "";
+        const ok = await this.env.FILE_STORE.get(
+          this.env.FILE_STORE.idFromName(fileId)
+        ).verifyOwnerAndScope(expectedScope, ownerHash);
+        if (!ok) {
+          this.safeSend(ws, { type: "error", message: "File upload unauthorized or not found." });
+          return;
+        }
+      }
 
       const senderName =
         !isPlaceholderMemberName(attachment.name)

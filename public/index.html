@@ -7,8 +7,12 @@
     content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Wifzy (WifiChat) — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat</title>
   <meta name="application-name" content="Wifzy" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Wifzy" />
-  <meta name="theme-color" content="#0f766e" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f6f3eb" />
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -670,6 +674,14 @@
   <div id="imageLightbox" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="lightbox-wrap">
       <div class="lightbox-actions">
+        <button id="copyLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-copy hidden" type="button"
+          aria-label="Copy image" title="Copy image">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
         <button id="downloadLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-download" type="button"
           aria-label="Download" title="Download">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1"
@@ -681,8 +693,13 @@
         </button>
         <button id="closeLightboxBtn" class="modal-close-x lightbox-action-btn" type="button" aria-label="Close">×</button>
       </div>
-      <img id="lightboxImg" alt="Shared preview" class="hidden" />
+      <img id="lightboxImg" alt="Shared preview" class="hidden" draggable="false" />
       <video id="lightboxVideo" controls playsinline class="hidden"></video>
+    </div>
+    <div id="lightboxZoomBar" class="lightbox-zoom-bar hidden" role="group" aria-label="Zoom controls">
+      <button id="lightboxZoomOutBtn" class="lightbox-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="lightboxZoomResetBtn" class="lightbox-zoom-btn lightbox-zoom-pct" type="button" aria-label="Reset zoom" title="Reset zoom">100%</button>
+      <button id="lightboxZoomInBtn" class="lightbox-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
     </div>
   </div>
 
@@ -694,7 +711,7 @@
         <h2 id="editorModalTitle" class="hand-title">Edit Image</h2>
         <div class="editor-header-actions">
           <button id="editorHdBtn" class="pill-chip-btn editor-hd-btn" type="button" aria-pressed="false"
-            title="Send full quality without compression (applies to sent file)">HD</button>
+            title="Tap to cycle quality: Original → Medium → Low">Original</button>
           <button id="editorCloseBtn" class="modal-close-x inline" type="button" aria-label="Close">×</button>
         </div>
       </div>
@@ -839,8 +856,11 @@
                   aria-label="Reset all edits">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                    <path d="M3 3v5h5" />
+                    <path d="M12 3v7" />
+                    <path d="M7 10h10v3H7z" />
+                    <path d="M7 13l-2 7h14l-2-7" />
+                    <path d="M9.5 16.5V20" />
+                    <path d="M14.5 16.5V20" />
                   </svg>
                 </button>
               </div>
@@ -941,7 +961,9 @@
             (folders and large mixed batches auto-zip right in your browser) with <strong>Pause / Resume / Cancel</strong>.
             Use the <strong>paperclip</strong> for <strong>Gallery</strong>, <strong>Files</strong>, or
             <strong>Folder</strong>, or the <strong>clipboard</strong> icon to paste copied screenshots or text in one tap. Single photos and supported
-            videos open an editor to crop, rotate, flip, mark up, or trim before sending.</p>
+            videos open an editor to crop, rotate, flip, mark up, or trim before sending. For larger photos, tap the
+            quality button to cycle <strong>Original</strong> (default, full resolution), <strong>Medium</strong> (balanced,
+            up to 1600px), or <strong>Low</strong> (smallest, up to 960px) with a live preview and estimated size.</p>
         </section>
 
         <section class="info-guide-card">

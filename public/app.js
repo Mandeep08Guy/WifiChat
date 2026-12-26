@@ -170,17 +170,21 @@ function saveDismissedIdSet(clientId, keyPrefix, set) {
   }
 }
 
-function loadHdPreference() {
+function loadQualityPreference() {
   try {
-    return localStorage.getItem("wifidrop_hd_images") === "1";
+    const val = localStorage.getItem("wifidrop_image_quality");
+    return val === "medium" || val === "low" ? val : "original";
   } catch {
-    return false;
+    return "original";
   }
 }
 
-function saveHdPreference(enabled) {
+function saveQualityPreference(q) {
   try {
-    localStorage.setItem("wifidrop_hd_images", enabled ? "1" : "0");
+    localStorage.setItem(
+      "wifidrop_image_quality",
+      q === "medium" || q === "low" ? q : "original"
+    );
   } catch {
     // Ignore storage errors
   }
@@ -240,7 +244,7 @@ const state = {
   draftMentions: new Map(),
   expandedLongMsgIds: new Set(),
   isSelectMode: false,
-  hdImages: loadHdPreference(),
+  imageQuality: loadQualityPreference(),
   selectedMsgIds: new Set(),
   openMenuMsgId: null,
   openMenuTriggerEl: null,
@@ -419,10 +423,15 @@ const els = {
   secretToPrivateBtn: document.getElementById("secretToPrivateBtn"),
   postPublicAnywayBtn: document.getElementById("postPublicAnywayBtn"),
   imageLightbox: document.getElementById("imageLightbox"),
+  copyLightboxBtn: document.getElementById("copyLightboxBtn"),
   downloadLightboxBtn: document.getElementById("downloadLightboxBtn"),
   closeLightboxBtn: document.getElementById("closeLightboxBtn"),
   lightboxImg: document.getElementById("lightboxImg"),
   lightboxVideo: document.getElementById("lightboxVideo"),
+  lightboxZoomBar: document.getElementById("lightboxZoomBar"),
+  lightboxZoomOutBtn: document.getElementById("lightboxZoomOutBtn"),
+  lightboxZoomResetBtn: document.getElementById("lightboxZoomResetBtn"),
+  lightboxZoomInBtn: document.getElementById("lightboxZoomInBtn"),
   toast: document.getElementById("toast"),
 };
 
@@ -444,14 +453,10 @@ const mediaEditor = new MediaEditor({
   undoBtn: document.getElementById("editorUndoBtn"),
   resetBtn: document.getElementById("editorResetBtn"),
   hdBtn: document.getElementById("editorHdBtn"),
-  onHdChange: (nextHd) => {
-    state.hdImages = Boolean(nextHd);
-    saveHdPreference(state.hdImages);
-    showToast(
-      state.hdImages
-        ? "HD on — sent file keeps full quality"
-        : "HD off — compact preview for small images"
-    );
+  onQualityChange: (nextQuality) => {
+    state.imageQuality =
+      nextQuality === "medium" || nextQuality === "low" ? nextQuality : "original";
+    saveQualityPreference(state.imageQuality);
   },
   zoomOutBtn: document.getElementById("editorZoomOutBtn"),
   zoomResetBtn: document.getElementById("editorZoomResetBtn"),
@@ -4908,7 +4913,14 @@ function normalizeThemeName(raw) {
 function syncThemeControls() {
   const root = document.documentElement;
   const modePref = root.getAttribute("data-mode-pref") || "light";
+  const resolvedMode = root.getAttribute("data-mode") === "dark" ? "dark" : "light";
   const theme = normalizeThemeName(root.getAttribute("data-theme") || "paper");
+
+  root.style.colorScheme = resolvedMode;
+  const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (colorSchemeMeta) {
+    colorSchemeMeta.setAttribute("content", resolvedMode);
+  }
 
   document.querySelectorAll("[data-mode-pref]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.modePref === modePref);
@@ -4916,6 +4928,19 @@ function syncThemeControls() {
   document.querySelectorAll(".palette-btn[data-theme]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.theme === theme);
   });
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    const bgVar = getComputedStyle(root).getPropertyValue("--bg-primary").trim();
+    const isColor = /^(#[0-9a-f]{3,8}|rgba?\()/i.test(bgVar);
+    if (isColor) {
+      themeMeta.setAttribute("content", bgVar);
+    } else if (document.body) {
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      if (bodyBg && bodyBg !== "rgba(0, 0, 0, 0)") {
+        themeMeta.setAttribute("content", bodyBg);
+      }
+    }
+  }
 }
 
 function applyAppearance({ modePref, theme }) {
@@ -5276,12 +5301,15 @@ function makeUniqueLocalName(baseName) {
   const clean = String(baseName || "Guest").trim().slice(0, 24) || "Guest";
   const taken = getTakenRoomNames();
   if (!taken.has(clean.toLowerCase())) return clean;
+  // Strip repeated duplicate suffixes (e.g. "Mandeep 2 2 2" -> "Mandeep") so collisions increment cleanly to 2, 3, 4...
+  const stem = clean.replace(/(\s+(?:[2-9]|[1-9]\d{1,2}))+$/, "").trim() || clean;
+  if (!taken.has(stem.toLowerCase())) return stem;
   for (let i = 2; i < 500; i++) {
     const suffix = ` ${i}`;
-    const candidate = `${clean.slice(0, Math.max(1, 24 - suffix.length)).trimEnd()}${suffix}`;
+    const candidate = `${stem.slice(0, Math.max(1, 24 - suffix.length)).trimEnd()}${suffix}`;
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
-  return `${clean.slice(0, 18)}-${state.clientId.slice(0, 4)}`;
+  return `${stem.slice(0, 18)}-${state.clientId.slice(0, 4)}`;
 }
 
 function isPlaceholderDeviceName(name) {
@@ -7355,7 +7383,7 @@ async function copyImageToClipboard(dataUrl) {
   }
   const link = document.createElement("a");
   link.href = dataUrl;
-  link.download = `wifzy-${Date.now()}.png`;
+  link.download = `${IS_WIFZY ? "wifzy" : "wifichat"}-${Date.now()}.png`;
   link.click();
   return "downloaded";
 }
@@ -7590,6 +7618,70 @@ async function downloadChunkedFile(fileMeta, buttonEl, dmContext = null) {
 
 let activeLightboxBlobUrl = null;
 let activeLightboxMedia = null;
+let lbZoom = 1;
+let lbPanX = 0;
+let lbPanY = 0;
+let lbPointers = new Map();
+let lbPinchStartDist = 0;
+let lbPinchStartZoom = 1;
+let lbPanDrag = null;
+let lbLastTap = null;
+let lbTapStart = null;
+let lbLastTouchAt = 0;
+
+function clampLightboxPan() {
+  if (lbZoom <= 1.01) {
+    lbPanX = 0;
+    lbPanY = 0;
+    return;
+  }
+  const w = els.lightboxImg?.clientWidth || window.innerWidth * 0.9;
+  const h = els.lightboxImg?.clientHeight || window.innerHeight * 0.8;
+  const maxX = Math.max(0, (w * lbZoom - w) / 2 + Math.min(w * 0.25, 120));
+  const maxY = Math.max(0, (h * lbZoom - h) / 2 + Math.min(h * 0.25, 120));
+  lbPanX = Math.max(-maxX, Math.min(maxX, lbPanX));
+  lbPanY = Math.max(-maxY, Math.min(maxY, lbPanY));
+}
+
+function applyLightboxTransform() {
+  const img = els.lightboxImg;
+  if (!img) return;
+  clampLightboxPan();
+  img.style.transform =
+    lbZoom > 1.01
+      ? `translate3d(${lbPanX.toFixed(1)}px, ${lbPanY.toFixed(1)}px, 0) scale(${lbZoom.toFixed(3)})`
+      : "";
+  img.classList.toggle("is-zoomed", lbZoom > 1.01);
+  if (els.lightboxZoomResetBtn) {
+    els.lightboxZoomResetBtn.textContent = `${Math.round(lbZoom * 100)}%`;
+    els.lightboxZoomResetBtn.disabled = lbZoom <= 1.01;
+  }
+  if (els.lightboxZoomOutBtn) els.lightboxZoomOutBtn.disabled = lbZoom <= 1.01;
+  if (els.lightboxZoomInBtn) els.lightboxZoomInBtn.disabled = lbZoom >= 4.99;
+}
+
+function setLightboxZoom(nextZoom) {
+  lbZoom = Math.max(1, Math.min(5, nextZoom));
+  if (lbZoom <= 1.01) {
+    lbZoom = 1;
+    lbPanX = 0;
+    lbPanY = 0;
+  }
+  applyLightboxTransform();
+}
+
+function resetLightboxZoom() {
+  lbZoom = 1;
+  lbPanX = 0;
+  lbPanY = 0;
+  lbPointers.clear();
+  lbPinchStartDist = 0;
+  lbPanDrag = null;
+  lbLastTap = null;
+  lbTapStart = null;
+  els.lightboxImg?.classList.remove("is-dragging");
+  applyLightboxTransform();
+}
 
 function inferLightboxFileName(media) {
   if (media?.fileName) return media.fileName;
@@ -7611,6 +7703,25 @@ function downloadActiveLightboxMedia() {
   link.click();
   link.remove();
   showToast("Downloaded!");
+}
+
+async function copyActiveLightboxMedia() {
+  if (!activeLightboxMedia?.src || activeLightboxMedia.kind !== "image") return;
+  const result = await copyImageToClipboard(activeLightboxMedia.src);
+  if (els.copyLightboxBtn) {
+    els.copyLightboxBtn.innerHTML = CHECK_SVG;
+    els.copyLightboxBtn.classList.add("copied");
+    setTimeout(() => {
+      if (!els.copyLightboxBtn) return;
+      els.copyLightboxBtn.innerHTML = COPY_SVG;
+      els.copyLightboxBtn.classList.remove("copied");
+    }, 1500);
+  }
+  showToast(
+    result === "copied"
+      ? "Image copied to clipboard!"
+      : "Image saved to downloads!"
+  );
 }
 
 function openLightboxMedia({ kind, src, fileName = "", isBlobUrl = false }) {
@@ -7644,10 +7755,22 @@ function openLightboxMedia({ kind, src, fileName = "", isBlobUrl = false }) {
     els.lightboxImg.classList.remove("hidden");
     els.lightboxImg.src = src;
   }
+  if (els.copyLightboxBtn) {
+    const canCopy =
+      kind === "image" &&
+      Boolean(navigator.clipboard?.write && typeof ClipboardItem !== "undefined");
+    els.copyLightboxBtn.classList.toggle("hidden", !canCopy);
+    els.copyLightboxBtn.innerHTML = COPY_SVG;
+    els.copyLightboxBtn.classList.remove("copied");
+  }
+  resetLightboxZoom();
+  els.lightboxZoomBar?.classList.toggle("hidden", kind !== "image");
   els.imageLightbox.classList.remove("hidden");
 }
 
 function closeLightbox() {
+  resetLightboxZoom();
+  els.lightboxZoomBar?.classList.add("hidden");
   els.lightboxVideo.pause();
   els.lightboxVideo.removeAttribute("src");
   els.lightboxImg.removeAttribute("src");
@@ -8398,7 +8521,8 @@ async function sendFileOrImage(file, skipEditor = false) {
 
   const targetDmPeer = state.dmPeer;
   const pendingReply = state.replyTo ? { ...state.replyTo } : null;
-  let forceFullQuality = state.hdImages;
+  let selectedQuality = state.imageQuality;
+  let editorHandledImage = false;
 
   // Open Crop/Rotate/Markup/Trim editor for images and browser-supported videos
   if (!skipEditor) {
@@ -8411,12 +8535,13 @@ async function sendFileOrImage(file, skipEditor = false) {
         const edited = await mediaEditor.open({
           file,
           mode: isSupportedVideo ? "video" : "image",
-          hd: state.hdImages,
+          quality: state.imageQuality,
         });
         if (!edited || !edited.file) return false;
         file = edited.file;
-        if (typeof edited.hd === "boolean") {
-          forceFullQuality = edited.hd;
+        if (!isSupportedVideo) editorHandledImage = true;
+        if (edited.quality === "original" || edited.quality === "medium" || edited.quality === "low") {
+          selectedQuality = edited.quality;
         }
         if (file.size > MAX_FILE_BYTES) {
           showToast("Edited file exceeds the 200 MB limit.");
@@ -8428,18 +8553,33 @@ async function sendFileOrImage(file, skipEditor = false) {
     }
   }
 
-  // Fast inline preview path for small images (<= 450 KB) when HD is off
+  // Fast inline preview path for small images (<= 450 KB): preserve exact bytes when Original or already processed by editor
   const isInlineSafeImage =
-    !forceFullQuality &&
-    /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type) &&
-    file.size <= 450_000;
+    /^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type) && file.size <= 450_000;
   if (isInlineSafeImage) {
     try {
-      const imageData = await compressImageFile(file);
-      await dispatchMessage({ kind: "image", imageData, replyTo: pendingReply }, false, targetDmPeer);
-      return true;
+      const shouldCompressInline =
+        !editorHandledImage &&
+        selectedQuality !== "original" &&
+        !/^image\/gif$/i.test(file.type);
+      const inlinePreset =
+        selectedQuality === "low"
+          ? { maxDim: 960, quality: 0.56 }
+          : { maxDim: 1600, quality: 0.8 };
+      const imageData = shouldCompressInline
+        ? await compressImageFile(file, inlinePreset)
+        : await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+            reader.onerror = () => reject(new Error("Read failed"));
+            reader.readAsDataURL(file);
+          });
+      if (imageData && imageData.length <= 640_000) {
+        await dispatchMessage({ kind: "image", imageData, replyTo: pendingReply }, false, targetDmPeer);
+        return true;
+      }
     } catch {
-      // Fall through to chunked file upload if compression skipped
+      // Fall through to chunked file upload
     }
   }
 
@@ -10487,8 +10627,112 @@ els.zipNameModal?.addEventListener("click", (e) => {
 });
 
 // Image/Video Lightbox
+els.copyLightboxBtn?.addEventListener("click", copyActiveLightboxMedia);
 els.downloadLightboxBtn?.addEventListener("click", downloadActiveLightboxMedia);
 els.closeLightboxBtn.addEventListener("click", closeLightbox);
+els.lightboxZoomOutBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setLightboxZoom(lbZoom - 0.5);
+});
+els.lightboxZoomInBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setLightboxZoom(lbZoom + 0.5);
+});
+els.lightboxZoomResetBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  resetLightboxZoom();
+});
+els.imageLightbox.addEventListener("wheel", (e) => {
+  if (activeLightboxMedia?.kind !== "image" || els.imageLightbox.classList.contains("hidden")) return;
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.15 : 0.87;
+  setLightboxZoom(lbZoom * factor);
+}, { passive: false });
+els.lightboxImg?.addEventListener("dblclick", (e) => {
+  e.preventDefault();
+  if (performance.now() - lbLastTouchAt < 500) return;
+  setLightboxZoom(lbZoom > 1.2 ? 1 : 2.5);
+});
+els.lightboxImg?.addEventListener("pointerdown", (e) => {
+  if (activeLightboxMedia?.kind !== "image" || e.button > 0) return;
+  if (e.pointerType === "touch") lbLastTouchAt = performance.now();
+  els.lightboxImg.setPointerCapture?.(e.pointerId);
+  lbPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (lbPointers.size === 2) {
+    const pts = Array.from(lbPointers.values());
+    lbPinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+    lbPinchStartZoom = lbZoom;
+    lbPanDrag = null;
+    lbLastTap = null;
+    lbTapStart = null;
+  } else if (lbPointers.size === 1) {
+    lbTapStart = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+      pointerType: e.pointerType,
+    };
+    if (lbZoom > 1.01) {
+      lbPanDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, px: lbPanX, py: lbPanY };
+      els.lightboxImg.classList.add("is-dragging");
+    }
+  }
+});
+els.lightboxImg?.addEventListener("pointermove", (e) => {
+  if (!lbPointers.has(e.pointerId)) return;
+  lbPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (
+    lbTapStart &&
+    lbTapStart.id === e.pointerId &&
+    Math.hypot(e.clientX - lbTapStart.x, e.clientY - lbTapStart.y) > 12
+  ) {
+    lbTapStart.moved = true;
+  }
+  if (lbPointers.size === 2 && lbPinchStartDist > 0) {
+    const pts = Array.from(lbPointers.values());
+    const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    setLightboxZoom(lbPinchStartZoom * (dist / lbPinchStartDist));
+  } else if (lbPanDrag && lbPanDrag.id === e.pointerId && lbZoom > 1.01) {
+    lbPanX = lbPanDrag.px + (e.clientX - lbPanDrag.sx);
+    lbPanY = lbPanDrag.py + (e.clientY - lbPanDrag.sy);
+    applyLightboxTransform();
+  }
+});
+const endLightboxPointer = (e) => {
+  const isTapUp =
+    e.type === "pointerup" &&
+    lbTapStart &&
+    lbTapStart.id === e.pointerId &&
+    !lbTapStart.moved &&
+    lbTapStart.pointerType === "touch" &&
+    lbPointers.size === 1;
+  if (isTapUp) {
+    const now = performance.now();
+    lbLastTouchAt = now;
+    if (
+      lbLastTap &&
+      now - lbLastTap.at < 300 &&
+      Math.hypot(e.clientX - lbLastTap.x, e.clientY - lbLastTap.y) < 40
+    ) {
+      setLightboxZoom(lbZoom > 1.2 ? 1 : 2.5);
+      lbLastTap = null;
+    } else {
+      lbLastTap = { at: now, x: e.clientX, y: e.clientY };
+    }
+  } else if (e.type === "pointercancel") {
+    lbLastTap = null;
+  }
+  if (lbTapStart && lbTapStart.id === e.pointerId) lbTapStart = null;
+  lbPointers.delete(e.pointerId);
+  if (lbPointers.size < 2) lbPinchStartDist = 0;
+  if (lbPanDrag && lbPanDrag.id === e.pointerId) {
+    lbPanDrag = null;
+    els.lightboxImg?.classList.remove("is-dragging");
+  }
+};
+els.lightboxImg?.addEventListener("pointerup", endLightboxPointer);
+els.lightboxImg?.addEventListener("pointercancel", endLightboxPointer);
 els.imageLightbox.addEventListener("click", (e) => {
   if (e.target === els.imageLightbox) closeLightbox();
 });
@@ -10514,6 +10758,23 @@ window.addEventListener("pagehide", () => {
 });
 
 // Boot
+// Clean up any stale share-target Service Worker from an earlier build
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker
+    .getRegistrations?.()
+    .then((regs) => {
+      regs.forEach((r) => {
+        const urls = [r.active?.scriptURL, r.installing?.scriptURL, r.waiting?.scriptURL];
+        if (urls.some((u) => u && u.endsWith("/sw.js"))) {
+          r.unregister().catch(() => {});
+        }
+      });
+    })
+    .catch(() => {});
+}
+if (typeof caches !== "undefined") {
+  caches.delete("wifzy-share-target-v1").catch(() => {});
+}
 syncThemeControls();
 syncWifzyActiveWorld();
 loadSavedProfile();

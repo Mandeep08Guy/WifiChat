@@ -252,12 +252,13 @@ export class RoomDirectory extends DurableObject<Env> {
 
     const stored = await this.ctx.storage.list<StoredRoomRecord>({ prefix: ROOM_KEY_PREFIX });
     const expiredStorageKeys: string[] = [];
+    const toWipe: Array<{ roomId: string; ttlMs: number }> = [];
     for (const [key, room] of stored) {
       const roomId = room?.id || key.slice(ROOM_KEY_PREFIX.length);
       if (!room || now >= this.getRoomExpiry(room)) {
         expiredStorageKeys.push(key);
+        toWipe.push({ roomId, ttlMs: this.getStoredRoomTtlMs(room || {}) });
         changed = true;
-        await this.wipeRoomInstance(roomId, "expired", this.getStoredRoomTtlMs(room || {}));
       } else {
         map[roomId] = room;
       }
@@ -266,6 +267,9 @@ export class RoomDirectory extends DurableObject<Env> {
     if (expiredStorageKeys.length > 0) {
       for (let i = 0; i < expiredStorageKeys.length; i += 128) {
         await this.ctx.storage.delete(expiredStorageKeys.slice(i, i + 128));
+      }
+      for (const item of toWipe) {
+        await this.wipeRoomInstance(item.roomId, "expired", item.ttlMs);
       }
     }
 

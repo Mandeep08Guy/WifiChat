@@ -26,7 +26,7 @@ const MIN_FILE_TTL_MS = 60 * 1000; // 1 minute min
 const MAX_FILE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours max
 const ROOM_LIFETIME_FILE_SAFETY_TTL_MS = 24 * 60 * 60 * 1000; // 24h safety cap for room-lifetime uploads
 const MAX_FILE_BYTES = 200 * 1024 * 1024; // 200 MB
-const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB safety ceiling per chunk
+export const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB safety ceiling per chunk
 
 function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -173,6 +173,29 @@ export class FileStore extends DurableObject<Env> {
     }
 
     return { ok: true, status: 200, data: new Uint8Array(rows[0].data) };
+  }
+
+  async verifyOwnerAndScope(expectedScopeKey: string, ownerHash: string): Promise<boolean> {
+    if (!ownerHash) return false;
+    const meta = await this.getValidMeta();
+    if (!meta) return false;
+    if (!constantTimeEqual(meta.ownerHash, ownerHash)) return false;
+    if (expectedScopeKey) {
+      return constantTimeEqual(meta.scopeKey, expectedScopeKey);
+    }
+    return meta.scopeKey.startsWith("pub:");
+  }
+
+  async wipeIfScopeMatches(baseScopeKey: string): Promise<boolean> {
+    const meta = await this.ctx.storage.get<FileMeta>("meta");
+    if (!meta) return false;
+    const allowed = baseScopeKey
+      ? constantTimeEqual(meta.scopeKey, baseScopeKey) ||
+        meta.scopeKey.startsWith(`${baseScopeKey}:dm:`)
+      : meta.scopeKey.startsWith("pub:");
+    if (!allowed) return false;
+    await this.wipe();
+    return true;
   }
 
   async wipe(): Promise<void> {

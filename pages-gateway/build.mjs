@@ -136,9 +136,32 @@ html = html.replace(
   /<script type="application\/ld\+json">[\s\S]*?<\/script>/,
   `<script type="application/ld+json">${newLd}</script>`
 );
+// 2. Rewrite app.js display brand, filenames, and cache-busted module imports
+const fileVer = (fileName) =>
+  crypto.createHash("sha256").update(fs.readFileSync(path.join(distDir, fileName))).digest("hex").slice(0, 8);
+const appPath = path.join(distDir, "app.js");
+let appJs = fs.readFileSync(appPath, "utf8");
+appJs = appJs
+  .replace(/link\.download = `(?:wifzy|wifichat)-\$\{Date\.now\(\)\}\.png`;/g, `link.download = \`${cfg.prefix}-\${Date.now()}.png\`;`)
+  .replace(/logo\.alt = "(?:Wifzy|WifiChat) logo";/g, `logo.alt = "${cfg.brand} logo";`)
+  .replace(/\? "(?:Wifzy|WifiChat)"/g, `? "${cfg.brand}"`)
+  .replace(/"(?:Wifzy|WifiChat)-Batch"/g, `"${cfg.brand}-Batch"`)
+  .replace(/from "\/editor\.js"/g, `from "/editor.js?v=${fileVer("editor.js")}"`)
+  .replace(/from "\/avatars\.js"/g, `from "/avatars.js?v=${fileVer("avatars.js")}"`)
+  .replace(/from "\/crypto\.js"/g, `from "/crypto.js?v=${fileVer("crypto.js")}"`)
+  .replace(/from "\/zip\.js"/g, `from "/zip.js?v=${fileVer("zip.js")}"`)
+  .replace(/from "\/worlds\.js"/g, `from "/worlds.js?v=${fileVer("worlds.js")}"`);
+fs.writeFileSync(appPath, appJs, "utf8");
+
+// Cache-bust static stylesheet & entry scripts so mobile browsers/WebAPKs always pick up fresh deploys
+html = html
+  .replace(/href="\/styles\.css"/g, `href="/styles.css?v=${fileVer("styles.css")}"`)
+  .replace(/src="\/theme-init\.js"/g, `src="/theme-init.js?v=${fileVer("theme-init.js")}"`)
+  .replace(/src="\/app\.js"/g, `src="/app.js?v=${fileVer("app.js")}"`);
+
 fs.writeFileSync(indexPath, html, "utf8");
 
-// 2. Patch _headers with the exact SHA-256 hash for this target's JSON-LD
+// 3. Patch _headers with the exact SHA-256 hash for this target's JSON-LD
 const headersPath = path.join(distDir, "_headers");
 const headersContent = fs.readFileSync(headersPath, "utf8");
 const hash = `'sha256-${crypto.createHash("sha256").update(newLd, "utf8").digest("base64")}'`;
@@ -146,16 +169,6 @@ if (!/'sha256-[A-Za-z0-9+/=]+'/.test(headersContent)) {
   throw new Error("Missing existing SHA-256 hash in public/_headers");
 }
 fs.writeFileSync(headersPath, headersContent.replace(/'sha256-[A-Za-z0-9+/=]+'/, hash), "utf8");
-
-// 3. Rewrite app.js display brand & filenames
-const appPath = path.join(distDir, "app.js");
-let appJs = fs.readFileSync(appPath, "utf8");
-appJs = appJs
-  .replace(/link\.download = `(?:wifzy|wifichat)-\$\{Date\.now\(\)\}\.png`;/g, `link.download = \`${cfg.prefix}-\${Date.now()}.png\`;`)
-  .replace(/logo\.alt = "(?:Wifzy|WifiChat) logo";/g, `logo.alt = "${cfg.brand} logo";`)
-  .replace(/\? "(?:Wifzy|WifiChat)"/g, `? "${cfg.brand}"`)
-  .replace(/"(?:Wifzy|WifiChat)-Batch"/g, `"${cfg.brand}-Batch"`);
-fs.writeFileSync(appPath, appJs, "utf8");
 
 // 4. Rewrite site.webmanifest, robots.txt, and sitemap.xml
 const manifestPath = path.join(distDir, "site.webmanifest");
@@ -168,8 +181,12 @@ const robotsPath = path.join(distDir, "robots.txt");
 const robots = fs.readFileSync(robotsPath, "utf8").replace(/https:\/\/[^/\s]+\/sitemap\.xml/g, `${cfg.origin}/sitemap.xml`);
 fs.writeFileSync(robotsPath, robots, "utf8");
 
+const todayIso = new Date().toISOString().slice(0, 10);
 const sitemapPath = path.join(distDir, "sitemap.xml");
-const sitemap = fs.readFileSync(sitemapPath, "utf8").replace(/<loc>https:\/\/[^<]+<\/loc>/g, `<loc>${cfg.origin}/</loc>`);
+const sitemap = fs
+  .readFileSync(sitemapPath, "utf8")
+  .replace(/<loc>https:\/\/[^<]+<\/loc>/g, `<loc>${cfg.origin}/</loc>`)
+  .replace(/<lastmod>[^<]+<\/lastmod>/g, `<lastmod>${todayIso}</lastmod>`);
 fs.writeFileSync(sitemapPath, sitemap, "utf8");
 
 console.log(`Built "${target}" (${cfg.brand}, ${cfg.origin}) -> pages-gateway/${cfg.outDir}`);

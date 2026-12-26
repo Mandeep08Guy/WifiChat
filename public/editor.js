@@ -1,6 +1,12 @@
 const MARKUP_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#ffffff"];
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
+const QUALITY_ORDER = ["original", "medium", "low"];
+const QUALITY_PRESETS = {
+  original: { label: "Original", maxDim: Infinity, q: 0.95 },
+  medium: { label: "Medium", maxDim: 1600, q: 0.8 },
+  low: { label: "Low", maxDim: 960, q: 0.56 },
+};
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -57,7 +63,12 @@ export class MediaEditor {
     this.trimEnd = 0;
     this.isPlaying = false;
     this.isExporting = false;
-    this.hd = false;
+    this.quality = "original";
+    this.lowPreviewImg = null;
+    this.lowPreviewUrl = null;
+    this.lowPreviewTimer = null;
+    this.lowPreviewGen = 0;
+    this.lastStageMetrics = null;
     this.cropMenuOpen = false;
     this.drawMenuOpen = false;
 
@@ -197,9 +208,11 @@ export class MediaEditor {
     });
     hdBtn?.addEventListener("click", () => {
       if (this.mode !== "image" || this.isExporting) return;
-      this.hd = !this.hd;
+      const idx = QUALITY_ORDER.indexOf(this.quality);
+      this.quality = QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length];
       this.syncToolbar();
-      this.dom.onHdChange?.(this.hd);
+      this.refreshLowPreview();
+      this.dom.onQualityChange?.(this.quality);
     });
 
     aspectBtns.forEach((btn) => {
@@ -440,16 +453,16 @@ export class MediaEditor {
     if (this.dom.undoBtn) {
       this.dom.undoBtn.disabled = this.undoStack.length === 0 && this.strokes.length === 0;
     }
+    this.syncResetButton();
     videoTrimBar.classList.toggle("hidden", this.mode !== "video");
     if (hdBtn) {
-      const showHd = this.shouldShowHdToggle();
-      hdBtn.classList.toggle("hidden", !showHd);
-      hdBtn.classList.toggle("active", showHd && this.hd);
-      hdBtn.setAttribute("aria-pressed", String(showHd && this.hd));
-      hdBtn.title =
-        showHd && this.hd
-          ? "HD on: sent file keeps full quality (applies to sent file)"
-          : "Send full quality without compression (applies to sent file)";
+      const showQuality = this.shouldShowLowQualityToggle();
+      const preset = QUALITY_PRESETS[this.quality] || QUALITY_PRESETS.original;
+      hdBtn.classList.toggle("hidden", !showQuality);
+      hdBtn.classList.toggle("active", showQuality && this.quality !== "original");
+      hdBtn.textContent = preset.label;
+      hdBtn.setAttribute("aria-pressed", String(showQuality && this.quality !== "original"));
+      hdBtn.title = "Tap to cycle quality: Original → Medium → Low";
     }
     const hasEdits = this.mode !== "avatar" && this.hasAnyEdits();
     skipBtn.classList.toggle("hidden", this.mode === "avatar" || !hasEdits);
@@ -463,7 +476,12 @@ export class MediaEditor {
       applyBtn.textContent = hasEdits ? "Apply & Send" : "Send";
     } else {
       titleEl.textContent = "Edit Image";
-      applyBtn.textContent = hasEdits ? "Apply & Send" : "Send";
+      const preset = QUALITY_PRESETS[this.quality] || QUALITY_PRESETS.original;
+      applyBtn.textContent = hasEdits
+        ? "Apply & Send"
+        : this.quality === "original"
+        ? "Send"
+        : `Send ${preset.label}`;
     }
   }
 
@@ -482,18 +500,31 @@ export class MediaEditor {
     }
   }
 
-  getViewportRect() {
+  getViewportSizeNorm() {
     const z = clamp(this.zoom, MIN_ZOOM, MAX_ZOOM);
-    const vw = 1 / z;
-    const vh = 1 / z;
+    if (!this.lastStageMetrics) {
+      return { vw: 1 / z, vh: 1 / z };
+    }
+    const { imgW, imgH, maxW, maxH } = this.lastStageMetrics;
+    const zoomedW = Math.max(1, imgW * z);
+    const zoomedH = Math.max(1, imgH * z);
+    const viewW = Math.min(maxW, Math.max(imgW, Math.round(zoomedW)));
+    const viewH = Math.min(maxH, Math.max(imgH, Math.round(zoomedH)));
+    return {
+      vw: Math.min(1, viewW / zoomedW),
+      vh: Math.min(1, viewH / zoomedH),
+    };
+  }
+
+  getViewportRect() {
+    const { vw, vh } = this.getViewportSizeNorm();
     const vx = clamp(this.pan.x - vw / 2, 0, Math.max(0, 1 - vw));
     const vy = clamp(this.pan.y - vh / 2, 0, Math.max(0, 1 - vh));
     return { vx, vy, vw, vh };
   }
 
   clampPan() {
-    const vw = 1 / clamp(this.zoom, MIN_ZOOM, MAX_ZOOM);
-    const vh = vw;
+    const { vw, vh } = this.getViewportSizeNorm();
     this.pan.x = clamp(this.pan.x, vw / 2, Math.max(vw / 2, 1 - vw / 2));
     this.pan.y = clamp(this.pan.y, vh / 2, Math.max(vh / 2, 1 - vh / 2));
   }
@@ -507,6 +538,17 @@ export class MediaEditor {
     }
     if (zoomOutBtn) zoomOutBtn.disabled = this.zoom <= MIN_ZOOM + 0.01;
     if (zoomInBtn) zoomInBtn.disabled = this.zoom >= MAX_ZOOM - 0.01;
+    this.syncResetButton();
+  }
+
+  syncResetButton() {
+    if (!this.dom.resetBtn) return;
+    const defaultAspect = this.mode === "avatar" ? "1:1" : "free";
+    this.dom.resetBtn.disabled =
+      !this.hasAnyEdits() &&
+      this.zoom <= 1.01 &&
+      !this.strokes.length &&
+      this.aspect === defaultAspect;
   }
 
   resetView(redraw = true) {
@@ -552,8 +594,7 @@ export class MediaEditor {
         this.syncToolbar();
       }
     } else {
-      const nw = 1 / this.zoom;
-      const nh = nw;
+      const { vw: nw, vh: nh } = this.getViewportSizeNorm();
       const vx = anchorImgX - fx * nw;
       const vy = anchorImgY - fy * nh;
       this.pan = { x: vx + nw / 2, y: vy + nh / 2 };
@@ -597,11 +638,12 @@ export class MediaEditor {
     }
   }
 
-  async open({ file, mode = "image", hd = false }) {
+  async open({ file, mode = "image", quality = "original" }) {
     this.cleanupMedia();
     this.mode = mode;
     this.file = file;
-    this.hd = mode === "image" ? Boolean(hd) : false;
+    this.quality =
+      mode === "image" && QUALITY_ORDER.includes(quality) ? quality : "original";
     this.rotation = 0;
     this.flipH = false;
     this.strokes = [];
@@ -663,6 +705,9 @@ export class MediaEditor {
     this.isOpen = true;
     this.dom.modal.classList.remove("hidden");
     this.syncToolbar();
+    if (this.mode === "image") {
+      this.refreshLowPreview();
+    }
     this.resizeAndDrawLoop();
     requestAnimationFrame(() => {
       if (this.isOpen && this.mode !== "video") this.drawFrame();
@@ -689,11 +734,24 @@ export class MediaEditor {
     }
   }
 
-  drawMediaAndStrokes(ctx, w, h, inkScale = 1) {
-    const media = this.mode === "video" ? this.sourceVideo : this.sourceImg;
+  drawMediaAndStrokes(ctx, w, h, inkScale = 1, forceOriginalSource = false) {
+    const media =
+      this.mode === "video"
+        ? this.sourceVideo
+        : !forceOriginalSource && this.quality !== "original" && this.lowPreviewImg
+        ? this.lowPreviewImg
+        : this.sourceImg;
     if (!media) return;
 
-    const { sw, sh } = this.getSourceDimensions();
+    // Read source dimensions from the ACTUAL media element being drawn (preview img is smaller than sourceImg!)
+    const sw =
+      this.mode === "video"
+        ? media.videoWidth || 1
+        : media.naturalWidth || media.width || 1;
+    const sh =
+      this.mode === "video"
+        ? media.videoHeight || 1
+        : media.naturalHeight || media.height || 1;
 
     ctx.save();
     ctx.translate(w / 2, h / 2);
@@ -768,12 +826,18 @@ export class MediaEditor {
       ? Math.max(280, Math.min(620, Math.round(window.innerHeight * 0.72) - pad * 2))
       : Math.max(220, Math.min(500, Math.round(window.innerHeight * 0.52) - pad * 2));
     const fitScale = Math.min(maxW / tw, maxH / th, 2);
-    const mediaW = Math.max(120, Math.round(tw * fitScale));
-    const mediaH = Math.max(120, Math.round(th * fitScale));
+    const imgW = Math.max(120, Math.round(tw * fitScale));
+    const imgH = Math.max(120, Math.round(th * fitScale));
+    this.lastStageMetrics = { imgW, imgH, maxW, maxH };
+    // Expand the viewport canvas to use all allocated stage space when zoomed in so pan isn't trapped in a narrow box
+    const zoomedW = imgW * this.zoom;
+    const zoomedH = imgH * this.zoom;
+    const mediaW = Math.min(maxW, Math.max(imgW, Math.round(zoomedW)));
+    const mediaH = Math.min(maxH, Math.max(imgH, Math.round(zoomedH)));
     const totalW = mediaW + pad * 2;
     const totalH = mediaH + pad * 2;
     const baseDpr = clamp(window.devicePixelRatio || 1, 1, 3);
-    const nativeScale = Math.max(tw / mediaW, th / mediaH, 1);
+    const nativeScale = Math.max(tw / imgW, th / imgH, 1);
     let backingScale =
       this.mode === "video"
         ? baseDpr
@@ -806,21 +870,40 @@ export class MediaEditor {
     ctx.beginPath();
     ctx.rect(pad, pad, mediaW, mediaH);
     ctx.clip();
-    ctx.translate(pad, pad);
+    ctx.translate(pad - vx * zoomedW, pad - vy * zoomedH);
     ctx.scale(this.zoom, this.zoom);
-    ctx.translate(-vx * mediaW, -vy * mediaH);
-    this.drawMediaAndStrokes(ctx, mediaW, mediaH, backingScale);
+    this.drawMediaAndStrokes(ctx, imgW, imgH, backingScale);
     ctx.restore();
 
-    if (this.tool !== "crop") {
-      return;
-    }
+    const hasCropRegion =
+      this.mode !== "avatar" &&
+      (this.crop.x > 0.002 || this.crop.y > 0.002 || this.crop.w < 0.998 || this.crop.h < 0.998);
 
-    // Draw crop overlay & handles only while Crop tool is active
+    // Draw crop overlay & handles only while Crop tool is active; keep subtle crop tint while marking up so dimensions match
     const cx = pad + ((this.crop.x - vx) / vw) * mediaW;
     const cy = pad + ((this.crop.y - vy) / vh) * mediaH;
     const crw = (this.crop.w / vw) * mediaW;
     const crh = (this.crop.h / vh) * mediaH;
+
+    if (this.tool !== "crop") {
+      if (hasCropRegion) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(pad, pad, mediaW, mediaH);
+        ctx.clip();
+        ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+        ctx.beginPath();
+        ctx.rect(pad, pad, mediaW, mediaH);
+        ctx.rect(cx + crw, cy, -crw, crh);
+        ctx.fill("evenodd");
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(cx, cy, crw, crh);
+        ctx.restore();
+      }
+      return;
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -851,10 +934,8 @@ export class MediaEditor {
         ctx.stroke();
       }
     }
-    ctx.restore();
 
-    // Crop outline & unclipped handles (corners + side edges)
-    ctx.save();
+    // Keep crop outline strictly inside the visible zoomed media frame
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
     if (this.mode === "avatar") {
@@ -863,8 +944,16 @@ export class MediaEditor {
       ctx.stroke();
     }
     ctx.strokeRect(cx, cy, crw, crh);
+    ctx.restore();
+
+    // Clip handles cleanly to the media frame + tiny border margin so zoomed handles never overflow the stage
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad - 6, pad - 6, mediaW + 12, mediaH + 12);
+    ctx.clip();
 
     const drawHandle = (hx, hy, rw, rh) => {
+      if (hx < pad - 6 || hx > pad + mediaW + 6 || hy < pad - 6 || hy > pad + mediaH + 6) return;
       ctx.fillStyle = "#10b981";
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1.6;
@@ -1233,14 +1322,99 @@ export class MediaEditor {
     return this.strokes.length !== beforeLen;
   }
 
-  shouldShowHdToggle() {
+  clearLowPreview() {
+    this.lowPreviewGen += 1;
+    if (this.lowPreviewTimer) {
+      clearTimeout(this.lowPreviewTimer);
+      this.lowPreviewTimer = null;
+    }
+    if (this.lowPreviewUrl) {
+      URL.revokeObjectURL(this.lowPreviewUrl);
+      this.lowPreviewUrl = null;
+    }
+    this.lowPreviewImg = null;
+  }
+
+  refreshLowPreview() {
+    this.clearLowPreview();
+    const fmt = (bytes) =>
+      bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    if (this.mode !== "image" || !this.sourceImg || !this.file) {
+      if (!this.isExporting) this.dom.exportStatus?.classList.add("hidden");
+      if (this.isOpen) this.drawFrame();
+      return;
+    }
+    if (this.quality === "original") {
+      if (this.dom.exportStatus && !this.isExporting) {
+        this.dom.exportStatus.textContent = `Original: ${fmt(this.file.size)}`;
+        this.dom.exportStatus.classList.remove("hidden");
+      }
+      if (this.isOpen) this.drawFrame();
+      return;
+    }
+    const preset = QUALITY_PRESETS[this.quality] || QUALITY_PRESETS.medium;
+    const activeQualityKey = this.quality;
+    const gen = this.lowPreviewGen;
+    const origBytes = this.file.size;
+    if (this.dom.exportStatus) {
+      this.dom.exportStatus.textContent = `Generating ${preset.label.toLowerCase()}-quality preview…`;
+      this.dom.exportStatus.classList.remove("hidden");
+    }
+    this.lowPreviewTimer = setTimeout(async () => {
+      this.lowPreviewTimer = null;
+      if (!this.isOpen || gen !== this.lowPreviewGen || !this.sourceImg) return;
+      try {
+        const sw = this.sourceImg.naturalWidth || this.sourceImg.width || 1;
+        const sh = this.sourceImg.naturalHeight || this.sourceImg.height || 1;
+        const scale = Math.min(1, preset.maxDim / Math.max(sw, sh));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(sw * scale));
+        c.height = Math.max(1, Math.round(sh * scale));
+        c.getContext("2d").drawImage(this.sourceImg, 0, 0, c.width, c.height);
+        let blob = await new Promise((res) => c.toBlob(res, "image/webp", preset.q));
+        if (!blob) blob = await new Promise((res) => c.toBlob(res, "image/jpeg", preset.q));
+        if (!blob || !this.isOpen || gen !== this.lowPreviewGen) return;
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.src = url;
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+        });
+        if (!this.isOpen || gen !== this.lowPreviewGen) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        this.lowPreviewUrl = url;
+        this.lowPreviewImg = img;
+        if (this.dom.exportStatus && !this.isExporting) {
+          if (blob.size < origBytes) {
+            this.dom.exportStatus.textContent = `${preset.label}: ${fmt(origBytes)} → ~${fmt(blob.size)}`;
+          } else {
+            this.dom.exportStatus.textContent = `${preset.label}: already compact (${fmt(origBytes)}) — keeps original`;
+          }
+          this.dom.exportStatus.classList.remove("hidden");
+        }
+        this.drawFrame();
+      } catch {
+        if (this.dom.exportStatus && !this.isExporting) {
+          this.dom.exportStatus.textContent = `${preset.label} quality (${preset.maxDim}px · q${Math.round(preset.q * 100)})`;
+        }
+      }
+      if (this.quality !== activeQualityKey) this.clearLowPreview();
+    }, 50);
+  }
+
+  shouldShowLowQualityToggle() {
     if (this.mode !== "image" || !this.file) return false;
-    if (this.file.size <= 450_000) return true;
-    if (!this.hasAnyEdits()) return false;
+    const type = String(this.file.type || "").toLowerCase();
+    // Skip animated GIFs and vector SVGs where canvas re-encoding breaks or inflates the file
+    if (type === "image/gif" || type === "image/svg+xml") return false;
+    if (this.quality !== "original") return true;
     const { tw, th } = this.getTransformedSize();
     const cropW = Math.round(this.crop.w * tw);
     const cropH = Math.round(this.crop.h * th);
-    return Math.max(cropW, cropH) > 1600 || this.file.type !== "image/png";
+    return this.file.size > 100_000 || Math.max(cropW, cropH) > 960;
   }
 
   exportCroppedImageCanvas(maxDim = 1400) {
@@ -1248,7 +1422,7 @@ export class MediaEditor {
     const full = document.createElement("canvas");
     full.width = tw;
     full.height = th;
-    this.drawMediaAndStrokes(full.getContext("2d"), tw, th);
+    this.drawMediaAndStrokes(full.getContext("2d"), tw, th, 1, true);
 
     const sx = Math.round(this.crop.x * tw);
     const sy = Math.round(this.crop.y * th);
@@ -1370,7 +1544,7 @@ export class MediaEditor {
       return;
     }
 
-    if (!this.hasAnyEdits()) {
+    if (!this.hasAnyEdits() && !(this.mode === "image" && this.quality !== "original")) {
       this.finishWithOriginal();
       return;
     }
@@ -1389,25 +1563,40 @@ export class MediaEditor {
         return;
       }
 
-      this.dom.exportStatus.textContent = this.hd ? "Applying HD edits…" : "Applying edits…";
-      const out = this.exportCroppedImageCanvas(this.hd ? Infinity : 1600);
+      const hasEdits = this.hasAnyEdits();
+      const preset = QUALITY_PRESETS[this.quality] || QUALITY_PRESETS.original;
+      this.dom.exportStatus.textContent =
+        this.quality === "original" ? "Applying edits…" : `Compressing (${preset.label.toLowerCase()})…`;
+      const out = this.exportCroppedImageCanvas(preset.maxDim);
       let mime = "image/webp";
-      let quality = this.hd ? 0.95 : 0.9;
-      if (this.file.type === "image/png") {
-        mime = "image/png";
-        quality = undefined;
-      } else if (this.hd && /^image\/jpe?g$/i.test(this.file.type)) {
-        mime = "image/jpeg";
-        quality = 0.95;
+      let quality = preset.q;
+      if (this.quality === "original") {
+        if (this.file.type === "image/png") {
+          mime = "image/png";
+          quality = undefined;
+        } else if (/^image\/jpe?g$/i.test(this.file.type)) {
+          mime = "image/jpeg";
+          quality = 0.95;
+        }
       }
-      const blob = await new Promise((res) => out.toBlob(res, mime, quality));
+      let blob = await new Promise((res) => out.toBlob(res, mime, quality));
+      if (!blob && mime === "image/webp") {
+        mime = "image/jpeg";
+        blob = await new Promise((res) => out.toBlob(res, mime, quality));
+      }
       if (!blob) {
         throw new Error("Could not export edited image — try Send Original.");
       }
+      // If user only requested compression (no edits) and output didn't shrink, send original untouched
+      if (!hasEdits && this.quality !== "original" && blob.size >= this.file.size) {
+        this.closeWithResult({ kind: "file", file: this.file, quality: this.quality });
+        return;
+      }
       const ext = mime === "image/png" ? "png" : mime === "image/jpeg" ? "jpg" : "webp";
       const baseName = (this.file.name || "image").replace(/\.[^.]+$/, "");
-      const editedFile = new File([blob], `${baseName}-edited.${ext}`, { type: mime });
-      this.closeWithResult({ kind: "file", file: editedFile, hd: this.hd });
+      const suffix = hasEdits ? "-edited" : `-${this.quality}`;
+      const editedFile = new File([blob], `${baseName}${suffix}.${ext}`, { type: mime });
+      this.closeWithResult({ kind: "file", file: editedFile, quality: this.quality });
     } catch (err) {
       this.isExporting = false;
       this.dom.applyBtn.disabled = false;
@@ -1419,7 +1608,7 @@ export class MediaEditor {
 
   finishWithOriginal() {
     if (this.isExporting) return;
-    this.closeWithResult({ kind: "file", file: this.file, hd: this.hd });
+    this.closeWithResult({ kind: "file", file: this.file, quality: "original" });
   }
 
   cancel() {
@@ -1439,6 +1628,7 @@ export class MediaEditor {
   }
 
   cleanupMedia() {
+    this.clearLowPreview();
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

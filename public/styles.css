@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-primary: #1c2120;
   --bg-secondary: #181d1c;
   --bg-card: #1c2120;
@@ -196,8 +197,13 @@ html[data-theme="mono"] {
   --text-dim: #70706b;
 }
 
+html[data-mode="dark"] {
+  color-scheme: dark;
+}
+
 /* ==================== Light Neumorphic Palettes ==================== */
 html[data-mode="light"] {
+  color-scheme: light;
   --bg-primary: #f6f3eb;
   --bg-secondary: #ede9de;
   --bg-card: #f6f3eb;
@@ -374,6 +380,9 @@ html[data-mode="light"][data-theme="mono"] {
 html,
 body {
   height: 100%;
+  background-color: var(--bg-primary);
+  overscroll-behavior-y: none;
+  overflow: hidden;
 }
 
 /* Hide scrollbars globally (keep full touch/wheel/trackpad scrolling) */
@@ -389,10 +398,12 @@ body {
 }
 
 body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
   font-family: var(--font-journal);
   background-color: var(--bg-primary);
   background-image: var(--bg-aura);
-  background-attachment: fixed;
   color: var(--text-main);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -435,13 +446,13 @@ a:focus-visible {
 .chat-workspace {
   width: 100%;
   max-width: 960px;
-  height: 100dvh;
+  height: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 14px 18px max(18px, env(safe-area-inset-bottom));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(18px + env(safe-area-inset-bottom, 0px));
   position: relative;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 /* Top Bar */
@@ -451,6 +462,7 @@ a:focus-visible {
   align-items: center;
   gap: 12px;
   padding-bottom: 10px;
+  flex-shrink: 0;
 }
 
 .top-left {
@@ -3183,8 +3195,11 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 /* Chat Feed (Image 2 Main Canvas) */
 .chat-feed {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 16px 12px 24px;
   display: flex;
   flex-direction: column;
@@ -3700,6 +3715,7 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   align-items: center;
   gap: 14px;
   padding-top: 8px;
+  flex-shrink: 0;
 }
 
 .composer-pill {
@@ -4734,6 +4750,68 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: center center;
+  cursor: zoom-in;
+  will-change: transform;
+}
+
+.lightbox-wrap img.is-zoomed {
+  cursor: grab;
+}
+
+.lightbox-wrap img.is-dragging {
+  cursor: grabbing;
+}
+
+.lightbox-zoom-bar {
+  position: fixed;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-raised);
+  z-index: 4;
+}
+
+.lightbox-zoom-btn {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-title);
+  font-family: var(--font-journal);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.lightbox-zoom-btn:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+}
+
+.lightbox-zoom-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.lightbox-zoom-pct {
+  min-width: 56px;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .lightbox-wrap video {
@@ -4746,21 +4824,26 @@ html[data-mode="dark"] .pill-chip-btn.danger {
 }
 
 .lightbox-actions {
-  position: absolute;
-  top: -12px;
-  right: -12px;
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 2;
+  z-index: 5;
 }
 
 .lightbox-action-btn {
   position: static;
 }
 
-.lightbox-download svg {
+.lightbox-download svg,
+.lightbox-copy svg {
   display: block;
+}
+
+.lightbox-copy.copied {
+  color: var(--emerald-500);
 }
 
 /* Media Editor Modal (Adaptive Portrait/Landscape, Grouped Controls) */
@@ -5931,12 +6014,14 @@ html[data-mode="dark"] .pill-chip-btn.danger {
   background: var(--neu-surface);
   border: var(--neu-border);
   color: var(--text-title);
-  padding: 7px 8px 7px 16px;
-  border-radius: var(--radius-full);
+  padding: 9px 10px 9px 16px;
+  border-radius: 18px;
   box-shadow: var(--neu-raised);
   font-family: var(--font-hand);
-  font-size: 1.08rem;
-  max-width: calc(100vw - 28px);
+  font-size: 1.02rem;
+  line-height: 1.3;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 28px));
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -6588,7 +6673,7 @@ html:not([data-site="wifzy"]) #wifzySecretsModal {
 
 @media (max-width: 640px) {
   .chat-workspace {
-    padding: 10px 10px max(12px, env(safe-area-inset-bottom));
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 
   .chat-feed {
@@ -6759,14 +6844,24 @@ html:not([data-site="wifzy"]) #wifzySecretsModal {
     padding: 4px 5px;
   }
 
+  .composer-pill textarea {
+    font-size: 16px;
+  }
+
   .composer-icon-btn {
-    width: 28px;
-    height: 28px;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .lightbox-actions {
+    top: 10px;
+    right: 10px;
   }
 
   .send-circle-btn {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
   }
 
   .private-chats-btn {
