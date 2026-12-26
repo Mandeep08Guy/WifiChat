@@ -233,6 +233,7 @@ export default {
                 : NaN
               : undefined,
           showTimers: Boolean(body.showTimers),
+          showMembers: body.showMembers !== false,
           networkHash,
           creatorIpHash,
           listed: true,
@@ -268,14 +269,37 @@ export default {
         return withSecurityHeaders(Response.json({ ok: true }));
       }
 
-      if (typeof parsedBody.showTimers !== "boolean") {
-        return withSecurityHeaders(Response.json({ error: "Expected boolean showTimers." }, { status: 400 }));
+      const hasShowTimers = typeof parsedBody.showTimers === "boolean";
+      const hasShowMembers = typeof parsedBody.showMembers === "boolean";
+      if (!hasShowTimers && !hasShowMembers) {
+        return withSecurityHeaders(
+          Response.json({ error: "Expected boolean showTimers or showMembers." }, { status: 400 })
+        );
       }
-      const res = await directory.setTimersVisibility(roomId, creatorToken, parsedBody.showTimers);
-      if (!res.ok) {
-        return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+      let latestRoom = undefined;
+      if (hasShowTimers) {
+        const res = await directory.setTimersVisibility(
+          roomId,
+          creatorToken,
+          Boolean(parsedBody.showTimers)
+        );
+        if (!res.ok) {
+          return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+        }
+        latestRoom = res.room;
       }
-      return withSecurityHeaders(Response.json({ ok: true, room: res.room }));
+      if (hasShowMembers) {
+        const res = await directory.setMembersVisibility(
+          roomId,
+          creatorToken,
+          Boolean(parsedBody.showMembers)
+        );
+        if (!res.ok) {
+          return withSecurityHeaders(Response.json({ error: res.error }, { status: res.status }));
+        }
+        latestRoom = res.room;
+      }
+      return withSecurityHeaders(Response.json({ ok: true, room: latestRoom }));
     }
 
     const kickMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/kick$/i);
@@ -537,6 +561,8 @@ export default {
         const headers = new Headers(request.headers);
         headers.delete("X-Private-Room-Id");
         headers.delete("X-Private-Message-Ttl-Ms");
+        headers.delete("X-Is-Creator");
+        headers.delete("X-Show-Members");
         headers.set("X-Room-Key", roomKey);
         const forwarded = new Request(request.url, { headers, method: request.method });
         return env.CLIPBOARD_ROOM.get(id).fetch(forwarded);
@@ -564,6 +590,12 @@ export default {
         const headers = new Headers(request.headers);
         headers.set("X-Private-Room-Id", roomId);
         headers.set("X-Room-Key", roomKey);
+        headers.delete("X-Is-Creator");
+        const wsCreatorToken = (url.searchParams.get("creatorToken") || "").trim();
+        if (wsCreatorToken && (await directory.isCreatorForRoom(roomId, wsCreatorToken))) {
+          headers.set("X-Is-Creator", "1");
+        }
+        headers.set("X-Show-Members", result.room?.showMembers === false ? "0" : "1");
         if (typeof result.room?.messageTtlMs === "number") {
           headers.set("X-Private-Message-Ttl-Ms", String(result.room.messageTtlMs));
         }

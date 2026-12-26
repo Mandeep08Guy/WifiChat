@@ -213,6 +213,7 @@ const state = {
   createIdleTtlChoice: "15",
   createMessageTtlChoice: "15",
   createShowTimers: false,
+  createShowMembers: true,
   prevValidProfile: null,
   pendingSend: null,
   pendingSensitivePublic: null,
@@ -373,6 +374,10 @@ const els = {
   showTimersDropdownBtn: document.getElementById("showTimersDropdownBtn"),
   showTimersLabel: document.getElementById("showTimersLabel"),
   showTimersMenu: document.getElementById("showTimersMenu"),
+  createShowMembersDropdown: document.getElementById("createShowMembersDropdown"),
+  showMembersDropdownBtn: document.getElementById("showMembersDropdownBtn"),
+  showMembersLabel: document.getElementById("showMembersLabel"),
+  showMembersMenu: document.getElementById("showMembersMenu"),
   createKeyModeDropdown: document.getElementById("createKeyModeDropdown"),
   keyModeDropdownBtn: document.getElementById("keyModeDropdownBtn"),
   keyModeLabel: document.getElementById("keyModeLabel"),
@@ -4468,6 +4473,8 @@ document.addEventListener("pointerdown", (e) => {
   wifzyGravityDragState = {
     body,
     pointerId: e.pointerId,
+    sx: e.clientX,
+    sy: e.clientY,
     px: e.clientX,
     py: e.clientY,
     localX,
@@ -4515,6 +4522,9 @@ function finishWifzyGravityDrag(e) {
   const b = st.body;
   b.dragging = false;
   b.el.classList.remove("is-gravity-dragging");
+  const endX = e && Number.isFinite(e.clientX) ? e.clientX : st.px;
+  const endY = e && Number.isFinite(e.clientY) ? e.clientY : st.py;
+  b.el.dataset.lastDragDist = String(Math.round(Math.hypot(endX - st.sx, endY - st.sy)));
   const now = performance.now();
   while (st.samples.length > 2 && now - st.samples[0].t > 110) {
     st.samples.shift();
@@ -4545,23 +4555,80 @@ document.addEventListener("click", (e) => {
   if (!proxy) return;
   const body = wifzyGravityBodiesByEl.get(proxy);
   if (!body) return;
+  const isDmView = Boolean(state.dmPeer);
+  const msg = body.msgId ? getVisibleFeedItems().find((m) => m.id === body.msgId) : null;
+  const dmContext =
+    isDmView && msg
+      ? {
+          dmPair: [msg.senderId, msg.recipientId].sort().join(":"),
+          peerId: msg.peerId,
+          peerPubJwk: msg.peerPubJwk,
+        }
+      : null;
+
   const menuBtn = e.target?.closest?.(".msg-menu-btn");
   if (menuBtn) {
     e.stopPropagation();
-    const msg = body.msgId ? getVisibleFeedItems().find((m) => m.id === body.msgId) : null;
-    if (msg) openMsgActionMenu(msg, menuBtn, Boolean(state.dmPeer));
+    if (msg) openMsgActionMenu(msg, menuBtn, isDmView);
     return;
   }
   const copyBtn = e.target?.closest?.(".copy-icon-btn");
   if (copyBtn) {
     e.stopPropagation();
     body.sourceRow?.querySelector?.(".copy-icon-btn")?.click();
+    copyBtn.innerHTML = CHECK_SVG;
+    copyBtn.classList.add("copied");
+    setTimeout(() => {
+      copyBtn.innerHTML = COPY_SVG;
+      copyBtn.classList.remove("copied");
+    }, 1500);
     return;
   }
   const replyBtn = e.target?.closest?.(".reply-quote-box");
   if (replyBtn) {
     e.stopPropagation();
     body.sourceRow?.querySelector?.(".reply-quote-box")?.click();
+    return;
+  }
+  const dlBtn = e.target?.closest?.(".file-download-btn");
+  if (dlBtn && msg?.displayFile) {
+    e.stopPropagation();
+    downloadChunkedFile(msg.displayFile, dlBtn, dmContext).then((ok) => {
+      if (ok) showToast("File downloaded!");
+    });
+    return;
+  }
+  const prevBtn = e.target?.closest?.(".pill-chip-btn");
+  if (prevBtn && msg?.displayFile) {
+    e.stopPropagation();
+    const mime = String(msg.displayFile.mimeType || "");
+    fetchFileBlob(msg.displayFile, prevBtn, dmContext).then((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      openLightboxMedia({
+        kind: mime.startsWith("video/") ? "video" : "image",
+        src: url,
+        fileName: msg.displayFile.fileName,
+        isBlobUrl: true,
+      });
+    });
+    return;
+  }
+  const imgFrame = e.target?.closest?.(".msg-image-frame");
+  if (imgFrame && msg?.displayImage) {
+    if (Number(proxy.dataset.lastDragDist || 0) < 8) {
+      e.stopPropagation();
+      openLightboxMedia({ kind: "image", src: msg.displayImage });
+    }
+    return;
+  }
+  const anyBtn = e.target?.closest?.("button");
+  if (anyBtn && body.sourceRow) {
+    const idx = Array.from(proxy.querySelectorAll("button")).indexOf(anyBtn);
+    if (idx >= 0) {
+      e.stopPropagation();
+      body.sourceRow.querySelectorAll("button")[idx]?.click();
+    }
   }
 });
 
@@ -5045,22 +5112,28 @@ function positionPopover(panelEl, triggerEl, opts = {}) {
   const rect = triggerEl.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const kbInset =
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--kb-inset")) || 0;
   const panelW = Math.min(panelEl.offsetWidth || 340, vw - 20);
   const rawLeft = align === "right" ? rect.right - panelW : rect.left;
   const clampedLeft = Math.max(10, Math.min(rawLeft, vw - panelW - 10));
   panelEl.style.left = `${Math.round(clampedLeft)}px`;
   panelEl.style.right = "auto";
 
+  const safeTop = 14;
   if (direction === "up") {
-    const bottomPx = Math.max(12, Math.round(vh - rect.top + 10));
+    const bottomPx =
+      kbInset > 80
+        ? Math.round(kbInset + 10)
+        : Math.max(12, Math.round(vh - rect.top + 10));
     panelEl.style.top = "auto";
     panelEl.style.bottom = `${bottomPx}px`;
-    panelEl.style.maxHeight = `${Math.max(220, vh - bottomPx - 14)}px`;
+    panelEl.style.maxHeight = `${Math.max(180, vh - bottomPx - safeTop)}px`;
   } else {
     const topPx = Math.max(10, Math.round(rect.bottom + 8));
     panelEl.style.bottom = "auto";
     panelEl.style.top = `${topPx}px`;
-    panelEl.style.maxHeight = `${Math.max(220, vh - topPx - 14)}px`;
+    panelEl.style.maxHeight = `${Math.max(180, vh - topPx - kbInset - 12)}px`;
   }
 }
 
@@ -6342,6 +6415,16 @@ function renderMembersModal() {
     els.membersList.appendChild(note);
   }
 
+  if (
+    state.mode === "private" &&
+    state.activePrivateRoom?.showMembers === false &&
+    !isCurrentRoomCreator()
+  ) {
+    const note = document.createElement("div");
+    note.className = "empty-list-note";
+    note.textContent = "Online member list is hidden by the room admin.";
+    els.membersList.appendChild(note);
+  }
   renderKickedMembersSection();
 }
 
@@ -6911,9 +6994,13 @@ function connectSocket() {
     wsUrl = `${proto}//${location.host}/api/ws?mode=public${viewerParam}`;
   } else if (state.activePrivateRoom) {
     const r = state.activePrivateRoom;
+    const creatorParam =
+      state.createdRooms.has(r.id) && state.creatorToken
+        ? `&creatorToken=${encodeURIComponent(state.creatorToken)}`
+        : "";
     wsUrl = `${proto}//${location.host}/api/ws?mode=private&roomId=${encodeURIComponent(
       r.id
-    )}&auth=${encodeURIComponent(r.authVerifier)}${viewerParam}`;
+    )}&auth=${encodeURIComponent(r.authVerifier)}${viewerParam}${creatorParam}`;
   } else {
     return;
   }
@@ -6954,6 +7041,9 @@ function connectSocket() {
 
     if (msg.type === "init") {
       state.devices = msg.devices || 1;
+      if (state.mode === "private" && state.activePrivateRoom && typeof msg.showMembers === "boolean") {
+        state.activePrivateRoom.showMembers = msg.showMembers;
+      }
       rememberMembers(msg.members || []);
       updateRoomHeader();
       const resolvedMsgs = await Promise.all((msg.messages || []).map(resolveStoredMessage));
@@ -6975,6 +7065,9 @@ function connectSocket() {
       scrollToBottom();
     } else if (msg.type === "presence") {
       state.devices = msg.devices || 1;
+      if (state.mode === "private" && state.activePrivateRoom && typeof msg.showMembers === "boolean") {
+        state.activePrivateRoom.showMembers = msg.showMembers;
+      }
       rememberMembers(msg.members || []);
       syncLoadedMessagesWithPeers();
       updateRoomHeader();
@@ -9049,6 +9142,27 @@ function renderActiveRooms(rooms = state.activeRooms) {
       }
     }
 
+    let membersToggleWrap = null;
+    if (isCreator) {
+      const showMem = room.showMembers !== false;
+      membersToggleWrap = document.createElement("div");
+      membersToggleWrap.className = "room-card-timers-wrap";
+      const memLabel = document.createElement("div");
+      memLabel.className = "room-card-timers";
+      memLabel.textContent = "Members list";
+      const memToggleBtn = document.createElement("button");
+      memToggleBtn.type = "button";
+      memToggleBtn.className = `room-timers-toggle-btn${showMem ? " is-public" : ""}`;
+      memToggleBtn.textContent = showMem ? "Shown to all" : "Admin only";
+      memToggleBtn.title = "Toggle whether other members can see the online member list";
+      memToggleBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await toggleRoomMembersVisibility(room, memToggleBtn);
+      });
+      membersToggleWrap.appendChild(memLabel);
+      membersToggleWrap.appendChild(memToggleBtn);
+    }
+
     const actions = document.createElement("div");
     actions.className = "room-card-actions";
 
@@ -9082,6 +9196,7 @@ function renderActiveRooms(rooms = state.activeRooms) {
     card.appendChild(scopeBadge);
     card.appendChild(count);
     if (timersWrap) card.appendChild(timersWrap);
+    if (membersToggleWrap) card.appendChild(membersToggleWrap);
     card.appendChild(actions);
     els.activeRoomsGrid.appendChild(card);
   }
@@ -9116,6 +9231,39 @@ async function toggleRoomTimersVisibility(room, btnEl) {
     showToast(updatedShow ? "Timers shown to everyone" : "Timers visible to admin only");
   } catch {
     showToast("Network error while updating timer visibility.");
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function toggleRoomMembersVisibility(room, btnEl) {
+  const nextVal = room.showMembers === false;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Creator-Token": state.creatorToken,
+      },
+      body: JSON.stringify({ showMembers: nextVal }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "Could not update member list visibility.");
+      return;
+    }
+    const updatedShow = data.room?.showMembers !== false;
+    room.showMembers = updatedShow;
+    const unlocked = state.unlockedRooms.get(room.id);
+    if (unlocked) unlocked.showMembers = updatedShow;
+    if (state.activePrivateRoom?.id === room.id) {
+      state.activePrivateRoom.showMembers = updatedShow;
+    }
+    renderRoomsList(state.activeRooms);
+    showToast(updatedShow ? "Member list shown to everyone" : "Member list visible to admin only");
+  } catch {
+    showToast("Network error while updating member list visibility.");
   } finally {
     if (btnEl) btnEl.disabled = false;
   }
@@ -9390,6 +9538,11 @@ function getCreateDropdownPairs() {
       btn: els.showTimersDropdownBtn,
     },
     {
+      container: els.createShowMembersDropdown,
+      menu: els.showMembersMenu,
+      btn: els.showMembersDropdownBtn,
+    },
+    {
       container: els.createKeyModeDropdown,
       menu: els.keyModeMenu,
       btn: els.keyModeDropdownBtn,
@@ -9584,6 +9737,20 @@ function setCreateShowTimers(show) {
   els.createRoomError.classList.add("hidden");
 }
 
+function setCreateShowMembers(show) {
+  const clean = Boolean(show);
+  state.createShowMembers = clean;
+  if (els.showMembersLabel) {
+    els.showMembersLabel.textContent = clean ? "Everyone" : "Admin only";
+  }
+  els.showMembersMenu?.querySelectorAll("[data-show-members]").forEach((btn) => {
+    const active = (btn.dataset.showMembers === "true") === clean;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  els.createRoomError.classList.add("hidden");
+}
+
 function setCreateKeyMode(mode) {
   const cleanMode = mode === "passphrase" ? "passphrase" : "pin4";
   state.createKeyMode = cleanMode;
@@ -9624,6 +9791,7 @@ function openCreateRoomModal() {
   setCreateTtlChoice("idle", "15");
   setCreateTtlChoice("message", "15");
   setCreateShowTimers(false);
+  setCreateShowMembers(true);
   setAdvancedOptionsOpen(false);
   setCreateKeyMode("pin4");
   setRoomsView("create");
@@ -9691,6 +9859,7 @@ async function handleCreateRoom() {
         idleTtlMs: idleTtlMinutes * 60 * 1000,
         messageTtlMs: messageTtlMinutes * 60 * 1000,
         showTimers: state.createShowTimers,
+        showMembers: state.createShowMembers,
       }),
     });
     const data = await res.json();
@@ -10520,6 +10689,17 @@ els.showTimersMenu?.querySelectorAll("[data-show-timers]").forEach((btn) => {
     els.showTimersDropdownBtn?.focus();
   });
 });
+els.showMembersDropdownBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleCreateDropdown(els.showMembersMenu, els.showMembersDropdownBtn);
+});
+els.showMembersMenu?.querySelectorAll("[data-show-members]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setCreateShowMembers(btn.dataset.showMembers === "true");
+    closeCreateDropdowns();
+    els.showMembersDropdownBtn?.focus();
+  });
+});
 els.keyModeDropdownBtn?.addEventListener("click", (e) => {
   e.stopPropagation();
   toggleCreateDropdown(els.keyModeMenu, els.keyModeDropdownBtn);
@@ -10734,7 +10914,13 @@ const endLightboxPointer = (e) => {
 els.lightboxImg?.addEventListener("pointerup", endLightboxPointer);
 els.lightboxImg?.addEventListener("pointercancel", endLightboxPointer);
 els.imageLightbox.addEventListener("click", (e) => {
-  if (e.target === els.imageLightbox) closeLightbox();
+  if (
+    e.target === els.imageLightbox ||
+    e.target.classList?.contains("lightbox-wrap") ||
+    e.target.classList?.contains("lightbox-actions")
+  ) {
+    closeLightbox();
+  }
 });
 
 // Auto-remove messages once their 1-hour TTL expires
@@ -10793,17 +10979,41 @@ if ("virtualKeyboard" in navigator && window.matchMedia?.("(pointer: coarse)")?.
       const rect = navigator.virtualKeyboard.boundingRect;
       const h = rect && Number.isFinite(rect.height) ? Math.max(0, Math.round(rect.height)) : 0;
       document.documentElement.style.setProperty("--kb-inset", `${h}px`);
-      if (h > 0 && els.chatFeed) {
-        const distFromBottom =
-          els.chatFeed.scrollHeight - els.chatFeed.scrollTop - els.chatFeed.clientHeight;
-        if (distFromBottom < 180) {
-          requestAnimationFrame(() => {
-            els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
-          });
+      repositionActivePopover();
+      requestAnimationFrame(() => {
+        repositionActivePopover();
+        if (h > 0) {
+          const active = document.activeElement;
+          if (
+            active &&
+            active.matches?.("input, textarea, select") &&
+            active.closest?.(".popover-panel, .modal-card")
+          ) {
+            active.scrollIntoView({ block: "center", behavior: "smooth" });
+          } else if (els.chatFeed) {
+            const distFromBottom =
+              els.chatFeed.scrollHeight - els.chatFeed.scrollTop - els.chatFeed.clientHeight;
+            if (distFromBottom < 180) {
+              els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+            }
+          }
         }
-      }
+      });
     };
     navigator.virtualKeyboard.addEventListener("geometrychange", syncKbInset);
+    document.addEventListener("focusin", (e) => {
+      if (e.target?.closest?.(".popover-panel, .modal-card")) {
+        setTimeout(() => {
+          repositionActivePopover();
+          const h =
+            parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--kb-inset")) ||
+            0;
+          if (h > 0 && e.target.matches?.("input, textarea, select")) {
+            e.target.scrollIntoView({ block: "center", behavior: "smooth" });
+          }
+        }, 120);
+      }
+    });
   } catch {}
 }
 syncThemeControls();

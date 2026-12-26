@@ -14,6 +14,7 @@ export interface PublicRoomSummary {
   idleTtlMs: number;
   messageTtlMs: number;
   showTimers?: boolean;
+  showMembers?: boolean;
   activeCount: number;
   createdAt: number;
 }
@@ -151,6 +152,7 @@ export class RoomDirectory extends DurableObject<Env> {
       idleTtlMs: this.getStoredRoomTtlMs(room),
       messageTtlMs: this.getStoredMessageTtlMs(room),
       showTimers: Boolean(room.showTimers),
+      showMembers: room.showMembers !== false,
       activeCount: room.activeCount,
       createdAt: room.createdAt,
     };
@@ -325,6 +327,7 @@ export class RoomDirectory extends DurableObject<Env> {
     idleTtlMs?: number;
     messageTtlMs?: number;
     showTimers?: boolean;
+    showMembers?: boolean;
     networkHash?: string;
     listed?: boolean;
   }): Promise<PublicRoomSummary> {
@@ -428,6 +431,7 @@ export class RoomDirectory extends DurableObject<Env> {
       idleTtlMs,
       messageTtlMs,
       showTimers: Boolean(input.showTimers),
+      showMembers: input.showMembers !== false,
       networkHash: accessScope === "wifi" ? networkHash : undefined,
       authHash,
       creatorHash,
@@ -467,6 +471,15 @@ export class RoomDirectory extends DurableObject<Env> {
     return { ok: true, status: 200, room };
   }
 
+  async isCreatorForRoom(roomId: string, creatorToken: string): Promise<boolean> {
+    if (!roomId || !creatorToken || creatorToken.trim().length < 8) return false;
+    const map = await this.getRoomsMap();
+    const room = map[roomId];
+    if (!room || !room.creatorHash) return false;
+    const candidateHash = await sha256Hex(creatorToken.trim());
+    return constantTimeEqual(candidateHash, room.creatorHash);
+  }
+
   async setTimersVisibility(
     roomId: string,
     creatorToken: string,
@@ -481,6 +494,30 @@ export class RoomDirectory extends DurableObject<Env> {
 
     auth.room.showTimers = Boolean(showTimers);
     await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
+    return { ok: true, status: 200, room: this.toPublicSummary(auth.room) };
+  }
+
+  async setMembersVisibility(
+    roomId: string,
+    creatorToken: string,
+    showMembers: boolean
+  ): Promise<{ ok: boolean; status: number; error?: string; room?: PublicRoomSummary }> {
+    const auth = await this.authorizeCreator(
+      roomId,
+      creatorToken,
+      "Only the room creator can change member list visibility."
+    );
+    if (!auth.ok || !auth.room) return auth;
+
+    const clean = Boolean(showMembers);
+    auth.room.showMembers = clean;
+    await this.ctx.storage.put(`${ROOM_KEY_PREFIX}${roomId}`, auth.room);
+    try {
+      const id = this.env.CLIPBOARD_ROOM.idFromName(`priv:${roomId}`);
+      await this.env.CLIPBOARD_ROOM.get(id).setMembersVisibility(clean);
+    } catch {
+      // Non-fatal if DO has no active sockets
+    }
     return { ok: true, status: 200, room: this.toPublicSummary(auth.room) };
   }
 

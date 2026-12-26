@@ -78,6 +78,7 @@ interface SocketAttachment {
   name: string;
   avatar: string;
   pubKeyJwk: Record<string, unknown> | null;
+  isCreator?: boolean;
   msgTimestamps: number[];
   presenceTimestamps?: number[];
 }
@@ -767,17 +768,47 @@ export class ClipboardRoom extends DurableObject<Env> {
     return `${stem.slice(0, 20)}-${crypto.randomUUID().slice(0, 4)}`;
   }
 
+  private async getShowMembers(): Promise<boolean> {
+    const stored = await this.ctx.storage.get<boolean>("showMembers");
+    return stored !== false;
+  }
+
+  async setMembersVisibility(showMembers: boolean): Promise<void> {
+    await this.ctx.storage.put("showMembers", Boolean(showMembers));
+    await this.broadcastPresence();
+  }
+
   private async broadcastPresence(exclude?: WebSocket | Set<WebSocket>): Promise<void> {
     const members = this.getOnlineMembers(exclude);
-    const openCount = this.ctx
+    const showMembers = await this.getShowMembers();
+    const openSockets = this.ctx
       .getWebSockets()
       .filter(
         (w) =>
           w.readyState <= WebSocket.OPEN &&
           !(exclude && (exclude instanceof Set ? exclude.has(w) : w === exclude))
-      ).length;
-    const devices = members.length || openCount;
-    this.broadcast({ type: "presence", devices, members }, exclude);
+      );
+    const devices = members.length || openSockets.length;
+    const isPrivate = Boolean(await this.ctx.storage.get<string>("privateRoomId"));
+    if (!isPrivate || showMembers) {
+      this.broadcast(
+        { type: "presence", devices, showMembers: true, members },
+        exclude
+      );
+    } else {
+      for (const ws of openSockets) {
+        const att = ws.deserializeAttachment() as SocketAttachment | null;
+        const visibleMembers = att?.isCreator
+          ? members
+          : members.filter((m) => m.viewerId === att?.viewerId);
+        this.safeSend(ws, {
+          type: "presence",
+          devices,
+          showMembers: false,
+          members: visibleMembers,
+        });
+      }
+    }
     await this.syncDirectoryCount(devices);
   }
 
@@ -831,8 +862,13 @@ export class ClipboardRoom extends DurableObject<Env> {
     }
 
     const privateRoomId = request.headers.get("X-Private-Room-Id");
+    const isCreator = Boolean(privateRoomId && request.headers.get("X-Is-Creator") === "1");
     if (privateRoomId) {
       await this.ctx.storage.put("privateRoomId", privateRoomId);
+      const rawShowMembersHeader = request.headers.get("X-Show-Members");
+      if (rawShowMembersHeader === "0" || rawShowMembersHeader === "1") {
+        await this.ctx.storage.put("showMembers", rawShowMembersHeader === "1");
+      }
       const rawMsgTtlHeader = request.headers.get("X-Private-Message-Ttl-Ms");
       const rawMsgTtl =
         rawMsgTtlHeader !== null && rawMsgTtlHeader !== "" ? Number(rawMsgTtlHeader) : NaN;
@@ -859,6 +895,7 @@ export class ClipboardRoom extends DurableObject<Env> {
       name: "",
       avatar: "",
       pubKeyJwk: null,
+      isCreator,
       msgTimestamps: [],
       presenceTimestamps: [],
     };
@@ -871,18 +908,23 @@ export class ClipboardRoom extends DurableObject<Env> {
       .map((d) => this.toClientDM(d));
 
     const members = this.getOnlineMembers();
+    const showMembers = privateRoomId ? await this.getShowMembers() : true;
+    const visibleInitMembers =
+      !privateRoomId || showMembers || isCreator
+        ? members
+        : members.filter((m) => m.viewerId === viewerId);
     const devices = members.length || this.ctx.getWebSockets().length;
 
     this.safeSend(server, {
       type: "init",
       messages: messages.map((m) => this.toClientMessage(m)),
       dms: myDMs,
-      members,
+      members: visibleInitMembers,
+      showMembers,
       devices,
     });
 
-    this.broadcast({ type: "presence", devices, members }, server);
-    await this.syncDirectoryCount(devices);
+    await this.broadcastPresence(server);
 
     return new Response(null, { status: 101, webSocket: client });
   }

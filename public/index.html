@@ -588,6 +588,34 @@
               </div>
             </div>
           </div>
+
+          <div class="field-group">
+            <span class="field-label">Online members list</span>
+            <div class="hand-dropdown" id="createShowMembersDropdown">
+              <button type="button" id="showMembersDropdownBtn" class="hand-input hand-dropdown-trigger"
+                aria-haspopup="listbox" aria-expanded="false">
+                <span id="showMembersLabel">Everyone</span>
+                <svg class="hand-dropdown-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              <div id="showMembersMenu" class="hand-dropdown-menu hidden" role="listbox"
+                aria-label="Online members list visibility">
+                <button type="button" class="hand-dropdown-option active" role="option" aria-selected="true"
+                  data-show-members="true">
+                  <span class="hand-option-title">Everyone</span>
+                  <span class="hand-option-sub">All members can see who's online</span>
+                </button>
+                <button type="button" class="hand-dropdown-option" role="option" aria-selected="false"
+                  data-show-members="false">
+                  <span class="hand-option-title">Admin only</span>
+                  <span class="hand-option-sub">Only you can see the member list</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -671,28 +699,28 @@
   </div>
 
   <!-- MODAL 6: Media Lightbox (Images & Videos) -->
-  <div id="imageLightbox" class="modal-overlay hidden" role="dialog" aria-modal="true">
+  <div id="imageLightbox" class="modal-overlay lightbox-overlay hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-actions">
+      <button id="copyLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-copy hidden" type="button"
+        aria-label="Copy image" title="Copy image">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      </button>
+      <button id="downloadLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-download" type="button"
+        aria-label="Download" title="Download">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12" />
+          <path d="m7 10 5 5 5-5" />
+          <path d="M5 21h14" />
+        </svg>
+      </button>
+      <button id="closeLightboxBtn" class="modal-close-x lightbox-action-btn" type="button" aria-label="Close">×</button>
+    </div>
     <div class="lightbox-wrap">
-      <div class="lightbox-actions">
-        <button id="copyLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-copy hidden" type="button"
-          aria-label="Copy image" title="Copy image">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="9" y="9" width="13" height="13" rx="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-        </button>
-        <button id="downloadLightboxBtn" class="modal-close-x lightbox-action-btn lightbox-download" type="button"
-          aria-label="Download" title="Download">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v12" />
-            <path d="m7 10 5 5 5-5" />
-            <path d="M5 21h14" />
-          </svg>
-        </button>
-        <button id="closeLightboxBtn" class="modal-close-x lightbox-action-btn" type="button" aria-label="Close">×</button>
-      </div>
       <img id="lightboxImg" alt="Shared preview" class="hidden" draggable="false" />
       <video id="lightboxVideo" controls playsinline class="hidden"></video>
     </div>
