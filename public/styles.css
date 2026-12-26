@@ -1,5 +1,7 @@
 :root {
   color-scheme: dark;
+  --kb-inset: 0px;
+  --bottom-safe: max(env(safe-area-inset-bottom, 0px), env(keyboard-inset-height, 0px), var(--kb-inset, 0px));
   --bg-primary: #1c2120;
   --bg-secondary: #181d1c;
   --bg-card: #1c2120;
@@ -450,7 +452,7 @@ a:focus-visible {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(18px + var(--bottom-safe));
   position: relative;
   overflow: hidden;
 }
@@ -6673,7 +6675,7 @@ html:not([data-site="wifzy"]) #wifzySecretsModal {
 
 @media (max-width: 640px) {
   .chat-workspace {
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + var(--bottom-safe));
   }
 
   .chat-feed {
@@ -6687,41 +6689,41 @@ html:not([data-site="wifzy"]) #wifzySecretsModal {
 
   .scroll-bottom-btn {
     right: 12px;
-    bottom: 72px;
+    bottom: calc(72px + var(--bottom-safe));
     width: 38px;
     height: 38px;
   }
 
   .chat-workspace:has(#uploadProgressWrap:not(.hidden)) .scroll-bottom-btn {
-    bottom: 132px;
+    bottom: calc(132px + var(--bottom-safe));
   }
 
   .chat-workspace:has(#replyBar:not(.hidden)) .scroll-bottom-btn,
   .chat-workspace:has(#selectBar:not(.hidden)) .scroll-bottom-btn {
-    bottom: 124px;
+    bottom: calc(124px + var(--bottom-safe));
   }
 
   .chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#replyBar:not(.hidden)) .scroll-bottom-btn,
   .chat-workspace:has(#uploadProgressWrap:not(.hidden)):has(#selectBar:not(.hidden)) .scroll-bottom-btn {
-    bottom: 184px;
+    bottom: calc(184px + var(--bottom-safe));
   }
 
   .toast.has-action {
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(74px + var(--bottom-safe));
   }
 
   body:has(#uploadProgressWrap:not(.hidden)) .toast.has-action {
-    bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(132px + var(--bottom-safe));
   }
 
   body:has(#replyBar:not(.hidden)) .toast.has-action,
   body:has(#selectBar:not(.hidden)) .toast.has-action {
-    bottom: calc(124px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(124px + var(--bottom-safe));
   }
 
   body:has(#uploadProgressWrap:not(.hidden)):has(#replyBar:not(.hidden)) .toast.has-action,
   body:has(#uploadProgressWrap:not(.hidden)):has(#selectBar:not(.hidden)) .toast.has-action {
-    bottom: calc(184px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(184px + var(--bottom-safe));
   }
 
   .top-bar {
@@ -6876,7 +6878,7 @@ html:not([data-site="wifzy"]) #wifzySecretsModal {
   }
 
   .modal-overlay {
-    padding: 12px;
+    padding: 12px 12px calc(12px + max(env(keyboard-inset-height, 0px), var(--kb-inset, 0px)));
   }
 
   .modal-card {

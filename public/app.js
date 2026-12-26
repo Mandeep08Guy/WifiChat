@@ -10775,6 +10775,37 @@ if ("serviceWorker" in navigator) {
 if (typeof caches !== "undefined") {
   caches.delete("wifzy-share-target-v1").catch(() => {});
 }
+// Let mobile Chromium draw our active theme background behind transparent/frosted keyboards
+if ("virtualKeyboard" in navigator && window.matchMedia?.("(pointer: coarse)")?.matches) {
+  try {
+    const vpMeta = document.querySelector('meta[name="viewport"]');
+    if (vpMeta) {
+      const content = vpMeta.getAttribute("content") || "";
+      if (content.includes("interactive-widget=resizes-content")) {
+        vpMeta.setAttribute(
+          "content",
+          content.replace("interactive-widget=resizes-content", "interactive-widget=overlays-content")
+        );
+      }
+    }
+    navigator.virtualKeyboard.overlaysContent = true;
+    const syncKbInset = () => {
+      const rect = navigator.virtualKeyboard.boundingRect;
+      const h = rect && Number.isFinite(rect.height) ? Math.max(0, Math.round(rect.height)) : 0;
+      document.documentElement.style.setProperty("--kb-inset", `${h}px`);
+      if (h > 0 && els.chatFeed) {
+        const distFromBottom =
+          els.chatFeed.scrollHeight - els.chatFeed.scrollTop - els.chatFeed.clientHeight;
+        if (distFromBottom < 180) {
+          requestAnimationFrame(() => {
+            els.chatFeed.scrollTop = els.chatFeed.scrollHeight;
+          });
+        }
+      }
+    };
+    navigator.virtualKeyboard.addEventListener("geometrychange", syncKbInset);
+  } catch {}
+}
 syncThemeControls();
 syncWifzyActiveWorld();
 loadSavedProfile();
