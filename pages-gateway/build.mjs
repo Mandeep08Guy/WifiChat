@@ -17,12 +17,12 @@ const TARGETS = {
   },
   wifzy: {
     brand: "Wifzy",
-    altBrand: "WifiChat",
+    altBrand: "",
     prefix: "wifzy",
-    origin: "https://wifzy.pages.dev",
+    origin: "https://wifzy.in",
     outDir: "dist-wifzy",
-    webSiteAlt: ["WifiChat", "Wifi Chat", "Wi-Fi Chat", "wifzy.pages.dev"],
-    webAppAlt: ["WifiChat", "Wifi Chat", "Same-Wi-Fi Clipboard", "Local Wi-Fi Chat"],
+    webSiteAlt: ["wifzy.in", "Wi-Fi Clipboard", "Wi-Fi Chat"],
+    webAppAlt: ["Same-Wi-Fi Clipboard", "Local Wi-Fi Chat"],
   },
 };
 
@@ -42,9 +42,10 @@ fs.cpSync(srcDir, distDir, { recursive: true });
 const indexPath = path.join(distDir, "index.html");
 let html = fs.readFileSync(indexPath, "utf8");
 
+const brandLabel = cfg.altBrand ? `${cfg.brand} (${cfg.altBrand})` : cfg.brand;
 const titleText = `${cfg.brand} — Same-Wi-Fi Clipboard, File Sharing &amp; Private Chat`;
-const descText = `${cfg.brand} (${cfg.altBrand}) — free online clipboard, local Wi-Fi chat &amp; file sharing between phone, laptop, and PC. No login or app: copy-paste links, screenshots, folders &amp; 200 MB files.`;
-const ogDescText = `${cfg.brand} (${cfg.altBrand}) is a free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing app (no login or app). Send text, screenshots, videos, folders, and files up to 200 MB.`;
+const descText = `${brandLabel} — free online clipboard, local Wi-Fi chat &amp; file sharing between phone, laptop, and PC. No login or app: copy-paste links, screenshots, folders &amp; 200 MB files.`;
+const ogDescText = `${brandLabel} is a free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing app (no login or app). Send text, screenshots, videos, folders, and files up to 200 MB.`;
 
 html = html
   .replace(/<html\b([^>]*)>/, (match, attrs) =>
@@ -127,7 +128,7 @@ for (const node of ldObj["@graph"] || []) {
     node.alternateName = cfg.webAppAlt;
     node.url = `${cfg.origin}/`;
     node.image = `${cfg.origin}/icon-512.png`;
-    node.description = `${cfg.brand} (${cfg.altBrand}) is a free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing app between phone, tablet, laptop, and PC with no login, no sign-up, and no app install. Supports copy-paste snippets, links, screenshots, photos, videos, folders, and large files up to 200 MB, plus temporary encrypted private rooms, 1-on-1 DMs, and auto-deleting messages.`;
+    node.description = `${brandLabel} is a free browser-based online clipboard, local Wi-Fi chat, and cross-device file sharing app between phone, tablet, laptop, and PC with no login, no sign-up, and no app install. Supports copy-paste snippets, links, screenshots, photos, videos, folders, and large files up to 200 MB, plus temporary encrypted private rooms, 1-on-1 DMs, and auto-deleting messages.`;
   }
 }
 const newLd = JSON.stringify(ldObj);
